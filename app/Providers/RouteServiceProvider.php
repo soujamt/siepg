@@ -61,6 +61,10 @@ class RouteServiceProvider extends ServiceProvider
             Route::middleware('web')
                 ->prefix('evaluacion')
                 ->group(base_path('routes/evaluacion.php'));
+
+            Route::middleware('web')
+                ->prefix('tramite')
+                ->group(base_path('routes/tramite.php'));
         });
     }
 
