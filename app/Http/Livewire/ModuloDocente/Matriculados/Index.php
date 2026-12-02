@@ -358,7 +358,8 @@ class Index extends Component
         ];
 
         $consulta = ModelMatriculaCurso::query()
-            ->select('tbl_matricula_curso.*', 'admitido.admitido_codigo', 'persona.nombre_completo')
+            // id_admitido: las actas de reingreso/incorporación buscan la resolución del alumno
+            ->select('tbl_matricula_curso.*', 'tbl_matricula.id_admitido', 'admitido.admitido_codigo', 'persona.nombre_completo')
             ->join('tbl_matricula', 'tbl_matricula_curso.id_matricula', 'tbl_matricula.id_matricula')
             ->join('admitido', 'tbl_matricula.id_admitido', 'admitido.id_admitido')
             ->join('persona', 'admitido.id_persona', 'persona.id_persona')

@@ -611,10 +611,12 @@
     @if ($tipo === 'reingreso')
         @php
             $nota_promedio_final = round($reingreso->nota_promedio_final);
-            $reingresoData = App\Models\Reingreso::query()
-                ->where('id_admitido', $reingreso->id_admitido)
-                ->orderBy('reingreso_fecha_creacion', 'desc')
-                ->first();
+            // Resolución asignada al curso; si no tiene, la del último reingreso del alumno
+            $reingresoData = ($reingreso->id_reingreso ? App\Models\Reingreso::find($reingreso->id_reingreso) : null)
+                ?? App\Models\Reingreso::query()
+                    ->where('id_admitido', $reingreso->id_admitido)
+                    ->orderBy('reingreso_fecha_creacion', 'desc')
+                    ->first();
         @endphp
         <header>
             <table class="table" style="width:100%; padding-right: 0rem; padding-left: 0rem; padding-bottom: 0rem; padding-top: 0rem;">
@@ -900,10 +902,12 @@
     @if ($tipo === 'incorporacion')
         @php
             $incorporacion->nota_promedio_final = round($incorporacion->nota_promedio_final);
-            $reincorporacion = App\Models\Reincorporacion::query()
-                ->where('id_admitido', $incorporacion->id_admitido)
-                ->orderBy('created_at', 'desc')
-                ->first();
+            // Resolución asignada al curso; si no tiene, la de la última reincorporación del alumno
+            $reincorporacion = ($incorporacion->id_incorporacion ? App\Models\Reincorporacion::find($incorporacion->id_incorporacion) : null)
+                ?? App\Models\Reincorporacion::query()
+                    ->where('id_admitido', $incorporacion->id_admitido)
+                    ->orderBy('created_at', 'desc')
+                    ->first();
         @endphp
         <header>
             <table class="table" style="width:100%; padding-right: 0rem; padding-left: 0rem; padding-bottom: 0rem; padding-top: 0rem;">
