@@ -1,0 +1,400 @@
+/*
+ * Módulo de trámite documentario: utilidades comunes del frontend.
+ * Se carga después de plugins.bundle.js y scripts.bundle.js de Metronic 8.3.3, y antes de Alpine.
+ *
+ *   tramite.toast('success', 'Mensaje')        toast de Metronic (toastr)
+ *   tramite.confirmar({ texto, confirmar })     SweetAlert2 con estilos de Metronic; devuelve una promesa con true/false
+ *   tramite.modal('id', 'abrir' | 'cerrar')     modales de Bootstrap
+ *
+ * Desde Livewire 2:
+ *   $this->dispatchBrowserEvent('toast', ['tipo' => 'success', 'mensaje' => '...']);
+ *   $this->dispatchBrowserEvent('modal', ['id' => 'modalX', 'accion' => 'cerrar']);
+ *
+ * Desde Alpine:
+ *   x-on:click="$confirmar({ texto: '¿Recibir?' }).then(ok => ok && $wire.recibir())"
+ *
+ * Reglas para mezclar Livewire 2 y Alpine 3 sin errores visuales:
+ *   1. Lo que dibuja Alpine (x-for, x-text, x-bind:class, x-model en inputs de filtro) va dentro de un bloque wire:ignore
+ *      y recibe los datos con $wire.entangle(...). Livewire nunca lo toca y Alpine lo actualiza al instante.
+ *   2. Fuera de wire:ignore, usar solo x-on y x-show sobre elementos cuyos atributos no cambian desde el servidor.
+ *      Livewire no actualiza los atributos de un elemento con x-show mientras está visible.
+ *   3. No usar x-cloak dentro de componentes Livewire: Livewire lo vuelve a poner y el elemento queda oculto para siempre.
+ *      Para empezar oculto, usar style="display: none".
+ *   4. Un elemento que Livewire agrega después de una petición no ve el x-data de sus padres: si necesita estado
+ *      de Alpine, debe estar siempre en el DOM (ocultarlo con una clase en un contenedor) o tener su propio x-data.
+ *   5. Poner wire:key a los bloques que aparecen o cambian según los datos, para que Livewire no los mezcle.
+ */
+(function () {
+    'use strict';
+
+    var config = window.tramiteConfig || {};
+
+    // ---------- Toasts ----------
+
+    toastr.options = {
+        closeButton: true,
+        progressBar: true,
+        newestOnTop: true,
+        preventDuplicates: true,
+        positionClass: 'toastr-top-right',
+        timeOut: 4000,
+        extendedTimeOut: 1500,
+        showDuration: 200,
+        hideDuration: 200,
+        escapeHtml: true
+    };
+
+    var titulos = { success: 'Listo', error: 'Error', warning: 'Atención', info: 'Información' };
+
+    function toast(tipo, mensaje, titulo) {
+        tipo = toastr[tipo] ? tipo : 'info';
+        toastr[tipo](mensaje, titulo === undefined ? titulos[tipo] : titulo);
+    }
+
+    // ---------- Confirmaciones ----------
+
+    function confirmar(opciones) {
+        if (typeof opciones === 'string') {
+            opciones = { texto: opciones };
+        }
+        opciones = opciones || {};
+
+        return Swal.fire({
+            title: opciones.titulo || '',
+            text: opciones.texto || '¿Deseas continuar?',
+            icon: opciones.icono || 'warning',
+            showCancelButton: true,
+            buttonsStyling: false,
+            reverseButtons: true,
+            focusCancel: true,
+            confirmButtonText: opciones.confirmar || 'Sí, continuar',
+            cancelButtonText: opciones.cancelar || 'Cancelar',
+            customClass: {
+                confirmButton: 'btn fw-bold btn-' + (opciones.color || 'primary'),
+                cancelButton: 'btn fw-bold btn-active-light-primary'
+            }
+        }).then(function (r) {
+            return r.isConfirmed;
+        });
+    }
+
+    // ---------- Modales ----------
+
+    function modal(id, accion) {
+        var el = document.getElementById(id);
+        if (!el) {
+            return;
+        }
+        var instancia = bootstrap.Modal.getOrCreateInstance(el);
+        if (accion === 'cerrar') {
+            instancia.hide();
+        } else {
+            instancia.show();
+        }
+    }
+
+    // ---------- Barra de carga superior ----------
+
+    var barra = null;
+    var pendientes = 0;
+    var retraso = null;
+    var seguridad = null;
+
+    function obtenerBarra() {
+        if (!barra) {
+            barra = document.getElementById('tramite-progreso');
+        }
+        return barra;
+    }
+
+    function iniciarCarga() {
+        var b = obtenerBarra();
+        pendientes++;
+        if (!b || pendientes > 1) {
+            return;
+        }
+        clearTimeout(retraso);
+        // Solo se muestra si la petición tarda: las rápidas no parpadean
+        retraso = setTimeout(function () {
+            b.classList.add('activo');
+            b.style.width = '35%';
+            setTimeout(function () {
+                if (pendientes > 0) {
+                    b.style.width = '75%';
+                }
+            }, 250);
+        }, 120);
+    }
+
+    function terminarCarga() {
+        var b = obtenerBarra();
+        pendientes = Math.max(0, pendientes - 1);
+        if (!b || pendientes > 0) {
+            return;
+        }
+        clearTimeout(retraso);
+        if (!b.classList.contains('activo')) {
+            return;
+        }
+        b.style.width = '100%';
+        setTimeout(function () {
+            b.classList.remove('activo');
+            b.style.width = '0';
+        }, 300);
+    }
+
+    // Navegación entre páginas
+    window.addEventListener('beforeunload', function () {
+        var b = obtenerBarra();
+        if (!b) {
+            return;
+        }
+        b.classList.add('activo');
+        b.style.width = '60%';
+        // Una descarga no cambia de página: no dejar la barra pegada
+        clearTimeout(seguridad);
+        seguridad = setTimeout(function () {
+            pendientes = 0;
+            b.classList.remove('activo');
+            b.style.width = '0';
+        }, 5000);
+    });
+
+    window.addEventListener('pageshow', function () {
+        var b = obtenerBarra();
+        if (b) {
+            b.classList.remove('activo');
+            b.style.width = '0';
+        }
+    });
+
+    // ---------- Select2 ----------
+
+    var idiomaSelect2 = {
+        noResults: function () { return 'No se encontraron resultados'; },
+        searching: function () { return 'Buscando…'; },
+        loadingMore: function () { return 'Cargando más resultados…'; },
+        removeAllItems: function () { return 'Quitar todo'; },
+        errorLoading: function () { return 'No se pudieron cargar los resultados'; }
+    };
+
+    function iguales(a, b) {
+        return JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+    }
+
+    // ---------- Alpine ----------
+
+    document.addEventListener('alpine:init', function () {
+        Alpine.magic('confirmar', function () {
+            return confirmar;
+        });
+
+        Alpine.magic('toast', function () {
+            return toast;
+        });
+
+        // Select2 sincronizado con Livewire ($wire.entangle) o con Alpine (x-model)
+        Alpine.data('tramiteSelect', function (opciones) {
+            opciones = opciones || {};
+
+            return {
+                valor: opciones.valor === undefined ? null : opciones.valor,
+
+                init: function () {
+                    var self = this;
+                    var $select = $(this.$refs.select);
+                    var $modal = $select.closest('.modal');
+
+                    $select.select2({
+                        placeholder: opciones.placeholder || 'Selecciona una opción',
+                        allowClear: !!opciones.limpiar,
+                        minimumResultsForSearch: opciones.buscar ? 0 : Infinity,
+                        dropdownParent: $modal.length ? $modal : $(document.body),
+                        language: idiomaSelect2
+                    });
+
+                    if (self.valor !== null && self.valor !== '') {
+                        $select.val(self.valor).trigger('change.select2');
+                    }
+
+                    $select.on('change', function () {
+                        var actual = $select.val();
+                        if (actual === '') {
+                            actual = null;
+                        }
+                        if (!iguales(actual, self.valor)) {
+                            self.valor = actual;
+                        }
+                        // Para reaccionar al instante en Alpine: x-on:seleccion="costo = $event.detail"
+                        self.$dispatch('seleccion', actual);
+                    });
+
+                    this.$watch('valor', function (nuevo) {
+                        var actual = $select.val() === '' ? null : $select.val();
+                        if (!iguales(actual, nuevo === '' ? null : nuevo)) {
+                            $select.val(nuevo).trigger('change.select2');
+                        }
+                    });
+                },
+
+                destroy: function () {
+                    var $select = $(this.$refs.select);
+                    if ($select.data('select2')) {
+                        $select.select2('destroy');
+                    }
+                }
+            };
+        });
+
+        // Filtro de tablas en el navegador: responde al instante, sin peticiones al servidor.
+        //   x-data="tramiteFiltro({ filas: $wire.entangle('expedientes'), campos: ['codigo', 'nombre'], filtros: { estado: null } })"
+        //   <div wire:ignore> <input x-model="texto"> <x-tramite.select x-model="filtros.estado">
+        //     <template x-for="fila in filtradas" :key="fila.codigo"> ... </template> </div>
+        Alpine.data('tramiteFiltro', function (opciones) {
+            opciones = opciones || {};
+
+            var normalizar = function (texto) {
+                return (texto === null || texto === undefined ? '' : String(texto))
+                    .normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+            };
+
+            return {
+                texto: '',
+                filtros: opciones.filtros || {},
+                filas: opciones.filas || [],
+                campos: opciones.campos || [],
+                catalogos: opciones.catalogos || {},
+
+                coincide: function (fila) {
+                    var self = this;
+                    var buscado = normalizar(this.texto);
+                    var pasaTexto = !buscado || this.campos.some(function (campo) {
+                        return normalizar(fila[campo]).indexOf(buscado) !== -1;
+                    });
+                    var pasaFiltros = Object.keys(this.filtros).every(function (campo) {
+                        var valor = self.filtros[campo];
+                        return valor === null || valor === '' || String(fila[campo]) === String(valor);
+                    });
+                    return pasaTexto && pasaFiltros;
+                },
+
+                get filtradas() {
+                    var self = this;
+                    return (this.filas || []).filter(function (fila) {
+                        return self.coincide(fila);
+                    });
+                },
+
+                contar: function (campo, valor) {
+                    return (this.filas || []).filter(function (fila) {
+                        return String(fila[campo]) === String(valor);
+                    }).length;
+                },
+
+                get hayFiltros() {
+                    var self = this;
+                    return !!this.texto || Object.keys(this.filtros).some(function (campo) {
+                        return self.filtros[campo] !== null && self.filtros[campo] !== '';
+                    });
+                },
+
+                alternar: function (campo, valor) {
+                    this.filtros[campo] = this.filtros[campo] === valor ? null : valor;
+                },
+
+                limpiar: function () {
+                    var self = this;
+                    this.texto = '';
+                    Object.keys(this.filtros).forEach(function (campo) {
+                        self.filtros[campo] = null;
+                    });
+                }
+            };
+        });
+
+        // Formulario normal (sin Livewire): deshabilita el botón de envío y muestra la carga
+        Alpine.data('tramiteFormulario', function () {
+            return {
+                enviando: false,
+                enviar: function (evento) {
+                    if (this.enviando) {
+                        evento.preventDefault();
+                        return;
+                    }
+                    this.enviando = true;
+                }
+            };
+        });
+    });
+
+    // ---------- Livewire 2 ----------
+
+    document.addEventListener('livewire:load', function () {
+        Livewire.hook('message.sent', function () {
+            iniciarCarga();
+        });
+
+        Livewire.hook('message.failed', function () {
+            terminarCarga();
+        });
+
+        Livewire.hook('message.processed', function (message, component) {
+            terminarCarga();
+
+            // Metronic: menús y tooltips nuevos que haya traído la respuesta
+            KTMenu.createInstances();
+            document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function (el) {
+                bootstrap.Tooltip.getOrCreateInstance(el);
+            });
+
+            // Si una acción terminó con errores de validación: aviso y foco en el primer campo
+            var llamoAccion = (message.updateQueue || []).some(function (u) {
+                return u.type === 'callMethod' && u.payload.method.charAt(0) !== '$';
+            });
+            var errores = message.response && message.response.serverMemo && message.response.serverMemo.errors;
+            if (llamoAccion && errores && Object.keys(errores).length) {
+                toast('warning', 'Revisa los campos marcados en rojo.');
+                var campo = component.el.querySelector('.is-invalid, .es-invalido .select2-selection');
+                if (campo) {
+                    campo.focus({ preventScroll: true });
+                    campo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            }
+        });
+
+        if (typeof Livewire.onError === 'function') {
+            Livewire.onError(function (mensaje, estado) {
+                terminarCarga();
+                if (estado === 419) {
+                    toast('warning', 'Tu sesión expiró. Recarga la página para continuar.');
+                    return false;
+                }
+                if (!config.debug) {
+                    toast('error', 'Ocurrió un problema al procesar la solicitud. Intenta nuevamente.');
+                    return false;
+                }
+            });
+        }
+    });
+
+    window.addEventListener('toast', function (e) {
+        toast(e.detail.tipo, e.detail.mensaje, e.detail.titulo);
+    });
+
+    window.addEventListener('modal', function (e) {
+        modal(e.detail.id, e.detail.accion);
+    });
+
+    // Toast que viene de la sesión (redirecciones)
+    document.addEventListener('DOMContentLoaded', function () {
+        if (config.toast) {
+            toast(config.toast.tipo, config.toast.mensaje, config.toast.titulo);
+        }
+    });
+
+    window.tramite = {
+        toast: toast,
+        confirmar: confirmar,
+        modal: modal
+    };
+})();

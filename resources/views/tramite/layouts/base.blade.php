@@ -1,6 +1,6 @@
 {{--
     Layout base del módulo de trámite documentario.
-    Usa Metronic 8.3.3 (demo1, dark sidebar) desde public/assets-tramite.
+    Usa Metronic 8.3.3 (demo1, dark sidebar) desde public/assets-tramite, más Alpine 3 y Livewire 2.
     No cargar nunca los assets de public/assets (Metronic 8.2 de SIEPG) en estas páginas: ambos definen KTMenu, KTDrawer, etc.
 
     Las páginas no extienden este archivo directamente, sino tramite.layouts.personal o tramite.layouts.estudiante.
@@ -8,6 +8,8 @@
       $breadcrumb    array ['Texto' => 'url' | null]
       $tramiteUsuario array ['nombre' => '', 'detalle' => '', 'salir' => 'url']
       $tramiteNotificaciones int
+    Para mostrar un toast después de redirigir: ->with('toast', ['tipo' => 'success', 'mensaje' => '...'])
+    El tema (claro, oscuro o sistema) se guarda en el navegador y es el mismo que usa SIEPG.
 --}}
 @php
     $tramiteUsuario = array_merge(['nombre' => 'Usuario', 'detalle' => '', 'salir' => '#'], $tramiteUsuario ?? []);
@@ -18,6 +20,11 @@
         ->implode('');
     $breadcrumb = $breadcrumb ?? [];
     $tramiteNotificaciones = $tramiteNotificaciones ?? 0;
+    $tramiteTemas = [
+        'light' => ['Claro', 'night-day'],
+        'dark' => ['Oscuro', 'moon'],
+        'system' => ['Sistema', 'screen'],
+    ];
 @endphp
 <!DOCTYPE html>
 <html lang="es">
@@ -28,10 +35,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="csrf-token" content="{{ csrf_token() }}" />
     <link rel="shortcut icon" href="{{ asset('assets-tramite/media/logos/logo-pg.png') }}" />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,400,500,600,700" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,400,500,600,700&display=swap" />
 
     <link href="{{ asset('assets-tramite/plugins/global/plugins.bundle.css') }}" rel="stylesheet" type="text/css" />
     <link href="{{ asset('assets-tramite/css/style.bundle.css') }}" rel="stylesheet" type="text/css" />
+    <link href="{{ asset('assets-tramite/css/tramite.css') }}?v={{ filemtime(public_path('assets-tramite/css/tramite.css')) }}"
+        rel="stylesheet" type="text/css" />
 
     @stack('styles')
     @livewireStyles()
@@ -61,6 +71,8 @@
         }
     </script>
 
+    <div id="tramite-progreso"></div>
+
     <div class="d-flex flex-column flex-root app-root" id="kt_app_root">
         <div class="app-page flex-column flex-column-fluid" id="kt_app_page">
 
@@ -84,11 +96,38 @@
                     </div>
                     <div class="d-flex align-items-stretch justify-content-between flex-lg-grow-1"
                         id="kt_app_header_wrapper">
-                        <div class="d-none d-lg-flex align-items-center">
-                            <x-tramite.icon name="folder" class="fs-2 text-primary me-2" />
+                        <div class="d-none d-lg-flex align-items-center gap-2">
+                            <x-tramite.icon name="folder" class="fs-2 text-primary" />
                             <span class="fs-5 fw-bold text-gray-800">Trámite documentario</span>
                         </div>
                         <div class="app-navbar flex-shrink-0 ms-auto">
+
+                            {{-- Tema --}}
+                            <div class="app-navbar-item ms-1 ms-md-4">
+                                <a href="#"
+                                    class="btn btn-icon btn-custom btn-icon-muted btn-active-light btn-active-color-primary w-35px h-35px"
+                                    data-kt-menu-trigger="{default:'click', lg: 'hover'}" data-kt-menu-attach="parent"
+                                    data-kt-menu-placement="bottom-end" title="Tema">
+                                    <x-tramite.icon name="night-day" class="theme-light-show fs-2" />
+                                    <x-tramite.icon name="moon" class="theme-dark-show fs-2" />
+                                </a>
+                                <div class="menu menu-sub menu-sub-dropdown menu-column menu-rounded menu-title-gray-700 menu-icon-gray-500 menu-active-bg menu-state-color fw-semibold py-4 fs-base w-175px"
+                                    data-kt-menu="true" data-kt-element="theme-mode-menu">
+                                    @foreach ($tramiteTemas as $valor => [$texto, $icono])
+                                        <div class="menu-item px-3 my-0">
+                                            <a href="#" class="menu-link px-3 py-2" data-kt-element="mode"
+                                                data-kt-value="{{ $valor }}">
+                                                <span class="menu-icon" data-kt-element="icon">
+                                                    <x-tramite.icon :name="$icono" class="fs-2" />
+                                                </span>
+                                                <span class="menu-title">{{ $texto }}</span>
+                                            </a>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+
+                            {{-- Notificaciones --}}
                             <div class="app-navbar-item ms-1 ms-md-4">
                                 <a href="@yield('notificaciones-url', '#')"
                                     class="btn btn-icon btn-custom btn-icon-muted btn-active-light btn-active-color-primary w-35px h-35px position-relative"
@@ -100,6 +139,8 @@
                                     @endif
                                 </a>
                             </div>
+
+                            {{-- Usuario --}}
                             <div class="app-navbar-item ms-1 ms-md-4" id="kt_header_user_menu_toggle">
                                 <div class="cursor-pointer symbol symbol-35px"
                                     data-kt-menu-trigger="{default: 'click', lg: 'hover'}"
@@ -124,8 +165,10 @@
                                     <div class="separator my-2"></div>
                                     @yield('usuario-menu')
                                     <div class="menu-item px-5">
-                                        <a href="{{ $tramiteUsuario['salir'] }}" class="menu-link px-5">
-                                            <x-tramite.icon name="exit-right" class="fs-4 me-2" />Cerrar sesión
+                                        <a href="{{ $tramiteUsuario['salir'] }}"
+                                            class="menu-link px-5 d-flex align-items-center gap-2">
+                                            <x-tramite.icon name="exit-right" class="fs-4" />
+                                            <span>Cerrar sesión</span>
                                         </a>
                                     </div>
                                 </div>
@@ -148,20 +191,20 @@
                             <div class="app-sidebar-logo-default">
                                 <div class="d-flex align-items-center">
                                     <img alt="Posgrado UNU"
-                                        src="{{ asset('assets-tramite/media/logos/logo-pg.png') }}" class="h-35px" />
-                                    <div class="d-flex flex-column ms-3 lh-sm">
+                                        src="{{ asset('assets-tramite/media/logos/logo-pg.png') }}" class="h-40px" />
+                                    <div class="tramite-logo-texto d-flex flex-column ms-3 lh-sm">
                                         <span class="text-white fw-bold fs-6">Posgrado UNU</span>
-                                        <span class="text-gray-500 fw-semibold fs-8">Trámites</span>
+                                        <span class="text-gray-500 fw-semibold fs-8">Trámite documentario</span>
                                     </div>
                                 </div>
                             </div>
                             <img alt="Posgrado UNU" src="{{ asset('assets-tramite/media/logos/logo-pg.png') }}"
-                                class="h-30px app-sidebar-logo-minimize" />
+                                class="h-35px app-sidebar-logo-minimize" />
                         </a>
                         <div id="kt_app_sidebar_toggle"
-                            class="app-sidebar-toggle btn btn-icon btn-shadow btn-sm btn-color-muted btn-active-color-primary h-30px w-30px position-absolute top-50 start-100 translate-middle rotate"
+                            class="app-sidebar-toggle btn btn-icon btn-sm btn-color-muted btn-active-color-primary h-30px w-30px position-absolute top-50 start-100 translate-middle rotate"
                             data-kt-toggle="true" data-kt-toggle-state="active" data-kt-toggle-target="body"
-                            data-kt-toggle-name="app-sidebar-minimize">
+                            data-kt-toggle-name="app-sidebar-minimize" title="Contraer menú">
                             <x-tramite.icon name="black-left-line" class="fs-3 rotate-180" />
                         </div>
                     </div>
@@ -247,22 +290,18 @@
 
     <script>
         var hostUrl = "{{ asset('assets-tramite') }}/";
+        window.tramiteConfig = {
+            debug: @js((bool) config('app.debug')),
+            toast: @js(session('toast')),
+        };
     </script>
     <script src="{{ asset('assets-tramite/plugins/global/plugins.bundle.js') }}"></script>
     <script src="{{ asset('assets-tramite/js/scripts.bundle.js') }}"></script>
+    <script src="{{ asset('assets-tramite/js/tramite.js') }}?v={{ filemtime(public_path('assets-tramite/js/tramite.js')) }}"></script>
 
     @livewireScripts()
-    <script>
-        // Livewire 2 reemplaza el DOM después de cada petición: se vuelven a crear menús y tooltips de Metronic.
-        document.addEventListener('livewire:load', function() {
-            Livewire.hook('message.processed', function() {
-                KTMenu.createInstances();
-                document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function(el) {
-                    bootstrap.Tooltip.getOrCreateInstance(el);
-                });
-            });
-        });
-    </script>
+    {{-- Alpine va después de Livewire 2 para que $wire y entangle funcionen --}}
+    <script defer src="{{ asset('assets-tramite/plugins/custom/alpine/alpine.min.js') }}"></script>
     @stack('scripts')
 </body>
 

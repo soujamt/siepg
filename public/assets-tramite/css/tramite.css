@@ -1,0 +1,193 @@
+/*
+ * Módulo de trámite documentario: ajustes sobre Metronic 8.3.3 (demo1, dark sidebar).
+ * Se carga después de style.bundle.css. Solo cambios pequeños; el resto es Metronic tal cual.
+ */
+
+/* ---------- Sidebar ---------- */
+
+/* Íconos solid con más contraste que el gris por defecto (#464852) */
+[data-kt-app-layout=dark-sidebar] .app-sidebar .menu .menu-item .menu-link .menu-icon i {
+    color: #7e8299;
+    transition: color .2s ease;
+}
+
+[data-kt-app-layout=dark-sidebar] .app-sidebar .menu .menu-item .menu-link:hover .menu-icon i {
+    color: #f5f5f5;
+}
+
+[data-kt-app-layout=dark-sidebar] .app-sidebar .menu .menu-item .menu-link.active .menu-icon i {
+    color: var(--bs-primary);
+}
+
+[data-kt-app-layout=dark-sidebar] .app-sidebar .menu .menu-item .menu-link {
+    padding-top: .7rem;
+    padding-bottom: .7rem;
+}
+
+/* Logo: altura fija para que no salte al colapsar */
+.app-sidebar-logo {
+    min-height: 70px;
+}
+
+.app-sidebar-logo .tramite-logo-texto {
+    white-space: nowrap;
+}
+
+/* Sidebar colapsado: sello centrado */
+@media (min-width: 992px) {
+    [data-kt-app-sidebar-minimize=on] .app-sidebar:not(:hover) .app-sidebar-logo {
+        justify-content: center;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+    }
+
+    [data-kt-app-sidebar-minimize=on] .app-sidebar:not(:hover) .app-sidebar-logo > a {
+        justify-content: center;
+    }
+}
+
+/* Botón de colapsar: mismo aspecto en claro y oscuro */
+.app-sidebar-toggle {
+    box-shadow: 0 0 10px rgba(0, 0, 0, .08) !important;
+}
+
+[data-bs-theme=dark] .app-sidebar-toggle {
+    background-color: #1c1d22 !important;
+    border: 1px solid #26272f;
+}
+
+/* ---------- Botones con estado de carga (x-tramite.boton) ---------- */
+
+.btn .btn-etiqueta,
+.btn .btn-progreso {
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+}
+
+.btn .btn-etiqueta {
+    display: inline-flex;
+}
+
+.btn .btn-progreso {
+    display: none;
+}
+
+.btn.cargando .btn-etiqueta {
+    display: none;
+}
+
+.btn.cargando .btn-progreso {
+    display: inline-flex;
+}
+
+.btn.cargando {
+    pointer-events: none;
+}
+
+/* El ícono no necesita el padding de Metronic: el espacio lo da el gap */
+.btn .btn-etiqueta > i,
+.btn .btn-progreso > i {
+    padding-right: 0 !important;
+    line-height: 1;
+}
+
+.btn .spinner-border-sm {
+    width: 1rem;
+    height: 1rem;
+    border-width: .15em;
+}
+
+/* ---------- Select2 (x-tramite.select) ---------- */
+
+.tramite-select.es-invalido .select2-container--bootstrap5 .form-select,
+.tramite-select.es-invalido .select2-container--bootstrap5 .select2-selection {
+    border: 1px solid var(--bs-danger) !important;
+}
+
+.select2-container--bootstrap5 .select2-dropdown {
+    border-radius: .625rem;
+}
+
+/* ---------- Campos inválidos ---------- */
+
+.form-control.form-control-solid.is-invalid,
+.form-select.form-select-solid.is-invalid {
+    border: 1px solid var(--bs-danger);
+}
+
+.invalid-feedback {
+    font-size: .9rem;
+}
+
+/* ---------- Barra de carga superior ---------- */
+
+#tramite-progreso {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 2000;
+    width: 0;
+    height: 3px;
+    background-color: var(--bs-primary);
+    box-shadow: 0 0 8px rgba(var(--bs-primary-rgb), .6);
+    opacity: 0;
+    pointer-events: none;
+    transition: width .35s ease, opacity .25s ease;
+}
+
+#tramite-progreso.activo {
+    opacity: 1;
+}
+
+/* ---------- Capa de carga dentro de tarjetas y modales ---------- */
+
+.tramite-capa-carga {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    align-items: center;
+    justify-content: center;
+    border-radius: inherit;
+    background-color: rgba(var(--bs-body-bg-rgb), .75);
+    backdrop-filter: blur(1px);
+}
+
+/* ---------- Modales ---------- */
+
+.modal-content {
+    position: relative;
+}
+
+.modal-header .modal-title {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+}
+
+/* ---------- Toasts ---------- */
+
+#toastr-container > div {
+    opacity: 1;
+}
+
+/* ---------- Varios ---------- */
+
+/* Alpine: no mostrar elementos antes de inicializar */
+[x-cloak] {
+    display: none !important;
+}
+
+/* x-show oculta con display: none en línea, pero las utilidades de Bootstrap (d-flex, d-inline-flex...) usan !important
+   y lo anulan. Así un elemento oculto por x-show queda oculto aunque lleve esas clases. */
+[x-show][style*="display: none"] {
+    display: none !important;
+}
+
+.tramite-documento {
+    transition: background-color .15s ease, border-color .15s ease;
+}
+
+.tramite-documento:hover {
+    border-color: var(--bs-primary) !important;
+}
