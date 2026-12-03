@@ -31,7 +31,7 @@
 
                     @foreach ($observaciones as $evaluacion)
                         <div class="d-flex gap-2 bg-light-danger rounded p-3 mb-4 text-gray-800">
-                            <x-tramite.icon name="information" class="fs-4 text-danger mt-1" />
+                            <x-tramite.icon name="info-circle" class="fs-4 text-danger mt-1" />
                             <span><span class="fw-bold">{{ $evaluacion->area->nombre }}:</span> {{ $evaluacion->observacion }}</span>
                         </div>
                     @endforeach
@@ -46,7 +46,7 @@
                                         :detalle="'PDF corregido de hasta ' . round(($requisito->tamano_max_kb ?: 5120) / 1024) . ' MB'" />
                                 </div>
                                 @if (isset($archivos[$requisito->codigo]))
-                                    <button type="button" wire:click="quitarArchivo('{{ $requisito->codigo }}')" title="Quitar"
+                                    <button type="button" wire:click="quitarArchivo('{{ $requisito->codigo }}')" wire:loading.attr="disabled" wire:target="quitarArchivo" title="Quitar"
                                         class="btn btn-icon btn-sm btn-light-danger flex-none">
                                         <x-tramite.icon name="trash" class="fs-4" />
                                     </button>
@@ -54,14 +54,14 @@
                             </div>
                             @error("archivos.{$requisito->codigo}")
                                 <div class="invalid-feedback d-flex align-items-center gap-1">
-                                    <x-tramite.icon name="information" class="fs-6" />{{ $message }}
+                                    <x-tramite.icon name="info-circle" class="fs-6" />{{ $message }}
                                 </div>
                             @enderror
                         </div>
                     @endforeach
                     @error('archivos')
                         <div class="text-danger fs-7 fw-semibold mb-4 d-flex align-items-center gap-1">
-                            <x-tramite.icon name="information" class="fs-6" />{{ $message }}
+                            <x-tramite.icon name="info-circle" class="fs-6" />{{ $message }}
                         </div>
                     @enderror
 
@@ -70,7 +70,7 @@
                             placeholder="Opcional: qué corregiste" />
                     </x-tramite.campo>
 
-                    <x-tramite.boton wire:click="subsanar" icono="paper-plane" cargando="Enviando...">Enviar corrección</x-tramite.boton>
+                    <x-tramite.boton wire:click="subsanar" icono="send" cargando="Enviando...">Enviar corrección</x-tramite.boton>
                 </x-tramite.tarjeta>
             @endcan
 

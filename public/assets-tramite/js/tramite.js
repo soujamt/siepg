@@ -160,12 +160,41 @@
         }, 5000);
     });
 
+    // Enlaces con forma de botón (<a class="btn">): al hacer clic quedan deshabilitados hasta que cargue la otra página,
+    // así no se pide dos veces. Se omiten los que abren otra pestaña, los que no cambian de página (#, modales, menús)
+    // y los clics con Ctrl/Cmd/Shift o con la rueda, que abren otra pestaña.
+    document.addEventListener('click', function (evento) {
+        var enlace = evento.target.closest ? evento.target.closest('a.btn[href]') : null;
+        if (!enlace || evento.defaultPrevented || evento.button !== 0
+            || evento.ctrlKey || evento.metaKey || evento.shiftKey || evento.altKey) {
+            return;
+        }
+        var href = enlace.getAttribute('href') || '';
+        if (href === '' || href.charAt(0) === '#' || href.indexOf('javascript:') === 0
+            || (enlace.target && enlace.target !== '_self') || enlace.hasAttribute('download')
+            || enlace.hasAttribute('data-bs-toggle') || enlace.hasAttribute('data-kt-menu-trigger')) {
+            return;
+        }
+        enlace.classList.add('tramite-navegando');
+        enlace.setAttribute('aria-disabled', 'true');
+        // Si el enlace era una descarga, la página no cambia: devolverlo a la normalidad
+        setTimeout(function () {
+            enlace.classList.remove('tramite-navegando');
+            enlace.removeAttribute('aria-disabled');
+        }, 8000);
+    });
+
     window.addEventListener('pageshow', function () {
         var b = obtenerBarra();
         if (b) {
             b.classList.remove('activo');
             b.style.width = '0';
         }
+        // Al volver con el botón Atrás, la página puede venir de la caché con los enlaces aún deshabilitados
+        document.querySelectorAll('.btn.tramite-navegando').forEach(function (enlace) {
+            enlace.classList.remove('tramite-navegando');
+            enlace.removeAttribute('aria-disabled');
+        });
     });
 
     // ---------- Select2 ----------

@@ -50,7 +50,7 @@
                 </div>
                 <button type="button" class="btn btn-icon btn-sm btn-active-icon-primary" data-bs-dismiss="modal"
                     aria-label="Cerrar">
-                    <x-tramite.icon name="cross" class="fs-1" />
+                    <x-tramite.icon name="x" class="fs-1" />
                 </button>
             </div>
             <div class="modal-body py-8 px-lg-10 position-relative">

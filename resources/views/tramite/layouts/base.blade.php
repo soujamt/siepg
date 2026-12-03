@@ -21,9 +21,9 @@
     $breadcrumb = $breadcrumb ?? [];
     $tramiteNotificaciones = $tramiteNotificaciones ?? 0;
     $tramiteTemas = [
-        'light' => ['Claro', 'night-day'],
+        'light' => ['Claro', 'sun'],
         'dark' => ['Oscuro', 'moon'],
-        'system' => ['Sistema', 'screen'],
+        'system' => ['Sistema', 'desktop'],
     ];
 @endphp
 <!DOCTYPE html>
@@ -40,6 +40,7 @@
 
     <link href="{{ asset('assets-tramite/plugins/global/plugins.bundle.css') }}" rel="stylesheet" type="text/css" />
     <link href="{{ asset('assets-tramite/css/style.bundle.css') }}" rel="stylesheet" type="text/css" />
+    <link href="{{ asset('assets-tramite/plugins/boxicons/boxicons-filled.min.css') }}" rel="stylesheet" type="text/css" />
     <link href="{{ asset('assets-tramite/css/tramite.css') }}?v={{ filemtime(public_path('assets-tramite/css/tramite.css')) }}"
         rel="stylesheet" type="text/css" />
 
@@ -85,7 +86,7 @@
                     <div class="d-flex align-items-center d-lg-none ms-n3 me-1 me-md-2" title="Mostrar menú">
                         <div class="btn btn-icon btn-active-color-primary w-35px h-35px"
                             id="kt_app_sidebar_mobile_toggle">
-                            <x-tramite.icon name="abstract-14" class="fs-2 fs-md-1" />
+                            <x-tramite.icon name="menu" class="fs-2 fs-md-1" />
                         </div>
                     </div>
                     <div class="d-flex align-items-center flex-grow-1 flex-lg-grow-0">
@@ -108,7 +109,7 @@
                                     class="btn btn-icon btn-custom btn-icon-muted btn-active-light btn-active-color-primary w-35px h-35px"
                                     data-kt-menu-trigger="{default:'click', lg: 'hover'}" data-kt-menu-attach="parent"
                                     data-kt-menu-placement="bottom-end" title="Tema">
-                                    <x-tramite.icon name="night-day" class="theme-light-show fs-2" />
+                                    <x-tramite.icon name="sun" class="theme-light-show fs-2" />
                                     <x-tramite.icon name="moon" class="theme-dark-show fs-2" />
                                 </a>
                                 <div class="menu menu-sub menu-sub-dropdown menu-column menu-rounded menu-title-gray-700 menu-icon-gray-500 menu-active-bg menu-state-color fw-semibold py-4 fs-base w-175px"
@@ -132,7 +133,7 @@
                                 <a href="@yield('notificaciones-url', '#')"
                                     class="btn btn-icon btn-custom btn-icon-muted btn-active-light btn-active-color-primary w-35px h-35px position-relative"
                                     title="Notificaciones">
-                                    <x-tramite.icon name="notification-on" class="fs-2" />
+                                    <x-tramite.icon name="bell" class="fs-2" />
                                     @if ($tramiteNotificaciones > 0)
                                         <span
                                             class="position-absolute top-0 start-100 translate-middle badge badge-circle badge-danger w-15px h-15px ms-n4 mt-3 fs-9">{{ $tramiteNotificaciones }}</span>
@@ -170,7 +171,7 @@
                                             @csrf
                                             <button type="submit"
                                                 class="menu-link px-5 d-flex align-items-center gap-2 w-100 border-0 bg-transparent text-start">
-                                                <x-tramite.icon name="exit-right" class="fs-4" />
+                                                <x-tramite.icon name="arrow-out-right-square-half" class="fs-4" />
                                                 <span>Cerrar sesión</span>
                                             </button>
                                         </form>
@@ -187,7 +188,7 @@
                 {{-- Sidebar --}}
                 <div id="kt_app_sidebar" class="app-sidebar flex-column" data-kt-drawer="true"
                     data-kt-drawer-name="app-sidebar" data-kt-drawer-activate="{default: true, lg: false}"
-                    data-kt-drawer-overlay="true" data-kt-drawer-width="225px" data-kt-drawer-direction="start"
+                    data-kt-drawer-overlay="true" data-kt-drawer-width="265px" data-kt-drawer-direction="start"
                     data-kt-drawer-toggle="#kt_app_sidebar_mobile_toggle">
                     <div class="app-sidebar-logo px-6" id="kt_app_sidebar_logo">
                         <a href="@yield('inicio-url', '#')" class="d-flex align-items-center text-decoration-none">
@@ -209,7 +210,7 @@
                             class="app-sidebar-toggle btn btn-icon btn-sm btn-color-muted btn-active-color-primary h-30px w-30px position-absolute top-50 start-100 translate-middle rotate"
                             data-kt-toggle="true" data-kt-toggle-state="active" data-kt-toggle-target="body"
                             data-kt-toggle-name="app-sidebar-minimize" title="Contraer menú">
-                            <x-tramite.icon name="black-left-line" class="fs-3 rotate-180" />
+                            <x-tramite.icon name="chevrons-left" class="fs-3 rotate-180" />
                         </div>
                     </div>
                     <div class="app-sidebar-menu overflow-hidden flex-column-fluid">

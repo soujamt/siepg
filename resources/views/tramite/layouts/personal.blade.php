@@ -21,11 +21,11 @@
 
 @section('menu')
     @if ($puede('tramite.recepcion'))
-        <x-tramite.menu-item :href="route('tramite.personal.recepcion')" icon="archive-tick" titulo="Bandeja de Secretaría"
+        <x-tramite.menu-item :href="route('tramite.personal.recepcion')" icon="inbox" titulo="Bandeja de Secretaría"
             :active="$menuActivo === 'recepcion'" :badge="$pendientes['recepcion'] ?? null" />
     @endif
     @if ($puede('tramite.evaluacion'))
-        <x-tramite.menu-item :href="route('tramite.personal.evaluacion')" icon="questionnaire-tablet" titulo="Por evaluar"
+        <x-tramite.menu-item :href="route('tramite.personal.evaluacion')" icon="clipboard-detail" titulo="Por evaluar"
             :active="$menuActivo === 'evaluacion'" :badge="$pendientes['evaluacion'] ?? null" />
     @endif
     @if ($puede('viewAny', \App\Models\Tramite\Expediente::class))
@@ -33,19 +33,19 @@
             :active="$menuActivo === 'expedientes'" />
     @endif
     @if ($puede('tramite.reportes'))
-        <x-tramite.menu-item :href="route('tramite.personal.constancias')" icon="award" titulo="Constancias emitidas"
+        <x-tramite.menu-item :href="route('tramite.personal.constancias')" icon="certification" titulo="Constancias emitidas"
             :active="$menuActivo === 'constancias'" />
-        <x-tramite.menu-item :href="route('tramite.personal.reportes')" icon="chart-simple" titulo="Reportes"
+        <x-tramite.menu-item :href="route('tramite.personal.reportes')" icon="chart-bar-columns" titulo="Reportes"
             :active="$menuActivo === 'reportes'" />
     @endif
 
     @if ($puede('tramite.administrar'))
         <x-tramite.menu-heading>Administración</x-tramite.menu-heading>
-        <x-tramite.menu-item :href="route('tramite.personal.tipos')" icon="setting-2" titulo="Tipos de constancia"
+        <x-tramite.menu-item :href="route('tramite.personal.tipos')" icon="cog" titulo="Tipos de constancia"
             :active="$menuActivo === 'tipos'" />
-        <x-tramite.menu-item :href="route('tramite.personal.areas')" icon="people" titulo="Personal por área"
+        <x-tramite.menu-item :href="route('tramite.personal.areas')" icon="group" titulo="Personal por área"
             :active="$menuActivo === 'areas'" />
-        <x-tramite.menu-item :href="route('administrador.concepto-pago')" icon="dollar" titulo="Conceptos de pago" />
+        <x-tramite.menu-item :href="route('administrador.concepto-pago')" icon="dollar-circle" titulo="Conceptos de pago" />
     @endif
 @endsection
 
@@ -54,7 +54,7 @@
         <a href="{{ $inicioSiepg }}"
             class="btn btn-flex flex-center btn-custom btn-primary overflow-hidden text-nowrap px-0 h-40px w-100">
             <span class="btn-label">Volver a SIEPG</span>
-            <x-tramite.icon name="exit-left" class="btn-icon fs-2 m-0" />
+            <x-tramite.icon name="arrow-out-left-square-half" class="btn-icon fs-2 m-0" />
         </a>
     @endif
 @endsection

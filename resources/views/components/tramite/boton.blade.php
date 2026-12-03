@@ -4,14 +4,15 @@
 
     Uso:
       <x-tramite.boton icono="check" wire:click="recibir(5)">Recibir</x-tramite.boton>
-      <x-tramite.boton icono="paper-plane" type="submit" target="guardar" cargando="Guardando...">Guardar</x-tramite.boton>
+      <x-tramite.boton icono="send" type="submit" target="guardar" cargando="Guardando...">Guardar</x-tramite.boton>
       <x-tramite.boton color="light" data-bs-dismiss="modal" :livewire="false">Cancelar</x-tramite.boton>
 
     Props:
-      icono     nombre del ícono Keenicons (siempre solid)
+      icono     nombre del ícono de Boxicons Filled, sin "bx-" (ver x-tramite.icon)
       color     primary, light, danger, success, light-primary...
       tamano    sm | lg
-      target    acción de Livewire que activa la carga; por defecto, la del wire:click
+      target    acción de Livewire que activa la carga; por defecto, la del wire:click con sus parámetros,
+                así abrir('anular') no gira cuando se pulsa abrir('observar')
       cargando  texto mientras carga
       livewire  false para botones que no dependen de Livewire
       alpine    expresión de Alpine que indica si está cargando, para formularios normales (p. ej. "enviando")
@@ -29,7 +30,7 @@
 @php
     if ($livewire && !$target) {
         $accion = $attributes->wire('click')->value();
-        $target = $accion ? preg_replace('/\(.*$/s', '', trim($accion)) : null;
+        $target = $accion ? trim($accion) : null;
     }
     $clases = 'btn btn-' . $color . ($tamano ? ' btn-' . $tamano : '') . ' fw-semibold';
 @endphp
@@ -39,7 +40,7 @@
     @if ($alpine) x-bind:disabled="{{ $alpine }}" x-bind:class="{ 'cargando': {{ $alpine }} }" @endif>
     <span class="btn-etiqueta">
         @if ($icono)
-            <x-tramite.icon :name="$icono" class="fs-4" />
+            <x-tramite.icon :name="$icono" />
         @endif
         <span>{{ $slot }}</span>
     </span>

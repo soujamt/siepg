@@ -14,7 +14,7 @@
             </div>
             <div class="card-toolbar gap-2">
                 <a href="{{ route('administrador.concepto-pago') }}" class="btn btn-light fw-semibold d-inline-flex align-items-center gap-2">
-                    <x-tramite.icon name="dollar" class="fs-4" />Conceptos de pago
+                    <x-tramite.icon name="dollar-circle" />Conceptos de pago
                 </a>
                 <x-tramite.boton icono="plus" wire:click="nuevo" data-bs-toggle="modal" data-bs-target="#modalTipo"
                     x-data="{}" x-on:click="$dispatch('tramite-titulo-tipo', 'Nuevo tipo de constancia')"
@@ -23,7 +23,7 @@
         </div>
         <div class="card-body pt-4">
             @if ($tipos->isEmpty())
-                <x-tramite.vacio icono="setting-2">Aún no hay tipos de constancia. Crea el primero con "Nuevo tipo".</x-tramite.vacio>
+                <x-tramite.vacio icono="cog">Aún no hay tipos de constancia. Crea el primero con "Nuevo tipo".</x-tramite.vacio>
             @else
                 <div class="table-responsive">
                     <table class="table align-middle table-row-dashed fs-6 gy-4 mb-0 tramite-tabla">
@@ -115,7 +115,8 @@
                                                 <x-tramite.icon name="arrow-down" class="fs-4" />
                                             </button>
                                             <button type="button" class="btn btn-icon btn-sm btn-light btn-active-light-primary"
-                                                wire:click="editar({{ $tipo->id_tramite_tipo }})" data-bs-toggle="modal" data-bs-target="#modalTipo"
+                                                wire:click="editar({{ $tipo->id_tramite_tipo }})" wire:loading.attr="disabled" wire:target="editar"
+                                                data-bs-toggle="modal" data-bs-target="#modalTipo"
                                                 x-data="{}" x-on:click="$dispatch('tramite-titulo-tipo', 'Editar tipo de constancia')"
                                                 title="Editar" aria-label="Editar {{ $tipo->nombre }}">
                                                 <x-tramite.icon name="pencil" class="fs-4" />
@@ -141,7 +142,7 @@
     </div>
 
     {{-- El título se cambia al hacer clic, sin esperar a Livewire, para que no se vea el del uso anterior mientras carga --}}
-    <x-tramite.modal id="modalTipo" :titulo="$idTipo ? 'Editar tipo de constancia' : 'Nuevo tipo de constancia'" icono="setting-2"
+    <x-tramite.modal id="modalTipo" :titulo="$idTipo ? 'Editar tipo de constancia' : 'Nuevo tipo de constancia'" icono="cog"
         x-data="{}" x-on:tramite-titulo-tipo.window="document.getElementById('modalTipo_titulo').textContent = $event.detail"
         subtitulo="Los cambios valen para las solicitudes nuevas" cargando="nuevo, editar" :estatico="true">
         <x-tramite.campo label="Nombre" campo="nombre" :requerido="true">
@@ -171,7 +172,7 @@
             </div>
             @if ($compartenConcepto)
                 <div class="form-text text-warning d-flex align-items-start gap-1">
-                    <x-tramite.icon name="information" class="fs-6 mt-1" />
+                    <x-tramite.icon name="info-circle" class="fs-6 mt-1" />
                     <span>También lo usa {{ collect($compartenConcepto)->join(', ', ' y ') }}: un mismo pago serviría para cualquiera de ellas.</span>
                 </div>
             @endif

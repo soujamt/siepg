@@ -38,7 +38,7 @@
             </div>
             <div class="card-body pt-4">
                 @if ($personas->isEmpty())
-                    <x-tramite.vacio icono="people" class="py-6">
+                    <x-tramite.vacio icono="group" class="py-6">
                         Aún no hay nadie en esta área.{{ $area->evalua && $area->tipos->where('activo', true)->isNotEmpty() ? ' Las solicitudes que debe evaluar quedarán esperando.' : '' }}
                     </x-tramite.vacio>
                 @else
@@ -69,7 +69,7 @@
                                                 <span class="text-muted fs-8">{{ $persona['perfil'] }}</span>
                                                 @if ($persona['inactivo'])
                                                     <span class="text-danger fs-7 d-flex align-items-center gap-1 mt-1">
-                                                        <x-tramite.icon name="information" class="fs-7" />Su usuario está inactivo en SIEPG: no puede ingresar</span>
+                                                        <x-tramite.icon name="info-circle" class="fs-7" />Su usuario está inactivo en SIEPG: no puede ingresar</span>
                                                 @endif
                                             </div>
                                         </td>
@@ -93,7 +93,7 @@
                                         <td class="acciones text-end">
                                             <div class="d-inline-flex align-items-center gap-1">
                                                 <button type="button" class="btn btn-icon btn-sm btn-light btn-active-light-primary"
-                                                    wire:click="editar({{ $area->id_tramite_area }}, {{ $persona['id'] }})"
+                                                    wire:click="editar({{ $area->id_tramite_area }}, {{ $persona['id'] }})" wire:loading.attr="disabled" wire:target="editar"
                                                     data-bs-toggle="modal" data-bs-target="#modalPersonal"
                                                     x-data="{}" x-on:click="$dispatch('tramite-titulo-personal', {{ Js::from('Cargo en '.$area->nombre) }})"
                                                     title="{{ $persona['asignado'] ? 'Editar cargo' : 'Registrar cargo' }}"
@@ -128,7 +128,7 @@
                 @endif
 
                 <div class="d-flex align-items-start gap-2 text-muted fs-7 mt-4">
-                    <x-tramite.icon name="information" class="fs-6 mt-1" />
+                    <x-tramite.icon name="info-circle" class="fs-6 mt-1" />
                     @if ($area->areaAdministrativo)
                         <span>Los administrativos del área {{ $titulo($area->areaAdministrativo->area_administrativo) }} de SIEPG pertenecen sin agregarlos: se cambian en Gestión de trabajadores.</span>
                     @else
@@ -140,7 +140,7 @@
     @endforeach
 
     {{-- El título se cambia al hacer clic, sin esperar a Livewire, para que no se vea el del uso anterior mientras carga --}}
-    <x-tramite.modal id="modalPersonal" icono="people" cargando="nuevo, editar" :estatico="true"
+    <x-tramite.modal id="modalPersonal" icono="group" cargando="nuevo, editar" :estatico="true"
         :titulo="$areaModal ? ($editando ? 'Cargo en ' : 'Agregar a ').$areaModal->nombre : 'Agregar personal'"
         x-data="{}" x-on:tramite-titulo-personal.window="document.getElementById('modalPersonal_titulo').textContent = $event.detail">
         @if ($editando)

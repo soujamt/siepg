@@ -21,7 +21,7 @@
                     <option value="{{ $tipoConstancia->id_tramite_tipo }}">{{ $tipoConstancia->nombre }}</option>
                 @endforeach
             </x-tramite.select>
-            <x-tramite.boton color="light-primary" icono="file-down" wire:click="exportar" cargando="Generando..."
+            <x-tramite.boton color="light-success" icono="arrow-to-bottom" wire:click="exportar" cargando="Generando..."
                 class="w-100 w-md-auto text-nowrap">Exportar Excel</x-tramite.boton>
         </div>
     </div>
@@ -33,7 +33,7 @@
         </div>
 
         @if ($constancias->isEmpty())
-            <x-tramite.vacio :icono="$filtrando ? 'magnifier' : 'award'">
+            <x-tramite.vacio :icono="$filtrando ? 'search' : 'certification'">
                 @if ($filtrando)
                     No hay constancias con esa búsqueda.
                     <a href="#" wire:click.prevent="limpiar" class="fw-bold d-block mt-2">Quitar filtros</a>
@@ -91,8 +91,8 @@
                                             </a>
                                         @endcan
                                         <a href="{{ route('tramite.personal.expediente', [$expediente, 'desde' => 'constancias']) }}"
-                                            class="btn btn-sm btn-light btn-active-light-primary fw-semibold d-inline-flex align-items-center gap-1 text-nowrap">
-                                            <x-tramite.icon name="folder" class="fs-4" />{{ $expediente->codigo }}
+                                            class="btn btn-sm btn-light btn-active-light-primary fw-semibold d-inline-flex align-items-center gap-2 text-nowrap">
+                                            <x-tramite.icon name="folder" />{{ $expediente->codigo }}
                                         </a>
                                     </div>
                                 </td>

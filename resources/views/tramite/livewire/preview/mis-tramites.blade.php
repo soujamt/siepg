@@ -6,7 +6,7 @@
                 <h3 class="fs-2 fw-bold text-gray-900 mb-2">¿Necesitas una constancia?</h3>
                 <p class="fs-6 text-gray-700 mb-5">Registra tu pago en la plataforma, adjunta tu solicitud simple y tu
                     récord académico, y sigue el avance de tu expediente desde aquí.</p>
-                <x-tramite.boton icono="file-added" :livewire="false" data-bs-toggle="modal"
+                <x-tramite.boton icono="file-plus" :livewire="false" data-bs-toggle="modal"
                     data-bs-target="#modalSolicitud">Nueva solicitud</x-tramite.boton>
             </div>
             <img src="{{ asset('assets-tramite/media/illustrations/5.png') }}"
@@ -35,7 +35,7 @@
                             @foreach ($pasos as $i => $paso)
                                 @php($hecho = $i + 1 <= $t['paso'])
                                 <div class="d-flex flex-column align-items-center text-center gap-1 w-25">
-                                    <x-tramite.icon :name="$hecho ? 'check-circle' : 'time'"
+                                    <x-tramite.icon :name="$hecho ? 'check-circle' : 'hourglass'"
                                         class="fs-2x {{ $hecho ? 'text-success' : 'text-gray-400' }}" />
                                     <span
                                         class="fs-8 fw-semibold {{ $hecho ? 'text-gray-800' : 'text-gray-500' }}">{{ $paso }}</span>
@@ -44,7 +44,7 @@
                         </div>
                         @if ($t['nota'])
                             <div class="d-flex align-items-start gap-3 bg-light-danger rounded border-danger border border-dashed p-4 mb-6">
-                                <x-tramite.icon name="information" class="fs-2 text-danger flex-shrink-0" />
+                                <x-tramite.icon name="info-circle" class="fs-2 text-danger flex-shrink-0" />
                                 <div class="fs-7 text-gray-700">{{ $t['nota'] }}</div>
                             </div>
                         @endif
@@ -54,11 +54,11 @@
                                 x-on:click="$toast('info', 'El detalle del expediente se construye en la siguiente etapa.', 'Vista de muestra')">
                                 Ver detalle</x-tramite.boton>
                             @if ($t['estado'] === 'observado')
-                                <x-tramite.boton color="danger" tamano="sm" icono="file-up" :livewire="false"
+                                <x-tramite.boton color="danger" tamano="sm" icono="arrow-to-top" :livewire="false"
                                     class="flex-grow-1" wire:click="abrirSubsanacion('{{ $t['codigo'] }}')"
                                     data-bs-toggle="modal" data-bs-target="#modalSubsanar">Subsanar</x-tramite.boton>
                             @elseif ($t['estado'] === 'emitida')
-                                <x-tramite.boton color="success" tamano="sm" icono="file-down" class="flex-grow-1"
+                                <x-tramite.boton color="success" tamano="sm" icono="arrow-to-bottom" class="flex-grow-1"
                                     wire:click="descargar('{{ $t['codigo'] }}')" cargando="Preparando...">
                                     Descargar</x-tramite.boton>
                             @endif
@@ -71,7 +71,7 @@
 
     {{-- Nueva solicitud --}}
     <x-tramite.modal id="modalSolicitud" titulo="Nueva solicitud" subtitulo="Constancias de la Escuela de Posgrado"
-        icono="file-added" x-data="{ costo: null, costos: {{ json_encode(collect($tipos)->map(fn($t) => $t[1])) }}, subiendo: 0 }"
+        icono="file-plus" x-data="{ costo: null, costos: {{ json_encode(collect($tipos)->map(fn($t) => $t[1])) }}, subiendo: 0 }"
         x-on:livewire-upload-start="subiendo++" x-on:livewire-upload-finish="subiendo = Math.max(0, subiendo - 1)"
         x-on:livewire-upload-error="subiendo = Math.max(0, subiendo - 1)">
         <x-tramite.campo label="Tipo de constancia" campo="tipo" :requerido="true" class="mb-6">
@@ -114,18 +114,18 @@
 
         <x-slot name="pie">
             <x-tramite.boton color="light" :livewire="false" data-bs-dismiss="modal">Cancelar</x-tramite.boton>
-            <x-tramite.boton icono="paper-plane" wire:click="enviar" cargando="Enviando..."
+            <x-tramite.boton icono="send" wire:click="enviar" cargando="Enviando..."
                 x-bind:disabled="subiendo > 0">Enviar solicitud</x-tramite.boton>
         </x-slot>
     </x-tramite.modal>
 
     {{-- Subsanar observación --}}
     <x-tramite.modal id="modalSubsanar" titulo="Subsanar observación" :subtitulo="$subsanando ?? 'Cargando...'"
-        icono="file-up" cargando="abrirSubsanacion">
+        icono="arrow-to-top" cargando="abrirSubsanacion">
         @php($observado = collect($tramites)->firstWhere('codigo', $subsanando))
         @if ($observado && $observado['nota'])
             <div class="d-flex align-items-start gap-3 bg-light-danger rounded border-danger border border-dashed p-4 mb-6">
-                <x-tramite.icon name="information" class="fs-2 text-danger flex-shrink-0" />
+                <x-tramite.icon name="info-circle" class="fs-2 text-danger flex-shrink-0" />
                 <div class="fs-7 text-gray-700">{{ $observado['nota'] }}</div>
             </div>
         @endif
@@ -135,7 +135,7 @@
 
         <x-slot name="pie">
             <x-tramite.boton color="light" :livewire="false" data-bs-dismiss="modal">Cancelar</x-tramite.boton>
-            <x-tramite.boton icono="paper-plane" wire:click="subsanar" cargando="Enviando...">Enviar corrección</x-tramite.boton>
+            <x-tramite.boton icono="send" wire:click="subsanar" cargando="Enviando...">Enviar corrección</x-tramite.boton>
         </x-slot>
     </x-tramite.modal>
 </div>

@@ -24,7 +24,7 @@
             @endif
             @if ($evaluacion->estado === \App\Enums\Tramite\EstadoEvaluacion::Observado)
                 <div class="d-flex gap-2 bg-light-danger rounded p-3 mt-2 text-gray-800">
-                    <x-tramite.icon name="information" class="fs-4 text-danger mt-1" />
+                    <x-tramite.icon name="info-circle" class="fs-4 text-danger mt-1" />
                     <span>{{ $evaluacion->observacion }}</span>
                 </div>
             @endif

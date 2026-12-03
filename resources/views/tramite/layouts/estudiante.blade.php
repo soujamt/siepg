@@ -12,17 +12,17 @@
 
 @section('menu')
     <x-tramite.menu-item :href="route('tramite.estudiante.inicio')" icon="home" titulo="Mis trámites" :active="$menuActivo === 'tramites'" />
-    <x-tramite.menu-item :href="route('tramite.estudiante.nueva')" icon="file-added" titulo="Nueva solicitud" :active="$menuActivo === 'nueva'" />
+    <x-tramite.menu-item :href="route('tramite.estudiante.nueva')" icon="file-plus" titulo="Nueva solicitud" :active="$menuActivo === 'nueva'" />
 
     <x-tramite.menu-heading>Plataforma</x-tramite.menu-heading>
     <x-tramite.menu-item :href="route('plataforma.pago')" icon="wallet" titulo="Mis pagos" />
-    <x-tramite.menu-item :href="route('plataforma.perfil')" icon="profile-circle" titulo="Mi perfil" />
+    <x-tramite.menu-item :href="route('plataforma.perfil')" icon="user-circle" titulo="Mi perfil" />
 @endsection
 
 @section('sidebar-footer')
     <a href="{{ route('plataforma.inicio') }}"
         class="btn btn-flex flex-center btn-custom btn-primary overflow-hidden text-nowrap px-0 h-40px w-100">
         <span class="btn-label">Volver a la plataforma</span>
-        <x-tramite.icon name="exit-left" class="btn-icon fs-2 m-0" />
+        <x-tramite.icon name="arrow-out-left-square-half" class="btn-icon fs-2 m-0" />
     </a>
 @endsection

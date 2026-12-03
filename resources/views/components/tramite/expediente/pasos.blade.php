@@ -29,9 +29,9 @@
                     @if ($fecha)
                         <x-tramite.icon name="check-circle" class="fs-2tx text-success" />
                     @elseif ($mal)
-                        <x-tramite.icon name="cross-circle" class="fs-2tx text-danger" />
+                        <x-tramite.icon name="x-circle" class="fs-2tx text-danger" />
                     @else
-                        <x-tramite.icon name="time" class="fs-2tx {{ $esActual ? 'text-primary' : 'text-gray-300' }}" />
+                        <x-tramite.icon name="hourglass" class="fs-2tx {{ $esActual ? 'text-primary' : 'text-gray-300' }}" />
                     @endif
                     <div class="fs-7 fw-bold mt-1 {{ $mal ? 'text-danger' : ($fecha || $esActual ? 'text-gray-800' : 'text-gray-500') }}">
                         {{ $mal ? $problema : $nombre }}</div>

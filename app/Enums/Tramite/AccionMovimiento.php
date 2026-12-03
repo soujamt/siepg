@@ -49,14 +49,14 @@ enum AccionMovimiento: string
     public function icono(): string
     {
         return match ($this) {
-            self::Registrar => 'file-added',
-            self::Recibir => 'tablet-ok',
-            self::Observar => 'cross-circle',
+            self::Registrar => 'file-plus',
+            self::Recibir => 'clipboard-check',
+            self::Observar => 'x-circle',
             self::Conformidad => 'check-circle',
-            self::Subsanar => 'notepad-edit',
-            self::Emitir => 'document',
+            self::Subsanar => 'edit',
+            self::Emitir => 'file-detail',
             self::Firmar => 'pencil',
-            self::Entregar => 'delivery',
+            self::Entregar => 'user-check',
             self::Anular => 'minus-circle',
         };
     }

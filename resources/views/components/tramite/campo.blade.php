@@ -15,7 +15,7 @@
     @if ($campo)
         @error($campo)
             <div class="invalid-feedback d-flex align-items-center gap-1">
-                <x-tramite.icon name="information" class="fs-6" />{{ $message }}
+                <x-tramite.icon name="info-circle" class="fs-6" />{{ $message }}
             </div>
         @enderror
     @endif

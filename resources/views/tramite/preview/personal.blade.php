@@ -16,7 +16,7 @@
 @section('acciones')
     <a href="{{ route('tramite.preview.estudiante') }}"
         class="btn btn-sm btn-light btn-active-light-primary fw-semibold d-inline-flex align-items-center gap-2">
-        <x-tramite.icon name="profile-circle" class="fs-4 p-0" />Ver como estudiante
+        <x-tramite.icon name="user-circle" class="fs-4 p-0" />Ver como estudiante
     </a>
 @endsection
 

@@ -15,7 +15,7 @@
         @foreach ($porRequisito as $versiones)
             @php($documento = $versiones->firstWhere('vigente', true) ?? $versiones->first())
             <div class="tramite-documento d-flex align-items-center gap-4 p-4 rounded border border-gray-300 border-dashed">
-                <x-tramite.icon name="document" class="fs-2x text-danger flex-none" />
+                <x-tramite.icon name="file-detail" class="fs-2x text-danger flex-none" />
                 <div class="flex-grow-1 min-w-0">
                     <div class="fw-bold text-gray-800">{{ $documento->requisito->nombre }}</div>
                     <div class="text-muted fs-7 text-truncate">
@@ -34,8 +34,8 @@
                     <span class="badge badge-light-primary fw-bold">Corregido</span>
                 @endif
                 <a href="{{ route($ruta, $documento) }}" target="_blank" rel="noopener"
-                    class="btn btn-sm btn-light btn-active-light-primary flex-none d-inline-flex align-items-center gap-1">
-                    <x-tramite.icon name="eye" class="fs-4" />Ver
+                    class="btn btn-sm btn-light btn-active-light-primary flex-none d-inline-flex align-items-center gap-2">
+                    <x-tramite.icon name="eye" />Ver
                 </a>
             </div>
         @endforeach

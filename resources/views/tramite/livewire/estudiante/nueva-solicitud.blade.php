@@ -4,13 +4,13 @@
     @if ($tipos->isEmpty())
         <div class="card card-flush">
             <div class="card-body">
-                <x-tramite.vacio icono="information">Por ahora no hay constancias disponibles para pedir en línea.</x-tramite.vacio>
+                <x-tramite.vacio icono="info-circle">Por ahora no hay constancias disponibles para pedir en línea.</x-tramite.vacio>
             </div>
         </div>
     @elseif ($admitidos->isEmpty())
         <div class="card card-flush">
             <div class="card-body">
-                <x-tramite.vacio icono="information">Las constancias se piden desde que eres admitido en un programa de la Escuela de Posgrado.</x-tramite.vacio>
+                <x-tramite.vacio icono="info-circle">Las constancias se piden desde que eres admitido en un programa de la Escuela de Posgrado.</x-tramite.vacio>
             </div>
         </div>
     @else
@@ -22,7 +22,7 @@
                     <button type="button" wire:click="elegirTipo({{ $opcion->id_tramite_tipo }})" aria-pressed="{{ $elegido ? 'true' : 'false' }}"
                         class="btn btn-outline btn-outline-dashed btn-active-light-primary tramite-tipo d-flex flex-column align-items-start text-start w-100 p-5 {{ $elegido ? 'active' : '' }}">
                         <span class="d-flex align-items-center gap-2 fs-6 fw-bold text-gray-900">
-                            <x-tramite.icon :name="$elegido ? 'check-circle' : 'document'" class="fs-3 {{ $elegido ? 'text-primary' : 'text-gray-500' }}" />
+                            <x-tramite.icon :name="$elegido ? 'check-circle' : 'file-detail'" class="fs-3 {{ $elegido ? 'text-primary' : 'text-gray-500' }}" />
                             {{ $opcion->nombre }}
                         </span>
                         <span class="fs-2 fw-bold text-gray-900 my-2">S/ {{ number_format($opcion->costo, 2) }}</span>
@@ -63,7 +63,7 @@
                 <div class="col-md-7">
                     @if ($pagos->isEmpty())
                         <div class="d-flex align-items-start gap-2 bg-light-warning rounded p-4 text-gray-800">
-                            <x-tramite.icon name="information" class="fs-3 text-warning mt-1" />
+                            <x-tramite.icon name="info-circle" class="fs-3 text-warning mt-1" />
                             <span>
                                 No tienes un pago sin usar para esta constancia. Registra en
                                 <a href="{{ route('plataforma.pago') }}" class="fw-bold">Mis pagos</a> tu voucher de
@@ -83,7 +83,7 @@
                     @endif
                     @error('idPago')
                         <div class="invalid-feedback d-flex align-items-center gap-1">
-                            <x-tramite.icon name="information" class="fs-6" />{{ $message }}
+                            <x-tramite.icon name="info-circle" class="fs-6" />{{ $message }}
                         </div>
                     @enderror
                 </div>
@@ -103,7 +103,7 @@
                             :detalle="'PDF de hasta ' . round(($requisito->tamano_max_kb ?: 5120) / 1024) . ' MB'" />
                         @error("archivos.{$requisito->codigo}")
                             <div class="invalid-feedback d-flex align-items-center gap-1">
-                                <x-tramite.icon name="information" class="fs-6" />{{ $message }}
+                                <x-tramite.icon name="info-circle" class="fs-6" />{{ $message }}
                             </div>
                         @enderror
                     </div>
@@ -139,7 +139,7 @@
                         <span class="text-gray-700">Todo listo. Al enviar se genera tu número de expediente.</span>
                     @endif
                 </div>
-                <x-tramite.boton wire:click="enviar" icono="paper-plane" cargando="Enviando...">Enviar solicitud</x-tramite.boton>
+                <x-tramite.boton wire:click="enviar" icono="send" cargando="Enviando...">Enviar solicitud</x-tramite.boton>
             </div>
         </div>
     @endif

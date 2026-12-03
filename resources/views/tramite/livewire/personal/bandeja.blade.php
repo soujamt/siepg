@@ -1,16 +1,16 @@
 {{--
     Bandeja del personal (App\Http\Livewire\Tramite\Personal\Bandeja). Las pestañas, el buscador y el filtro
     viven en la URL (?pestana=&buscar=&tipo=), así "Volver" desde el detalle regresa a la misma vista.
-    El botón de cada fila dice el paso que el usuario puede dar; si no le toca ninguno, solo "Ver".
+    El botón de cada fila dice el paso que el usuario puede dar, en el color de ese paso; si no le toca ninguno, solo "Ver".
 --}}
 @php
     use Illuminate\Support\Facades\Gate;
     $paso = fn ($expediente) => match (true) {
-        Gate::allows('recibir', $expediente) => ['Recibir', 'check'],
-        Gate::allows('emitir', $expediente) => ['Emitir', 'document'],
-        Gate::allows('firmar', $expediente) => ['Registrar firma', 'pencil'],
-        Gate::allows('entregar', $expediente) => ['Entregar', 'package'],
-        Gate::allows('evaluar', $expediente) => ['Evaluar', 'questionnaire-tablet'],
+        Gate::allows('recibir', $expediente) => ['Recibir', 'check', 'btn-light-primary'],
+        Gate::allows('emitir', $expediente) => ['Emitir', 'file-detail', 'btn-light-primary'],
+        Gate::allows('firmar', $expediente) => ['Registrar firma', 'pencil', 'btn-light-info'],
+        Gate::allows('entregar', $expediente) => ['Entregar', 'package', 'btn-light-success'],
+        Gate::allows('evaluar', $expediente) => ['Evaluar', 'clipboard-detail', 'btn-light-primary'],
         default => null,
     };
 @endphp
@@ -38,7 +38,7 @@
         </div>
 
         @if ($expedientes->isEmpty())
-            <x-tramite.vacio :icono="$filtrando ? 'magnifier' : 'folder'">
+            <x-tramite.vacio :icono="$filtrando ? 'search' : 'folder'">
                 {{ $filtrando ? 'No hay expedientes con esa búsqueda.' : $vacio }}
                 @if ($filtrando)
                     <a href="#" wire:click.prevent="limpiar" class="fw-bold d-block mt-2">Quitar filtros</a>
@@ -83,8 +83,8 @@
                                 </td>
                                 <td class="acciones text-end">
                                     <a href="{{ route('tramite.personal.expediente', [$expediente, 'desde' => $seccion]) }}"
-                                        class="btn btn-sm {{ $siguiente ? 'btn-primary' : 'btn-light btn-active-light-primary' }} fw-semibold d-inline-flex align-items-center gap-1 text-nowrap">
-                                        <x-tramite.icon :name="$siguiente[1] ?? 'eye'" class="fs-4" />{{ $siguiente[0] ?? 'Ver' }}
+                                        class="btn btn-sm {{ $siguiente[2] ?? 'btn-light btn-active-light-primary' }} fw-semibold d-inline-flex align-items-center gap-2 text-nowrap">
+                                        <x-tramite.icon :name="$siguiente[1] ?? 'eye'" />{{ $siguiente[0] ?? 'Ver' }}
                                     </a>
                                 </td>
                             </tr>

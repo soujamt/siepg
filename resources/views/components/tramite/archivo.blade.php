@@ -44,7 +44,7 @@
         <span class="btn btn-sm btn-light-primary fw-semibold d-inline-flex align-items-center gap-2"
             x-bind:class="{ 'disabled': subiendo }">
             <span x-show="!subiendo" class="d-inline-flex align-items-center gap-2">
-                <x-tramite.icon :name="$nombre ? 'arrows-circle' : 'file-up'" class="fs-4 p-0" />
+                <x-tramite.icon :name="$nombre ? 'refresh-cw' : 'arrow-to-top'" class="fs-4 p-0" />
                 {{ $nombre ? 'Cambiar' : 'Elegir' }}
             </span>
             <span x-show="subiendo" style="display: none;" class="d-inline-flex align-items-center gap-2">

@@ -19,9 +19,33 @@
     color: var(--bs-primary);
 }
 
+/* Un poco menos de margen a los lados para que "Bandeja de Secretaría" y su contador entren en una línea */
 [data-kt-app-layout=dark-sidebar] .app-sidebar .menu .menu-item .menu-link {
-    padding-top: .7rem;
-    padding-bottom: .7rem;
+    padding: .7rem .75rem;
+}
+
+/* Cada opción en una sola línea: si aun así no entra, se corta con "…" y el contador no se encoge */
+.app-sidebar .menu .menu-item .menu-link .menu-title {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.app-sidebar .menu .menu-item .menu-link .menu-badge {
+    flex-shrink: 0;
+    margin-left: .35rem;
+}
+
+/* ---------- Íconos (Boxicons Filled, x-tramite.icon) ---------- */
+
+/* Caja cuadrada del tamaño de la letra, centrada con el texto de al lado */
+.tramite-icono {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1;
+    vertical-align: middle;
 }
 
 /* Logo: altura fija para que no salte al colapsar */
@@ -35,6 +59,12 @@
 
 /* Sidebar colapsado: sello centrado */
 @media (min-width: 992px) {
+    /* Y los íconos del menú también: con el margen de Metronic, no con el reducido de arriba */
+    [data-kt-app-layout=dark-sidebar][data-kt-app-sidebar-minimize=on] .app-sidebar:not(:hover) .menu .menu-item .menu-link {
+        padding-left: 1rem;
+        padding-right: 1rem;
+    }
+
     [data-kt-app-sidebar-minimize=on] .app-sidebar:not(:hover) .app-sidebar-logo {
         justify-content: center;
         padding-left: 0 !important;
@@ -58,11 +88,13 @@
 
 /* ---------- Botones con estado de carga (x-tramite.boton) ---------- */
 
+/* vertical-align: top evita el espacio de la línea base, que hacía el botón 2px más alto que un <a class="btn"> vecino */
 .btn .btn-etiqueta,
 .btn .btn-progreso {
     align-items: center;
     justify-content: center;
     gap: .5rem;
+    vertical-align: top;
 }
 
 .btn .btn-etiqueta {
@@ -85,11 +117,25 @@
     pointer-events: none;
 }
 
-/* El ícono no necesita el padding de Metronic: el espacio lo da el gap */
+/* El ícono no necesita el padding de Metronic: el espacio lo da el gap. Su tamaño sigue al del botón (sm o normal) */
 .btn .btn-etiqueta > i,
 .btn .btn-progreso > i {
     padding-right: 0 !important;
     line-height: 1;
+    font-size: 1.25em;
+}
+
+/* Enlaces con forma de botón con ícono y texto (<a class="btn d-inline-flex align-items-center gap-2">):
+   mismo tamaño de ícono y mismo espacio que x-tramite.boton; el padding de Metronic sumaba un segundo espacio */
+.btn.d-inline-flex > .tramite-icono {
+    padding-right: 0 !important;
+    font-size: 1.25em;
+}
+
+/* Enlaces con forma de botón (<a class="btn">): al hacer clic quedan deshabilitados mientras carga la página (tramite.js) */
+.btn.tramite-navegando {
+    pointer-events: none;
+    opacity: .65;
 }
 
 .btn .spinner-border-sm {

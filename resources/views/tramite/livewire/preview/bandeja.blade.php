@@ -44,7 +44,7 @@
             <div class="card-header align-items-center py-5 gap-3">
                 <div class="card-title flex-grow-1 flex-md-grow-0">
                     <div class="d-flex align-items-center position-relative w-100 w-md-275px">
-                        <x-tramite.icon name="magnifier" class="fs-3 text-gray-500 position-absolute ms-4" />
+                        <x-tramite.icon name="search" class="fs-3 text-gray-500 position-absolute ms-4" />
                         <input type="search" class="form-control form-control-solid ps-12"
                             x-model.debounce.80ms="texto" placeholder="Buscar expediente, estudiante o programa" />
                     </div>
@@ -62,7 +62,7 @@
                             <option value="{{ $clave }}">{{ $texto }}</option>
                         @endforeach
                     </x-tramite.select>
-                    <x-tramite.boton color="light-primary" icono="tablet-text-down" wire:click="exportar"
+                    <x-tramite.boton color="light-primary" icono="arrow-to-bottom" wire:click="exportar"
                         cargando="Generando..." class="w-100 w-md-auto">Exportar Excel</x-tramite.boton>
                 </div>
             </div>
@@ -91,7 +91,7 @@
                                     </td>
                                     <td>
                                         <div class="d-flex align-items-center gap-2">
-                                            <x-tramite.icon name="document" class="fs-3 text-primary" />
+                                            <x-tramite.icon name="file-detail" class="fs-3 text-primary" />
                                             <span x-text="e.tipo"></span>
                                         </div>
                                     </td>
@@ -113,7 +113,7 @@
                             <tr x-show="filtradas.length === 0" style="display: none;">
                                 <td colspan="6">
                                     <div class="d-flex flex-column align-items-center py-10 gap-3">
-                                        <x-tramite.icon name="magnifier" class="fs-3x text-gray-400" />
+                                        <x-tramite.icon name="search" class="fs-3x text-gray-400" />
                                         <span class="fs-5 fw-semibold text-gray-700">No hay expedientes con esos
                                             filtros</span>
                                         <x-tramite.boton color="light-primary" tamano="sm" icono="filter"
@@ -157,7 +157,7 @@
                 </div>
 
                 <div class="row g-5 mb-8">
-                    @foreach ([['document', 'Tipo', $actual['tipo']], ['calendar', 'Fecha de solicitud', $actual['fecha']], ['wallet', 'Pago validado', 'S/ ' . number_format($actual['monto'], 2)]] as [$icono, $etiqueta, $valor])
+                    @foreach ([['file-detail', 'Tipo', $actual['tipo']], ['calendar', 'Fecha de solicitud', $actual['fecha']], ['wallet', 'Pago validado', 'S/ ' . number_format($actual['monto'], 2)]] as [$icono, $etiqueta, $valor])
                         <div class="col-md-4">
                             <div class="border border-gray-300 border-dashed rounded p-4 h-100">
                                 <div class="d-flex align-items-center gap-2 text-gray-500 fs-7 fw-semibold mb-1">
@@ -200,7 +200,7 @@
             <div class="mt-8 p-6 rounded bg-light-danger" x-show="observando" style="display: none;"
                 x-transition.opacity.duration.150ms>
                 <h4 class="fs-6 fw-bold text-danger d-flex align-items-center gap-2 mb-5">
-                    <x-tramite.icon name="cross-circle" class="fs-3" />Observar expediente
+                    <x-tramite.icon name="x-circle" class="fs-3" />Observar expediente
                 </h4>
                 <x-tramite.campo label="Motivo" campo="motivo" :requerido="true" class="mb-5">
                     <x-tramite.select wire:model.defer="motivo" placeholder="Elige el motivo">
@@ -225,10 +225,10 @@
                 <div wire:ignore class="d-flex flex-wrap justify-content-end gap-2">
                     <x-tramite.boton color="light" :livewire="false" x-show="observando" style="display: none;"
                         x-on:click="observando = false">Cancelar</x-tramite.boton>
-                    <x-tramite.boton color="danger" icono="paper-plane" wire:click="observar" cargando="Enviando..."
+                    <x-tramite.boton color="danger" icono="send" wire:click="observar" cargando="Enviando..."
                         x-show="observando" style="display: none;">Enviar observación</x-tramite.boton>
 
-                    <x-tramite.boton color="light-danger" icono="cross-circle" :livewire="false" x-show="!observando"
+                    <x-tramite.boton color="light-danger" icono="x-circle" :livewire="false" x-show="!observando"
                         x-on:click="observando = true">
                         Observar</x-tramite.boton>
                     <x-tramite.boton icono="check" target="recibir" cargando="Recibiendo..." x-show="!observando"

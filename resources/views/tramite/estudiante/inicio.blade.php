@@ -13,7 +13,7 @@
 
 @section('acciones')
     <a href="{{ route('tramite.estudiante.nueva') }}" class="btn btn-sm btn-primary fw-semibold d-inline-flex align-items-center gap-2">
-        <x-tramite.icon name="file-added" class="fs-4 p-0" />Nueva solicitud
+        <x-tramite.icon name="file-plus" />Nueva solicitud
     </a>
 @endsection
 
@@ -22,7 +22,7 @@
 
     @if ($observados->isNotEmpty() || $listos->isNotEmpty())
         <div class="notice d-flex gap-4 bg-light-primary rounded border-primary border border-dashed p-5 mb-5">
-            <x-tramite.icon name="notification-on" class="fs-2tx text-primary" />
+            <x-tramite.icon name="bell" class="fs-2tx text-primary" />
             <div class="d-flex flex-column gap-1 fs-6 text-gray-700">
                 @foreach ($observados as $expediente)
                     <div>
@@ -44,7 +44,7 @@
     <div class="card card-flush">
         <div class="card-body pt-6">
             @if ($expedientes->isEmpty())
-                <x-tramite.vacio icono="file-added">
+                <x-tramite.vacio icono="file-plus">
                     Aún no has pedido ninguna constancia.
                     <a href="{{ route('tramite.estudiante.nueva') }}" class="fw-bold d-block mt-2">Hacer mi primera solicitud</a>
                 </x-tramite.vacio>
@@ -67,7 +67,7 @@
                                     <td data-label="Expediente"><span class="text-gray-900 fw-bold">{{ $expediente->codigo }}</span></td>
                                     <td data-label="Constancia">
                                         <div class="d-flex align-items-center gap-2">
-                                            <x-tramite.icon name="document" class="fs-3 text-primary" />
+                                            <x-tramite.icon name="file-detail" class="fs-3 text-primary" />
                                             <span>{{ $expediente->tipo->nombre }}</span>
                                         </div>
                                     </td>
@@ -75,8 +75,8 @@
                                     <td data-label="Estado"><x-tramite.estado :estado="$expediente->estado" /></td>
                                     <td class="acciones text-end">
                                         <a href="{{ route('tramite.estudiante.expediente', $expediente) }}"
-                                            class="btn btn-sm {{ $corregir ? 'btn-light-danger' : 'btn-light btn-active-light-primary' }} fw-semibold d-inline-flex align-items-center gap-1">
-                                            <x-tramite.icon :name="$corregir ? 'file-up' : 'eye'" class="fs-4" />{{ $corregir ? 'Corregir' : 'Ver' }}
+                                            class="btn btn-sm {{ $corregir ? 'btn-light-danger' : 'btn-light btn-active-light-primary' }} fw-semibold d-inline-flex align-items-center gap-2">
+                                            <x-tramite.icon :name="$corregir ? 'arrow-to-top' : 'eye'" />{{ $corregir ? 'Corregir' : 'Ver' }}
                                         </a>
                                     </td>
                                 </tr>

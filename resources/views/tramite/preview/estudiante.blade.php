@@ -14,9 +14,9 @@
 @section('acciones')
     <a href="{{ route('tramite.preview.personal') }}"
         class="btn btn-sm btn-light btn-active-light-primary fw-semibold d-inline-flex align-items-center gap-2">
-        <x-tramite.icon name="people" class="fs-4 p-0" />Ver como personal
+        <x-tramite.icon name="group" class="fs-4 p-0" />Ver como personal
     </a>
-    <x-tramite.boton tamano="sm" icono="file-added" :livewire="false" data-bs-toggle="modal"
+    <x-tramite.boton tamano="sm" icono="file-plus" :livewire="false" data-bs-toggle="modal"
         data-bs-target="#modalSolicitud">Nueva solicitud</x-tramite.boton>
 @endsection
 

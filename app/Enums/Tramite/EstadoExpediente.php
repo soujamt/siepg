@@ -51,13 +51,13 @@ enum EstadoExpediente: string
     public function icono(): string
     {
         return match ($this) {
-            self::Registrado => 'time',
-            self::EnEvaluacion => 'questionnaire-tablet',
-            self::Observado => 'cross-circle',
+            self::Registrado => 'hourglass',
+            self::EnEvaluacion => 'clipboard-detail',
+            self::Observado => 'x-circle',
             self::PorEmitir => 'check-circle',
             self::Emitido => 'pencil',
             self::Listo => 'package',
-            self::Entregado => 'duble-check-circle',
+            self::Entregado => 'badge-check',
             self::Anulado => 'minus-circle',
         };
     }

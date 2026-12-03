@@ -35,7 +35,7 @@
             @endforeach
         </x-tramite.select>
 
-        <x-tramite.boton color="light-primary" icono="file-down" wire:click="exportar" cargando="Generando..."
+        <x-tramite.boton color="light-success" icono="arrow-to-bottom" wire:click="exportar" cargando="Generando..."
             class="ms-md-auto w-100 w-md-auto text-nowrap">Exportar Excel</x-tramite.boton>
     </div>
 
@@ -80,7 +80,7 @@
                     <div x-ref="grafico" x-show="total > 0" class="tramite-grafico" role="img"
                         aria-label="Gráfico de columnas apiladas: solicitudes por mes de registro, entregadas, en trámite y anuladas. Los datos están en la tabla de abajo."></div>
                     <div x-show="total === 0" style="display: none;">
-                        <x-tramite.vacio icono="chart-simple">No hay solicitudes registradas en este periodo.</x-tramite.vacio>
+                        <x-tramite.vacio icono="chart-bar-columns">No hay solicitudes registradas en este periodo.</x-tramite.vacio>
                     </div>
                 </div>
 
@@ -124,7 +124,7 @@
             </div>
             <div class="card-body pt-2">
                 @if ($porTipo === [])
-                    <x-tramite.vacio icono="award">No hay solicitudes registradas en este periodo.</x-tramite.vacio>
+                    <x-tramite.vacio icono="certification">No hay solicitudes registradas en este periodo.</x-tramite.vacio>
                 @else
                     <div class="table-responsive">
                         <table class="table align-middle table-row-dashed fs-6 gy-3 mb-0 tramite-tabla tramite-cifras">
@@ -182,7 +182,7 @@
             </div>
             <div class="card-body pt-2">
                 @if ($porArea === [])
-                    <x-tramite.vacio icono="questionnaire-tablet">No hay áreas que evalúen expedientes.</x-tramite.vacio>
+                    <x-tramite.vacio icono="clipboard-detail">No hay áreas que evalúen expedientes.</x-tramite.vacio>
                 @else
                     <div class="table-responsive">
                         <table class="table align-middle table-row-dashed fs-6 gy-3 mb-0 tramite-tabla tramite-cifras">
