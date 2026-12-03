@@ -157,12 +157,15 @@ class Expediente extends Model
         $query->enEstado(EstadoExpediente::abiertos());
     }
 
-    /** Expedientes en evaluación que el área aún debe revisar. */
+    /**
+     * Expedientes que el área aún debe revisar. Incluye los observados por otra área:
+     * las áreas evalúan en paralelo y una observación no detiene a las demás.
+     */
     public function scopePendientesDeArea(Builder $query, Area|int $area): void
     {
         $idArea = $area instanceof Area ? $area->getKey() : $area;
 
-        $query->enEstado(EstadoExpediente::EnEvaluacion)
+        $query->enEstado([EstadoExpediente::EnEvaluacion, EstadoExpediente::Observado])
             ->whereHas('evaluaciones', fn (Builder $q) => $q
                 ->where('id_tramite_area', $idArea)
                 ->where('estado', EstadoEvaluacion::Pendiente->value));

@@ -49,6 +49,15 @@ return [
             'root' => public_path(),
         ],
 
+        // Módulo de trámite: documentos de los estudiantes y constancias. Privado: no tiene URL pública
+        // y solo se sirve desde controladores que revisan permisos.
+        'tramite' => [
+            'driver' => 'local',
+            'root' => storage_path('app/tramite'),
+            'visibility' => 'private',
+            'throw' => true,
+        ],
+
         's3' => [
             'driver' => 's3',
             'key' => env('AWS_ACCESS_KEY_ID'),
