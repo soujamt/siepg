@@ -7,6 +7,7 @@ use App\Enums\Tramite\EstadoExpediente;
 use App\Models\Admitido;
 use App\Models\Pago;
 use App\Models\Persona;
+use App\Models\Programa;
 use App\Models\Usuario;
 use App\Models\UsuarioEstudiante;
 use App\Services\Tramite\AreasDelUsuario;
@@ -221,6 +222,67 @@ class Expediente extends Model
         return $this->evaluaciones
             ->where('estado', EstadoEvaluacion::Observado)
             ->map->area;
+    }
+
+    /** Carga lo que muestran las pantallas de detalle (componentes x-tramite.expediente.*). */
+    public function cargarDetalle(): static
+    {
+        return $this->load([
+            'tipo.areas',
+            'tipo.requisitos',
+            'persona',
+            'admitido.programa_proceso.programa_plan.programa',
+            'pago.concepto_pago',
+            'evaluaciones.area',
+            'documentos.requisito',
+            'movimientos',
+            'constancia',
+        ]);
+    }
+
+    /** Programa del estudiante en este trámite. Usa admitido.programa_proceso.programa_plan.programa. */
+    public function nombrePrograma(): string
+    {
+        return self::formatearPrograma($this->admitido?->programa_proceso?->programa_plan?->programa);
+    }
+
+    /**
+     * "MAESTRIA" + "CIENCIAS AGRICOLAS" + mención → "Maestria en Ciencias Agricolas, mención Agricultura Sostenible".
+     * SIEPG guarda los nombres en mayúsculas y sin tildes.
+     */
+    public static function formatearPrograma(?Programa $programa): string
+    {
+        if ($programa === null) {
+            return '—';
+        }
+
+        $titulo = fn (?string $texto) => preg_replace_callback('/\b(En|De|Del|La|Las|Los|Y|E)\b/u',
+            fn (array $m) => mb_strtolower($m[0]), mb_convert_case(mb_strtolower(trim((string) $texto)), MB_CASE_TITLE));
+
+        $nombre = ucfirst($titulo("{$programa->programa} en {$programa->subprograma}"));
+
+        return $programa->mencion ? "{$nombre}, mención {$titulo($programa->mencion)}" : $nombre;
+    }
+
+    /**
+     * Quién tiene el expediente ahora, para las bandejas. Usa evaluaciones.area.
+     * Observado: el estudiante corrige y las áreas que no observaron siguen evaluando.
+     */
+    public function enManosDe(): string
+    {
+        $evaluando = $this->evaluaciones
+            ->where('estado', EstadoEvaluacion::Pendiente)
+            ->map(fn (Evaluacion $evaluacion) => $evaluacion->area->nombre);
+
+        $nombres = match ($this->estado) {
+            EstadoExpediente::Registrado, EstadoExpediente::PorEmitir, EstadoExpediente::Listo => ['Secretaría'],
+            EstadoExpediente::Emitido => ['Firma del director'],
+            EstadoExpediente::EnEvaluacion => $evaluando->all(),
+            EstadoExpediente::Observado => ['Estudiante', ...$evaluando->all()],
+            EstadoExpediente::Entregado, EstadoExpediente::Anulado => ['—'],
+        };
+
+        return collect($nombres)->join(', ', ' y ');
     }
 
     /** true si todas las áreas que lo evalúan ya dieron conformidad. */

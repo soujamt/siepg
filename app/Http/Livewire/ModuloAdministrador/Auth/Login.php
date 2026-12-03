@@ -82,6 +82,12 @@ class Login extends Component
                                 auth('usuario')->login($usuario);
                                 return redirect()->route('record.inicio');
                             }
+                            elseif(\App\Models\Tramite\Area::query()->delUsuario($usuario)->exists())
+                            {
+                                // si pertenece a un area del tramite documentario (por ejemplo, Secretaria Academica) lo llevamos al modulo
+                                auth('usuario')->login($usuario);
+                                return redirect()->route('tramite.personal.inicio');
+                            }
                             else
                             {
                                 // si es de otra area sin vista mostrar un mensaje de error

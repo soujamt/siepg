@@ -241,6 +241,9 @@
                     </div>
                 </div>
 
+                {{-- Módulo de trámite documentario --}}
+                @include('tramite.siepg.enlace-personal')
+
                 {{-- Gestión de Matriculas --}}
                 <div class="menu-item">
                     <a class="menu-link {{ $route === 'administrador.matriculas' ? 'active border-3 border-start border-primary' : '' }}"

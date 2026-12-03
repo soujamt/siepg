@@ -1,19 +1,22 @@
 {{--
     Layout del estudiante en el módulo de trámites.
-    La página indica la opción activa definiendo $menuActivo = 'tramites'.
+    La página indica la opción activa con $menuActivo: 'tramites' o 'nueva'.
+    El nombre del estudiante y sus avisos los pone LayoutEstudiante (app/View/Composers/Tramite).
 --}}
 @extends('tramite.layouts.base')
 
 @php($menuActivo = $menuActivo ?? '')
 
+@section('inicio-url', route('tramite.estudiante.inicio'))
+@section('notificaciones-url', route('tramite.estudiante.inicio'))
+
 @section('menu')
-    <x-tramite.menu-item href="#" icon="home" titulo="Mis trámites" :active="$menuActivo === 'tramites'" />
-    <x-tramite.menu-item href="#" icon="file-added" titulo="Nueva solicitud" :active="$menuActivo === 'nueva'" />
-    <x-tramite.menu-item href="#" icon="document" titulo="Mis constancias" :active="$menuActivo === 'constancias'" />
+    <x-tramite.menu-item :href="route('tramite.estudiante.inicio')" icon="home" titulo="Mis trámites" :active="$menuActivo === 'tramites'" />
+    <x-tramite.menu-item :href="route('tramite.estudiante.nueva')" icon="file-added" titulo="Nueva solicitud" :active="$menuActivo === 'nueva'" />
 
     <x-tramite.menu-heading>Plataforma</x-tramite.menu-heading>
-    <x-tramite.menu-item href="{{ route('plataforma.pago') }}" icon="wallet" titulo="Mis pagos" />
-    <x-tramite.menu-item href="{{ route('plataforma.perfil') }}" icon="profile-circle" titulo="Mi perfil" />
+    <x-tramite.menu-item :href="route('plataforma.pago')" icon="wallet" titulo="Mis pagos" />
+    <x-tramite.menu-item :href="route('plataforma.perfil')" icon="profile-circle" titulo="Mi perfil" />
 @endsection
 
 @section('sidebar-footer')

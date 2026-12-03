@@ -2,8 +2,9 @@
 @extends('tramite.layouts.personal')
 
 @php
-    $menuActivo = 'bandeja';
-    $bandejaPendientes = 3;
+    $tramiteVistaPrevia = true;
+    $menuActivo = 'recepcion';
+    $tramitePendientes = ['recepcion' => 3];
     $tramiteNotificaciones = 2;
     $tramiteUsuario = ['nombre' => 'Mesa de Partes', 'detalle' => 'Secretaría académica', 'salir' => '#'];
     $breadcrumb = ['Trámites' => '#', 'Bandeja de entrada' => null];

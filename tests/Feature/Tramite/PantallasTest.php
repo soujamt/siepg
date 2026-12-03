@@ -1,0 +1,285 @@
+<?php
+
+namespace Tests\Feature\Tramite;
+
+use App\Enums\Tramite\EstadoExpediente;
+use App\Events\Tramite\ConstanciaLista;
+use App\Events\Tramite\ExpedienteAnulado;
+use App\Events\Tramite\ExpedienteObservado;
+use App\Http\Livewire\Tramite\Estudiante\DetalleExpediente as DetalleDelEstudiante;
+use App\Http\Livewire\Tramite\Estudiante\NuevaSolicitud;
+use App\Http\Livewire\Tramite\Personal\Bandeja;
+use App\Http\Livewire\Tramite\Personal\DetalleExpediente;
+use App\Http\Middleware\Tramite\AccesoEstudiante;
+use App\Http\Middleware\Tramite\AccesoPersonal;
+use App\Models\Tramite\Expediente;
+use App\Models\Usuario;
+use App\Models\UsuarioEstudiante;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+/**
+ * Pantallas del módulo: páginas, bandejas y los pasos que se dan desde el detalle del expediente.
+ *
+ * Las páginas se piden por HTTP (el middleware del módulo elige el guard). Los componentes se prueban
+ * con Livewire::test, que no pasa por el middleware: en() deja la sesión como la dejaría AccesoPersonal
+ * o AccesoEstudiante.
+ */
+class PantallasTest extends TestCase
+{
+    use DatabaseTransactions;
+    use PreparaTramite;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->prepararTramite();
+        Event::fake([ExpedienteObservado::class, ConstanciaLista::class, ExpedienteAnulado::class]);
+    }
+
+    public function test_paginas_del_estudiante(): void
+    {
+        $expediente = $this->registrar();
+
+        $this->conSesion($this->estudiante, AccesoEstudiante::GUARD);
+        $this->get(route('tramite.estudiante.inicio'))->assertOk()->assertSee($expediente->codigo);
+        $this->get(route('tramite.estudiante.nueva'))->assertOk()->assertSee('Constancia de egresado');
+        $this->get(route('tramite.estudiante.expediente', $expediente))->assertOk()->assertSee('Qué sigue');
+
+        $this->conSesion($this->otroEstudiante, AccesoEstudiante::GUARD);
+        $this->get(route('tramite.estudiante.expediente', $expediente))->assertNotFound();
+        $this->get(route('tramite.estudiante.inicio'))->assertOk()->assertDontSee($expediente->codigo);
+    }
+
+    public function test_el_estudiante_registra_su_solicitud(): void
+    {
+        $pago = $this->pago();
+        $this->en($this->estudiante);
+
+        $solicitud = Livewire::test(NuevaSolicitud::class)
+            ->assertSet('idTipo', $this->egresado->id_tramite_tipo)
+            ->assertSet('idPago', $pago->id_pago)
+            ->set('archivos.solicitud', $this->pdf('solicitud.pdf'))
+            ->call('enviar')
+            ->assertHasErrors(['archivos.record' => 'required'])
+            ->set('archivos.record', $this->pdf('record.pdf', 9000))
+            ->assertHasErrors(['archivos.record' => 'max'])
+            ->set('archivos.record', $this->pdf('record.pdf'))
+            ->call('enviar')
+            ->assertHasNoErrors();
+
+        $expediente = Expediente::query()->where('id_pago', $pago->id_pago)->firstOrFail();
+        $solicitud->assertRedirect(route('tramite.estudiante.expediente', $expediente));
+        $this->assertSame(EstadoExpediente::Registrado, $expediente->estado);
+        $this->assertSame(['record', 'solicitud'], $expediente->documentos->map->requisito->pluck('codigo')->sort()->values()->all());
+
+        // El pago ya se usó: no queda otro para una nueva solicitud
+        Livewire::test(NuevaSolicitud::class)
+            ->assertSet('idPago', null)
+            ->call('enviar')
+            ->assertHasErrors(['idPago' => 'required']);
+    }
+
+    public function test_cada_uno_entra_a_su_bandeja(): void
+    {
+        $esperado = [
+            'secretaria' => [$this->secretaria, 'tramite.personal.recepcion'],
+            'contable' => [$this->contable, 'tramite.personal.evaluacion'],
+            'coordinador' => [$this->coordinador, 'tramite.personal.evaluacion'],
+            'administrador' => [$this->administrador(), 'tramite.personal.expedientes'],
+        ];
+
+        foreach ($esperado as $quien => [$usuario, $ruta]) {
+            $this->conSesion($usuario, AccesoPersonal::GUARD)
+                ->get(route('tramite.personal.inicio'))
+                ->assertRedirect(route($ruta), $quien);
+        }
+
+        $this->conSesion($this->contable, AccesoPersonal::GUARD)->get(route('tramite.personal.recepcion'))->assertForbidden();
+        $this->conSesion($this->secretaria, AccesoPersonal::GUARD)->get(route('tramite.personal.evaluacion'))->assertForbidden();
+    }
+
+    public function test_bandejas_del_personal(): void
+    {
+        $expediente = $this->registrar();
+        $codigo = $expediente->codigo;
+
+        $this->conSesion($this->secretaria, AccesoPersonal::GUARD)
+            ->get(route('tramite.personal.recepcion'))->assertOk()->assertSee($codigo);
+
+        // Contabilidad no lo ve hasta que Secretaría lo recibe y se lo deriva
+        $this->en($this->contable);
+        Livewire::test(Bandeja::class, ['seccion' => 'evaluacion'])->assertDontSee($codigo);
+
+        $this->flujo->recibir($expediente, $this->secretaria);
+        Livewire::withQueryParams(['buscar' => $codigo])
+            ->test(Bandeja::class, ['seccion' => 'evaluacion'])
+            ->assertSet('pestana', 'pendientes')
+            ->assertSee($codigo)
+            ->assertSee('Evaluar')
+            ->set('buscar', 'no-existe-'.$codigo)
+            ->assertDontSee($codigo)
+            ->call('limpiar')
+            ->assertSee($codigo)
+            ->call('pestana', 'conformes')
+            ->assertDontSee($codigo);
+
+        // Con todas las conformidades, la bandeja de Secretaría abre en "Por emitir"
+        $this->flujo->darConformidad($expediente, $this->coordinacion, $this->coordinador);
+        $this->flujo->darConformidad($expediente, $this->contabilidad, $this->contable);
+
+        $this->en($this->secretaria);
+        Livewire::withQueryParams(['buscar' => $codigo])
+            ->test(Bandeja::class, ['seccion' => 'recepcion'])
+            ->assertSet('pestana', 'emitir')
+            ->assertSee($codigo)
+            ->assertSee('Emitir');
+
+        $this->en($this->contable);
+        Livewire::withQueryParams(['buscar' => $codigo, 'pestana' => 'conformes'])
+            ->test(Bandeja::class, ['seccion' => 'evaluacion'])
+            ->assertSee($codigo);
+    }
+
+    public function test_el_detalle_vuelve_a_la_bandeja_de_origen(): void
+    {
+        $expediente = $this->registrar();
+        $this->flujo->recibir($expediente, $this->secretaria);
+
+        $this->conSesion($this->secretaria, AccesoPersonal::GUARD)
+            ->get(route('tramite.personal.expediente', [$expediente, 'desde' => 'recepcion']))
+            ->assertOk()->assertSee('Bandeja de Secretaría');
+
+        // Contabilidad no tiene la bandeja de Secretaría: vuelve a Expedientes
+        $this->conSesion($this->contable, AccesoPersonal::GUARD)
+            ->get(route('tramite.personal.expediente', [$expediente, 'desde' => 'recepcion']))
+            ->assertOk()->assertDontSee('Bandeja de Secretaría')->assertSee(route('tramite.personal.expedientes'));
+    }
+
+    public function test_el_expediente_avanza_desde_el_detalle(): void
+    {
+        $expediente = $this->registrar();
+
+        $this->en($this->contable);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente])->assertNotFound();
+
+        $this->en($this->secretaria);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente])
+            ->assertSee('Recibir')
+            ->call('recibir')
+            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['tipo'] === 'success');
+        $this->assertEstado(EstadoExpediente::EnEvaluacion, $expediente);
+
+        // Coordinación observa: la observación es obligatoria
+        $this->en($this->coordinador);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+            ->call('abrir', 'observar', $this->coordinacion->id_tramite_area)
+            ->set('texto', 'Corto')
+            ->call('enviar')
+            ->assertHasErrors(['texto' => 'min'])
+            ->set('texto', 'La solicitud no indica el semestre de egreso.')
+            ->call('enviar')
+            ->assertHasNoErrors()
+            ->assertSet('formulario', null);
+        $this->assertEstado(EstadoExpediente::Observado, $expediente);
+        Event::assertDispatched(ExpedienteObservado::class);
+
+        // El estudiante corrige desde su detalle
+        $this->en($this->estudiante);
+        Livewire::test(DetalleDelEstudiante::class, ['expediente' => $expediente->fresh()])
+            ->call('subsanar')
+            ->assertHasErrors('archivos')
+            ->set('archivos.solicitud', $this->pdf('solicitud-corregida.pdf'))
+            ->call('subsanar')
+            ->assertHasNoErrors();
+        $this->assertEstado(EstadoExpediente::EnEvaluacion, $expediente);
+
+        foreach ([[$this->coordinador, $this->coordinacion], [$this->contable, $this->contabilidad]] as [$usuario, $area]) {
+            $this->en($usuario);
+            Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+                ->call('darConformidad', $area->id_tramite_area);
+        }
+        $this->assertEstado(EstadoExpediente::PorEmitir, $expediente);
+
+        $this->en($this->secretaria);
+        $nombre = mb_convert_case(mb_strtolower($expediente->persona->nombre_completo), MB_CASE_TITLE);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+            ->call('generarConstancia')
+            ->call('firmar')
+            ->call('abrir', 'entregar')
+            ->assertSet('texto', $nombre)
+            ->call('enviar')
+            ->assertHasNoErrors();
+
+        $expediente->refresh();
+        $this->assertSame(EstadoExpediente::Entregado, $expediente->estado);
+        $this->assertSame($nombre, $expediente->entregado_a);
+        $this->assertNotNull($expediente->constancia);
+        Event::assertDispatched(ConstanciaLista::class);
+    }
+
+    public function test_un_paso_que_ya_no_toca_avisa_sin_cambiar_nada(): void
+    {
+        $expediente = $this->registrar();
+        $this->flujo->recibir($expediente, $this->secretaria);
+        $aviso = fn ($evento, $datos) => $datos['tipo'] === 'warning' && str_contains($datos['mensaje'], 'Ya no puedes dar ese paso');
+
+        // Otra secretaria lo tenía abierto antes de que lo recibieran
+        $this->en($this->secretaria);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+            ->call('recibir')
+            ->assertDispatchedBrowserEvent('toast', $aviso);
+
+        // Coordinación no puede evaluar por Contabilidad ni anular
+        $this->en($this->coordinador);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+            ->call('darConformidad', $this->contabilidad->id_tramite_area)
+            ->assertDispatchedBrowserEvent('toast', $aviso);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+            ->assertDontSee('Anular expediente')
+            ->call('abrir', 'anular')
+            ->assertSet('formulario', null) // un formulario que no le toca no llega a abrirse
+            ->set('texto', 'Un motivo suficientemente largo.')
+            ->call('enviar');
+
+        $this->assertEstado(EstadoExpediente::EnEvaluacion, $expediente);
+        $this->assertTrue($expediente->fresh()->evaluaciones->every(fn ($e) => $e->estado->value === 'pendiente'));
+
+        // Secretaría sí anula, con motivo
+        $this->en($this->secretaria);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+            ->call('abrir', 'anular')
+            ->set('texto', 'La estudiante pidió anular la solicitud.')
+            ->call('enviar')
+            ->assertHasNoErrors();
+        $this->assertEstado(EstadoExpediente::Anulado, $expediente);
+        Event::assertDispatched(ExpedienteAnulado::class);
+    }
+
+    /* ------------------------------------------------------------------ Apoyo */
+
+    private function conSesion(Usuario|UsuarioEstudiante $usuario, string $guard): static
+    {
+        Auth::guard($guard)->setUser($usuario);
+
+        return $this;
+    }
+
+    /** Sesión abierta y guard elegido, como los deja el middleware del módulo antes de Livewire. */
+    private function en(Usuario|UsuarioEstudiante $usuario): void
+    {
+        $guard = $usuario instanceof UsuarioEstudiante ? AccesoEstudiante::GUARD : AccesoPersonal::GUARD;
+
+        Auth::guard($guard)->setUser($usuario);
+        Auth::shouldUse($guard);
+    }
+
+    private function assertEstado(EstadoExpediente $estado, Expediente $expediente): void
+    {
+        $this->assertSame($estado, $expediente->fresh()->estado);
+    }
+}

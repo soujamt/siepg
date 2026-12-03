@@ -12,13 +12,16 @@ use App\Policies\Tramite\ExpedientePolicy;
 use App\Policies\Tramite\SeccionPolicy;
 use App\Policies\Tramite\TipoPolicy;
 use App\Services\Tramite\AreasDelUsuario;
+use App\View\Composers\Tramite\LayoutEstudiante;
+use App\View\Composers\Tramite\LayoutPersonal;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
 
 /**
- * Registro del módulo de trámite documentario: políticas de acceso, secciones del personal
- * y middleware que Livewire debe repetir en sus peticiones.
+ * Registro del módulo de trámite documentario: políticas de acceso, secciones del personal,
+ * middleware que Livewire debe repetir en sus peticiones y datos de los layouts.
  */
 class TramiteServiceProvider extends ServiceProvider
 {
@@ -41,5 +44,8 @@ class TramiteServiceProvider extends ServiceProvider
 
         // Sin esto, en las peticiones de Livewire el guard vuelve a ser "web" y no hay usuario
         Livewire::addPersistentMiddleware([AccesoPersonal::class, AccesoEstudiante::class]);
+
+        View::composer('tramite.layouts.personal', LayoutPersonal::class);
+        View::composer('tramite.layouts.estudiante', LayoutEstudiante::class);
     }
 }

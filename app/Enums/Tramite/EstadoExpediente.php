@@ -57,7 +57,7 @@ enum EstadoExpediente: string
             self::PorEmitir => 'check-circle',
             self::Emitido => 'pencil',
             self::Listo => 'package',
-            self::Entregado => 'double-check',
+            self::Entregado => 'duble-check-circle',
             self::Anulado => 'minus-circle',
         };
     }

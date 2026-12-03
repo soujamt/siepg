@@ -191,3 +191,155 @@
 .tramite-documento:hover {
     border-color: var(--bs-primary) !important;
 }
+
+/* ---------- Pantallas del módulo ---------- */
+
+/* Avance del expediente: <x-tramite.expediente.pasos> */
+.tramite-pasos {
+    display: flex;
+    align-items: flex-start;
+    overflow-x: auto;
+    padding: 4px 0;
+}
+
+.tramite-paso {
+    flex: 0 0 96px;
+    text-align: center;
+}
+
+.tramite-paso-linea {
+    flex: 1 0 14px;
+    height: 2px;
+    margin-top: 17px;
+    background: var(--bs-gray-300);
+}
+
+.tramite-paso-linea.completa {
+    background: var(--bs-success);
+}
+
+/* Historial: <x-tramite.expediente.historial> */
+.tramite-historial-item {
+    position: relative;
+    display: flex;
+    gap: .9rem;
+    padding-bottom: 1.1rem;
+}
+
+.tramite-historial-item:last-child {
+    padding-bottom: 0;
+}
+
+.tramite-historial-item::before {
+    content: "";
+    position: absolute;
+    left: 4px;
+    top: 14px;
+    bottom: -2px;
+    width: 1px;
+    background: var(--bs-gray-300);
+}
+
+.tramite-historial-item:last-child::before {
+    display: none;
+}
+
+.tramite-historial-item .bullet {
+    margin-top: 6px;
+    flex: none;
+}
+
+/* Lista de datos: <dl class="tramite-datos"> */
+.tramite-datos {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: .6rem 1.25rem;
+    margin: 0;
+}
+
+.tramite-datos dt {
+    color: var(--bs-gray-500);
+    font-weight: 600;
+}
+
+.tramite-datos dd {
+    margin: 0;
+    font-weight: 600;
+    color: var(--bs-gray-800);
+    overflow-wrap: anywhere;
+}
+
+/* Tarjetas para elegir el tipo de constancia */
+.tramite-tipo {
+    min-height: 100%;
+}
+
+.tramite-tipo.active {
+    box-shadow: 0 0 0 1px var(--bs-primary) inset;
+}
+
+/* Tablas que en el celular pasan a una fila por dato; cada td lleva data-label */
+@media (max-width: 600px) {
+    .tramite-tabla thead {
+        display: none;
+    }
+
+    .tramite-tabla tr {
+        display: grid;
+        padding: 10px 0;
+    }
+
+    .tramite-tabla td {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        border: 0 !important;
+        padding: 3px 0 !important;
+        text-align: right;
+    }
+
+    .tramite-tabla td::before {
+        content: attr(data-label);
+        color: var(--bs-gray-500);
+        font-weight: 600;
+        text-align: left;
+    }
+
+    .tramite-tabla td.acciones {
+        justify-content: flex-end;
+    }
+
+    .tramite-tabla td.acciones::before {
+        display: none;
+    }
+
+    .tramite-datos {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tramite-datos dd {
+        margin-bottom: .4rem;
+    }
+}
+
+/* ---------- Detalle del expediente (personal) ----------
+   Una columna: qué hacer, datos y documentos, historial. Desde xl: datos a la izquierda; qué hacer e historial a la derecha. */
+.tramite-detalle {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "acciones" "principal" "historial";
+    column-gap: 1.25rem;
+}
+
+.tramite-detalle-acciones { grid-area: acciones; }
+.tramite-detalle-principal { grid-area: principal; }
+.tramite-detalle-historial { grid-area: historial; }
+
+@media (min-width: 1200px) {
+    .tramite-detalle {
+        grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+        grid-template-rows: auto 1fr;
+        grid-template-areas: "principal acciones" "principal historial";
+        align-items: start;
+    }
+}

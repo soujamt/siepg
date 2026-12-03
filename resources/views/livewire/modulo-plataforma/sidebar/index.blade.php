@@ -170,6 +170,9 @@
                     </div>
                 @endif
                 @if ($admitido)
+                    @include('tramite.siepg.enlace-estudiante')
+                @endif
+                @if ($admitido)
                     {{-- <div class="menu-item">
                         <a class="menu-link {{ request()->routeIs('plataforma.evaluacion-docentes') ? 'active' : '' }}"
                             href="{{ route('plataforma.evaluacion-docentes') }}">

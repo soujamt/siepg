@@ -6,7 +6,7 @@
     Las páginas no extienden este archivo directamente, sino tramite.layouts.personal o tramite.layouts.estudiante.
     Variables opcionales que puede definir la página en un bloque php antes de las secciones:
       $breadcrumb    array ['Texto' => 'url' | null]
-      $tramiteUsuario array ['nombre' => '', 'detalle' => '', 'salir' => 'url']
+      $tramiteUsuario array ['nombre' => '', 'detalle' => '', 'salir' => 'url de cierre de sesión (POST)']
       $tramiteNotificaciones int
     Para mostrar un toast después de redirigir: ->with('toast', ['tipo' => 'success', 'mensaje' => '...'])
     El tema (claro, oscuro o sistema) se guarda en el navegador y es el mismo que usa SIEPG.
@@ -165,11 +165,15 @@
                                     <div class="separator my-2"></div>
                                     @yield('usuario-menu')
                                     <div class="menu-item px-5">
-                                        <a href="{{ $tramiteUsuario['salir'] }}"
-                                            class="menu-link px-5 d-flex align-items-center gap-2">
-                                            <x-tramite.icon name="exit-right" class="fs-4" />
-                                            <span>Cerrar sesión</span>
-                                        </a>
+                                        {{-- Por POST, para que otra página no pueda cerrar la sesión con un enlace --}}
+                                        <form method="POST" action="{{ $tramiteUsuario['salir'] }}" class="m-0">
+                                            @csrf
+                                            <button type="submit"
+                                                class="menu-link px-5 d-flex align-items-center gap-2 w-100 border-0 bg-transparent text-start">
+                                                <x-tramite.icon name="exit-right" class="fs-4" />
+                                                <span>Cerrar sesión</span>
+                                            </button>
+                                        </form>
                                     </div>
                                 </div>
                             </div>

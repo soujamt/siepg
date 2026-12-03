@@ -13,17 +13,30 @@
 */
 
 use App\Http\Controllers\Tramite\DocumentoController;
+use App\Http\Controllers\Tramite\EstudianteController;
+use App\Http\Controllers\Tramite\PersonalController;
 use App\Http\Controllers\Tramite\PreviewCorreoController;
 use App\Http\Middleware\Tramite\AccesoEstudiante;
 use App\Http\Middleware\Tramite\AccesoPersonal;
+use App\Models\Tramite\Expediente;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(AccesoPersonal::class)->prefix('personal')->name('tramite.personal.')->group(function () {
+    Route::get('/', [PersonalController::class, 'inicio'])->name('inicio');
+    Route::get('/recepcion', [PersonalController::class, 'recepcion'])->can('tramite.recepcion')->name('recepcion');
+    Route::get('/evaluacion', [PersonalController::class, 'evaluacion'])->can('tramite.evaluacion')->name('evaluacion');
+    Route::get('/expedientes', [PersonalController::class, 'expedientes'])->can('viewAny', Expediente::class)->name('expedientes');
+    Route::get('/expedientes/{expediente}', [PersonalController::class, 'expediente'])->can('view', 'expediente')->name('expediente');
     Route::get('/documentos/{documento}', DocumentoController::class)->can('view', 'documento')->name('documento');
+    Route::post('/salir', [PersonalController::class, 'salir'])->name('salir');
 });
 
 Route::middleware(AccesoEstudiante::class)->prefix('estudiante')->name('tramite.estudiante.')->group(function () {
+    Route::get('/', [EstudianteController::class, 'inicio'])->name('inicio');
+    Route::get('/nueva', [EstudianteController::class, 'nueva'])->can('create', Expediente::class)->name('nueva');
+    Route::get('/expedientes/{expediente}', [EstudianteController::class, 'expediente'])->can('view', 'expediente')->name('expediente');
     Route::get('/documentos/{documento}', DocumentoController::class)->can('view', 'documento')->name('documento');
+    Route::post('/salir', [EstudianteController::class, 'salir'])->name('salir');
 });
 
 // Vistas de muestra de los layouts y los correos, solo en entorno local.

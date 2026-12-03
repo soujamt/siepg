@@ -1,28 +1,50 @@
 {{--
-    Layout del personal (Secretaría, Coordinación, Contabilidad, Administrador) en el módulo de trámites.
-    La página indica la opción activa definiendo $menuActivo = 'bandeja'.
-    Pendiente: mostrar cada opción según el rol del usuario cuando se conecte la autenticación.
+    Layout del personal (Secretaría, Coordinación, Contabilidad, Administración) en el módulo de trámites.
+    La página indica la opción activa con $menuActivo: 'recepcion', 'evaluacion' o 'expedientes'.
+
+    Cada opción se muestra según las políticas (app/Policies/Tramite). El usuario, los pendientes de cada
+    bandeja y el enlace de vuelta a SIEPG los pone LayoutPersonal (app/View/Composers/Tramite).
+    Las vistas de muestra, sin sesión, definen $tramiteVistaPrevia = true para ver el menú completo.
 --}}
 @extends('tramite.layouts.base')
 
-@php($menuActivo = $menuActivo ?? '')
+@php
+    $menuActivo = $menuActivo ?? '';
+    $vistaPrevia = $tramiteVistaPrevia ?? false;
+    $pendientes = $tramitePendientes ?? [];
+    $puede = fn (string $habilidad, ...$argumentos) => $vistaPrevia || Gate::allows($habilidad, $argumentos);
+    $inicioSiepg = $tramiteInicioSiepg ?? ($vistaPrevia ? route('administrador.dashboard') : null);
+@endphp
+
+@section('inicio-url', route('tramite.personal.inicio'))
+@section('notificaciones-url', route('tramite.personal.inicio'))
 
 @section('menu')
-    <x-tramite.menu-item href="#" icon="home" titulo="Bandeja de entrada" :active="$menuActivo === 'bandeja'"
-        :badge="$bandejaPendientes ?? null" />
-    <x-tramite.menu-item href="#" icon="folder" titulo="Expedientes" :active="$menuActivo === 'expedientes'" />
-    <x-tramite.menu-item href="#" icon="document" titulo="Constancias emitidas" :active="$menuActivo === 'constancias'" />
-    <x-tramite.menu-item href="#" icon="chart-simple" titulo="Reportes" :active="$menuActivo === 'reportes'" />
+    @if ($puede('tramite.recepcion'))
+        <x-tramite.menu-item :href="route('tramite.personal.recepcion')" icon="archive-tick" titulo="Bandeja de Secretaría"
+            :active="$menuActivo === 'recepcion'" :badge="$pendientes['recepcion'] ?? null" />
+    @endif
+    @if ($puede('tramite.evaluacion'))
+        <x-tramite.menu-item :href="route('tramite.personal.evaluacion')" icon="questionnaire-tablet" titulo="Por evaluar"
+            :active="$menuActivo === 'evaluacion'" :badge="$pendientes['evaluacion'] ?? null" />
+    @endif
+    @if ($puede('viewAny', \App\Models\Tramite\Expediente::class))
+        <x-tramite.menu-item :href="route('tramite.personal.expedientes')" icon="folder" titulo="Expedientes"
+            :active="$menuActivo === 'expedientes'" />
+    @endif
 
-    <x-tramite.menu-heading>Administración</x-tramite.menu-heading>
-    <x-tramite.menu-item href="#" icon="setting-2" titulo="Tipos de constancia" :active="$menuActivo === 'tipos'" />
-    <x-tramite.menu-item href="{{ route('administrador.concepto-pago') }}" icon="dollar" titulo="Conceptos de pago" :active="$menuActivo === 'conceptos'" />
+    @if ($puede('tramite.administrar'))
+        <x-tramite.menu-heading>Administración</x-tramite.menu-heading>
+        <x-tramite.menu-item :href="route('administrador.concepto-pago')" icon="dollar" titulo="Conceptos de pago" />
+    @endif
 @endsection
 
 @section('sidebar-footer')
-    <a href="{{ route('administrador.dashboard') }}"
-        class="btn btn-flex flex-center btn-custom btn-primary overflow-hidden text-nowrap px-0 h-40px w-100">
-        <span class="btn-label">Volver a SIEPG</span>
-        <x-tramite.icon name="exit-left" class="btn-icon fs-2 m-0" />
-    </a>
+    @if ($inicioSiepg)
+        <a href="{{ $inicioSiepg }}"
+            class="btn btn-flex flex-center btn-custom btn-primary overflow-hidden text-nowrap px-0 h-40px w-100">
+            <span class="btn-label">Volver a SIEPG</span>
+            <x-tramite.icon name="exit-left" class="btn-icon fs-2 m-0" />
+        </a>
+    @endif
 @endsection
