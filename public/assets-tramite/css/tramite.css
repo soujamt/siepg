@@ -255,6 +255,17 @@
     display: none !important;
 }
 
+/* Utilidades que Metronic 8.3.3 no trae. min-w-0 deja que un hijo flex se encoja por debajo de su contenido
+   (sin ella, un nombre de archivo largo empuja la fila fuera de la pantalla del celular); flex-none evita que
+   un botón o ícono al lado se aplaste. */
+.min-w-0 {
+    min-width: 0 !important;
+}
+
+.flex-none {
+    flex: none !important;
+}
+
 .tramite-documento {
     transition: background-color .15s ease, border-color .15s ease;
 }
