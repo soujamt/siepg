@@ -46,7 +46,7 @@
                 ['Solicitudes registradas', $cifra($resumen['registradas']), $resumen['con_observaciones'] ? $resumen['con_observaciones'].' con alguna observación' : '—', null],
                 ['Entregadas', $cifra($resumen['entregadas']), $porcentaje === null ? '—' : $porcentaje.'% de las registradas', 1],
                 ['En trámite', $cifra($resumen['en_tramite']), $enTramite ? implode(' · ', $enTramite) : '—', 2],
-                ['Anuladas', $cifra($resumen['anuladas']), $resumen['anuladas'] ? $soles($resumen['monto_anuladas']).' pagados' : '—', 3],
+                ['Anuladas', $cifra($resumen['anuladas']), $resumen['anuladas'] ? $soles($resumen['monto_anuladas']).' en pagos liberados' : '—', 3],
                 ['Recaudado', $soles($resumen['recaudado']), 'Sin contar las anuladas', null],
                 ['Atención promedio', $dias($resumen['dias_atencion']), 'Del registro a la constancia firmada', null],
             ] as [$etiqueta, $valor, $detalle, $serie])

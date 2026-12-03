@@ -9,7 +9,7 @@
         EstadoExpediente::Emitido => 'Tu constancia está en firma del director.',
         EstadoExpediente::Listo => 'Recógela en Secretaría Académica de la Escuela de Posgrado.',
         EstadoExpediente::Entregado => "Trámite finalizado. Recibiste la constancia N° {$expediente->constancia?->numero} el {$expediente->entregado_at?->format('d/m/Y')}.",
-        EstadoExpediente::Anulado => "Este expediente fue anulado: {$expediente->motivo_anulacion} Si tienes dudas, comunícate con Secretaría Académica.",
+        EstadoExpediente::Anulado => "Este expediente fue anulado: {$expediente->motivo_anulacion} Tu pago quedó libre para una nueva solicitud. Si tienes dudas, comunícate con Secretaría Académica.",
     };
 @endphp
 <div>

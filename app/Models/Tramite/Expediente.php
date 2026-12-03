@@ -182,6 +182,15 @@ class Expediente extends Model
     }
 
     /**
+     * Los que retienen su pago: todos menos los anulados, cuyo pago queda libre para otra solicitud.
+     * En la base de datos es la columna calculada id_pago_vigente, con índice único.
+     */
+    public function scopeConPagoVigente(Builder $query): void
+    {
+        $query->where('estado', '!=', EstadoExpediente::Anulado->value);
+    }
+
+    /**
      * Expedientes que el área aún debe revisar. Incluye los observados por otra área:
      * las áreas evalúan en paralelo y una observación no detiene a las demás.
      */

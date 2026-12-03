@@ -19,7 +19,7 @@ use Illuminate\Support\Collection;
  * entre el resumen, los meses, los tipos y el Excel.
  *
  *   registradas = entregadas + en trámite + anuladas
- *   recaudado   = monto de las no anuladas (la anulación no devuelve el pago por ahora)
+ *   recaudado   = monto de las no anuladas (al anular, el pago queda libre y lo cuenta la solicitud que lo use)
  *   atención    = días del registro a la firma de la constancia, de las que ya se firmaron
  */
 class ReporteTramite

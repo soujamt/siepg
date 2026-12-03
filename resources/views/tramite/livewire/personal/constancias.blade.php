@@ -82,10 +82,19 @@
                                     </div>
                                 </td>
                                 <td class="acciones text-end">
-                                    <a href="{{ route('tramite.personal.expediente', [$expediente, 'desde' => 'constancias']) }}"
-                                        class="btn btn-sm btn-light btn-active-light-primary fw-semibold d-inline-flex align-items-center gap-1 text-nowrap">
-                                        <x-tramite.icon name="folder" class="fs-4" />{{ $expediente->codigo }}
-                                    </a>
+                                    <div class="d-inline-flex align-items-center gap-1">
+                                        @can('imprimir', $constancia)
+                                            <a href="{{ route('tramite.personal.constancia.pdf', $constancia) }}" target="_blank" rel="noopener"
+                                                class="btn btn-sm btn-icon btn-light btn-active-light-primary"
+                                                title="Imprimir" aria-label="Imprimir la constancia N° {{ $constancia->numero }}">
+                                                <x-tramite.icon name="printer" class="fs-4" />
+                                            </a>
+                                        @endcan
+                                        <a href="{{ route('tramite.personal.expediente', [$expediente, 'desde' => 'constancias']) }}"
+                                            class="btn btn-sm btn-light btn-active-light-primary fw-semibold d-inline-flex align-items-center gap-1 text-nowrap">
+                                            <x-tramite.icon name="folder" class="fs-4" />{{ $expediente->codigo }}
+                                        </a>
+                                    </div>
                                 </td>
                             </tr>
                         @endforeach

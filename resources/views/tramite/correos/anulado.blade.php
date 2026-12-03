@@ -16,6 +16,7 @@
     </table>
 
     <p style="margin: 16px 0 0;">
+        Tu pago quedó libre: puedes usarlo para una nueva solicitud.
         Si tienes dudas, comunícate con Secretaría Académica de la Escuela de Posgrado.
     </p>
 @endsection

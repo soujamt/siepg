@@ -12,6 +12,7 @@
 | Lo que cada uno puede ver o hacer lo deciden las políticas de app/Policies/Tramite.
 */
 
+use App\Http\Controllers\Tramite\ConstanciaPdfController;
 use App\Http\Controllers\Tramite\DocumentoController;
 use App\Http\Controllers\Tramite\EstudianteController;
 use App\Http\Controllers\Tramite\PersonalController;
@@ -29,6 +30,7 @@ Route::middleware(AccesoPersonal::class)->prefix('personal')->name('tramite.pers
     Route::get('/expedientes', [PersonalController::class, 'expedientes'])->can('viewAny', Expediente::class)->name('expedientes');
     Route::get('/expedientes/{expediente}', [PersonalController::class, 'expediente'])->can('view', 'expediente')->name('expediente');
     Route::get('/constancias', [PersonalController::class, 'constancias'])->can('tramite.reportes')->name('constancias');
+    Route::get('/constancias/{constancia}/pdf', ConstanciaPdfController::class)->can('imprimir', 'constancia')->name('constancia.pdf');
     Route::get('/reportes', [PersonalController::class, 'reportes'])->can('tramite.reportes')->name('reportes');
     Route::get('/tipos', [PersonalController::class, 'tipos'])->can('viewAny', Tipo::class)->name('tipos');
     Route::get('/documentos/{documento}', DocumentoController::class)->can('view', 'documento')->name('documento');

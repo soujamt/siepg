@@ -60,7 +60,7 @@ class FlujoExpediente
 
     /**
      * Pagos con los que el estudiante puede pedir la constancia: suyos, validados por Contabilidad,
-     * del concepto del tipo y que no respaldan otro expediente.
+     * del concepto del tipo y que no respaldan otro expediente vigente (el de uno anulado queda libre).
      *
      * @return Collection<int, Pago>
      */
@@ -74,7 +74,7 @@ class FlujoExpediente
             ->where('id_persona', $estudiante->id_persona)
             ->where('id_concepto_pago', $tipo->id_concepto_pago)
             ->where('pago_verificacion', self::PAGO_VALIDADO)
-            ->whereNotIn('id_pago', Expediente::query()->select('id_pago'))
+            ->whereNotIn('id_pago', Expediente::query()->conPagoVigente()->select('id_pago'))
             ->orderByDesc('pago_fecha')
             ->get();
     }
@@ -319,7 +319,10 @@ class FlujoExpediente
         });
     }
 
-    /** Secretaría o un administrador anula un expediente abierto, con motivo. El pago queda ligado a él. */
+    /**
+     * Secretaría o un administrador anula un expediente abierto, con motivo. Su pago queda libre para otra
+     * solicitud del estudiante; el expediente lo conserva en id_pago para el historial.
+     */
     public function anular(Expediente $expediente, Usuario $usuario, string $motivo): Expediente
     {
         $area = $this->exigirAlgunaArea($usuario, [Area::SECRETARIA, Area::ADMINISTRACION]);
@@ -403,19 +406,19 @@ class FlujoExpediente
 
     private function exigirPagoLibre(Pago $pago): void
     {
-        $codigo = Expediente::query()->where('id_pago', $pago->id_pago)->value('codigo');
+        $codigo = Expediente::query()->conPagoVigente()->where('id_pago', $pago->id_pago)->value('codigo');
 
         if ($codigo !== null) {
             throw new TramiteException("Ese pago ya se usó en el expediente {$codigo}.");
         }
     }
 
-    /** Si dos solicitudes usan el mismo pago a la vez, el índice único de id_pago frena a la segunda. */
+    /** Si dos solicitudes usan el mismo pago a la vez, el índice único de id_pago_vigente frena a la segunda. */
     private function traducirPagoRepetido(Throwable $e): Throwable
     {
         $esPagoRepetido = $e instanceof QueryException
             && ($e->errorInfo[1] ?? null) === 1062
-            && str_contains($e->getMessage(), 'id_pago_unique');
+            && str_contains($e->getMessage(), 'id_pago_vigente_unique');
 
         return $esPagoRepetido ? new TramiteException('Ese pago ya se usó en otra solicitud.', 0, $e) : $e;
     }

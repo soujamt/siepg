@@ -65,7 +65,7 @@ class DetalleExpediente extends Component
         }
 
         $this->ejecutar(fn () => $flujo->emitir($this->expediente, $this->usuario()),
-            fn (Expediente $e) => "Se generó la constancia N° {$e->constancia->numero}. Llévala a firma del director.");
+            fn (Expediente $e) => "Se generó la constancia N° {$e->constancia->numero}. Imprímela y llévala a firma del director.");
     }
 
     public function firmar(FlujoExpediente $flujo): void

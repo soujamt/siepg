@@ -15,6 +15,7 @@ use App\Models\Tramite\Correlativo;
 use App\Models\Tramite\Expediente;
 use App\Services\Tramite\AlmacenDocumentos;
 use Closure;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Event;
@@ -217,6 +218,29 @@ class FlujoExpedienteTest extends TestCase
 
         $otro = $this->flujo->anular($this->registrar(), $this->administrador(), 'Registro duplicado.');
         $this->assertSame(EstadoExpediente::Anulado, $otro->estado);
+    }
+
+    public function test_al_anular_el_pago_queda_libre(): void
+    {
+        $pago = $this->pago();
+        $anulado = $this->flujo->anular($this->registrar($pago), $this->secretaria, 'Pidió la constancia equivocada.');
+
+        $this->assertTrue($this->flujo->pagosDisponibles($this->estudiante, $this->egresado)->contains($pago));
+        $nuevo = $this->registrar($pago);
+        $this->assertSame($pago->id_pago, $nuevo->id_pago);
+        $this->assertSame($pago->id_pago, $anulado->fresh()->id_pago, 'El anulado conserva su pago para el historial');
+
+        $this->assertFalse($this->flujo->pagosDisponibles($this->estudiante, $this->egresado)->contains($pago));
+        $this->assertRechaza("Ese pago ya se usó en el expediente {$nuevo->codigo}", fn () => $this->registrar($pago));
+
+        // La base de datos tampoco deja dos solicitudes vigentes con el mismo pago
+        try {
+            Expediente::query()->whereKey($anulado->getKey())->update(['estado' => EstadoExpediente::Registrado->value]);
+            $this->fail('El índice único de id_pago_vigente debió frenar el cambio');
+        } catch (QueryException $e) {
+            $this->assertSame(1062, $e->errorInfo[1]);
+            $this->assertStringContainsString('id_pago_vigente_unique', $e->getMessage());
+        }
     }
 
     public function test_pagos_disponibles_y_numeracion(): void

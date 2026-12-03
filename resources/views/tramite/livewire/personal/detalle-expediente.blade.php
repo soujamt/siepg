@@ -59,7 +59,7 @@
                     <div wire:key="formulario-{{ $formulario }}-{{ $idArea }}">
                         <h4 class="fs-6 fw-bold text-{{ $color === 'danger' ? 'danger' : 'gray-900' }} mb-5">{{ $titulo }}</h4>
                         @if ($formulario === 'anular')
-                            <p class="text-gray-700 fs-7">El estudiante recibirá un correo con el motivo. El expediente ya no podrá continuar.</p>
+                            <p class="text-gray-700 fs-7">El estudiante recibirá un correo con el motivo. El expediente ya no podrá continuar y su pago quedará libre para una nueva solicitud.</p>
                         @elseif ($formulario === 'entregar')
                             <p class="text-gray-700 fs-7">Constancia N° {{ $constancia?->numero }}. Si la recoge otra persona, escribe su nombre y documento.</p>
                         @else
@@ -129,10 +129,20 @@
 
                         @can('firmar', $expediente)
                             <div>
-                                <p class="text-gray-700 fs-6 mb-4">La constancia N° {{ $constancia?->numero }} está en firma del director. Registra la firma cuando vuelva firmada.</p>
-                                <x-tramite.boton icono="pencil" target="firmar" cargando="Registrando..." x-data="{}"
-                                    x-on:click="$confirmar({ titulo: '¿Registrar la firma?', texto: 'Se avisará al estudiante por correo que ya puede recogerla.', confirmar: 'Sí, registrar', icono: 'question' }).then(ok => ok && $wire.firmar())">
-                                    Registrar firma</x-tramite.boton>
+                                <p class="text-gray-700 fs-6 mb-4">La constancia N° {{ $constancia?->numero }} está en firma del director. Imprímela, llévala a firmar y registra la firma cuando vuelva firmada.</p>
+                                <div class="d-flex flex-wrap gap-2">
+                                    @if ($constancia)
+                                        @can('imprimir', $constancia)
+                                            <a href="{{ route('tramite.personal.constancia.pdf', $constancia) }}" target="_blank" rel="noopener"
+                                                class="btn btn-light-primary fw-semibold d-inline-flex align-items-center gap-2">
+                                                <x-tramite.icon name="printer" class="fs-4" />Imprimir constancia
+                                            </a>
+                                        @endcan
+                                    @endif
+                                    <x-tramite.boton icono="pencil" target="firmar" cargando="Registrando..." x-data="{}"
+                                        x-on:click="$confirmar({ titulo: '¿Registrar la firma?', texto: 'Se avisará al estudiante por correo que ya puede recogerla.', confirmar: 'Sí, registrar', icono: 'question' }).then(ok => ok && $wire.firmar())">
+                                        Registrar firma</x-tramite.boton>
+                                </div>
                             </div>
                         @endcan
 
@@ -164,6 +174,15 @@
 
             @if ($constancia)
                 <x-tramite.tarjeta titulo="Constancia" :subtitulo="'N° ' . $constancia->numero">
+                    @can('imprimir', $constancia)
+                        <x-slot name="herramientas">
+                            <a href="{{ route('tramite.personal.constancia.pdf', $constancia) }}" target="_blank" rel="noopener"
+                                class="btn btn-sm btn-light btn-active-light-primary fw-semibold d-inline-flex align-items-center gap-1"
+                                title="Abre el PDF para imprimirlo">
+                                <x-tramite.icon name="printer" class="fs-4" />PDF
+                            </a>
+                        </x-slot>
+                    @endcan
                     <dl class="tramite-datos">
                         <dt>Emitida</dt>
                         <dd>{{ $expediente->emitido_at?->format('d/m/Y H:i') ?? '—' }}</dd>
