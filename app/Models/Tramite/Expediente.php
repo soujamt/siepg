@@ -224,6 +224,25 @@ class Expediente extends Model
             ->map->area;
     }
 
+    /**
+     * Requisitos que se le pidieron al registrar (los de sus documentos), en el orden del tipo.
+     * Si después Administración cambia los requisitos del tipo, el expediente sigue con los suyos al subsanar.
+     *
+     * @return Collection<int, Requisito>
+     */
+    public function requisitosPedidos(): Collection
+    {
+        $this->loadMissing('documentos.requisito', 'tipo.requisitos');
+        $orden = $this->tipo->requisitos->pluck('id_tramite_requisito')->flip();
+
+        return $this->documentos->where('vigente', true)
+            ->pluck('requisito')
+            ->unique('id_tramite_requisito')
+            ->sortBy(fn (Requisito $requisito) => [$orden[$requisito->id_tramite_requisito] ?? PHP_INT_MAX, $requisito->id_tramite_requisito])
+            ->values()
+            ->toBase();
+    }
+
     /** Carga lo que muestran las pantallas de detalle (componentes x-tramite.expediente.*). */
     public function cargarDetalle(): static
     {

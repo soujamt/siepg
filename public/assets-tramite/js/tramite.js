@@ -234,6 +234,17 @@
                         $select.val(self.valor).trigger('change.select2');
                     }
 
+                    // Al quitar la selección con la "x", select2 abre la lista con el mismo clic y, si se despliega
+                    // hacia arriba, el mouseup elige la opción que quedó debajo del cursor. Se evita esa apertura.
+                    $select.on('select2:unselecting', function () {
+                        $select.data('tramite-limpiando', true);
+                    }).on('select2:opening', function (evento) {
+                        if ($select.data('tramite-limpiando')) {
+                            $select.removeData('tramite-limpiando');
+                            evento.preventDefault();
+                        }
+                    });
+
                     $select.on('change', function () {
                         var actual = $select.val();
                         if (actual === '') {

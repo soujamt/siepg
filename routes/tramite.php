@@ -19,6 +19,7 @@ use App\Http\Controllers\Tramite\PreviewCorreoController;
 use App\Http\Middleware\Tramite\AccesoEstudiante;
 use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\Tramite\Expediente;
+use App\Models\Tramite\Tipo;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(AccesoPersonal::class)->prefix('personal')->name('tramite.personal.')->group(function () {
@@ -29,6 +30,7 @@ Route::middleware(AccesoPersonal::class)->prefix('personal')->name('tramite.pers
     Route::get('/expedientes/{expediente}', [PersonalController::class, 'expediente'])->can('view', 'expediente')->name('expediente');
     Route::get('/constancias', [PersonalController::class, 'constancias'])->can('tramite.reportes')->name('constancias');
     Route::get('/reportes', [PersonalController::class, 'reportes'])->can('tramite.reportes')->name('reportes');
+    Route::get('/tipos', [PersonalController::class, 'tipos'])->can('viewAny', Tipo::class)->name('tipos');
     Route::get('/documentos/{documento}', DocumentoController::class)->can('view', 'documento')->name('documento');
     Route::post('/salir', [PersonalController::class, 'salir'])->name('salir');
 });

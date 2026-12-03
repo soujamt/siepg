@@ -70,11 +70,27 @@ class Tipo extends Model
         return Attribute::get(fn () => $this->conceptoPago ? (float) $this->conceptoPago->concepto_pago_monto : null);
     }
 
-    /** Un tipo solo se activa si tiene concepto de pago, al menos un requisito y al menos un área que lo evalúe. */
+    /** Un tipo solo se activa si tiene concepto de pago activo, al menos un requisito y al menos un área que lo evalúe. */
     public function puedeActivarse(): bool
     {
-        return $this->id_concepto_pago !== null
-            && $this->requisitos()->exists()
-            && $this->areas()->exists();
+        return $this->faltaParaActivar() === [];
+    }
+
+    /**
+     * Lo que le falta para que los estudiantes puedan pedirlo, en palabras para el administrador.
+     *
+     * @return list<string>
+     */
+    public function faltaParaActivar(): array
+    {
+        return array_values(array_filter([
+            match (true) {
+                $this->conceptoPago === null => 'el concepto de pago',
+                (int) $this->conceptoPago->concepto_pago_estado !== 1 => 'un concepto de pago activo en SIEPG',
+                default => null,
+            },
+            $this->requisitos()->exists() ? null : 'al menos un requisito',
+            $this->areas()->evaluadoras()->activas()->exists() ? null : 'un área que la evalúe',
+        ]));
     }
 }

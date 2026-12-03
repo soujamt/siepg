@@ -160,7 +160,7 @@ class FlujoExpediente
 
         $this->exigirDueno($expediente, $estudiante);
         $this->exigirEstado($expediente, EstadoExpediente::Observado, 'subsanar');
-        $requisitos = $expediente->tipo->requisitos;
+        $requisitos = $expediente->requisitosPedidos();
         $this->validarArchivos($requisitos, $archivos, todos: false);
         $comentario = $this->texto($comentario, 500, 'el comentario');
 

@@ -85,12 +85,12 @@ class DetalleExpediente extends Component
 
         return view('tramite.livewire.estudiante.detalle-expediente', [
             'observaciones' => $this->expediente->evaluaciones->where('estado', EstadoEvaluacion::Observado),
-            'requisitos' => $this->expediente->tipo->requisitos,
+            'requisitos' => $this->expediente->requisitosPedidos(),
         ]);
     }
 
     private function requisito(string $codigo): ?Requisito
     {
-        return $this->expediente->tipo->requisitos->firstWhere('codigo', $codigo);
+        return $this->expediente->requisitosPedidos()->firstWhere('codigo', $codigo);
     }
 }
