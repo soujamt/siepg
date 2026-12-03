@@ -17,11 +17,15 @@ use Illuminate\Support\Facades\Gate;
  */
 class PersonalController extends Controller
 {
-    /** Sección => [título, descripción] de cada bandeja. */
-    public const BANDEJAS = [
-        'recepcion' => ['Bandeja de Secretaría', 'Recibe las solicitudes, genera las constancias y registra su firma y entrega.'],
-        'evaluacion' => ['Por evaluar', 'Expedientes derivados a tu área: da tu conformidad u observa para que el estudiante corrija.'],
-        'expedientes' => ['Expedientes', 'Todos los expedientes que puedes ver, con su estado y quién los tiene ahora.'],
+    /**
+     * Listados desde los que se abre un expediente: sección => [título, descripción, habilidad que da acceso].
+     * Expedientes lo ve todo el personal del módulo (la ruta ya pide viewAny).
+     */
+    public const SECCIONES = [
+        'recepcion' => ['Bandeja de Secretaría', 'Recibe las solicitudes, genera las constancias y registra su firma y entrega.', 'tramite.recepcion'],
+        'evaluacion' => ['Por evaluar', 'Expedientes derivados a tu área: da tu conformidad u observa para que el estudiante corrija.', 'tramite.evaluacion'],
+        'expedientes' => ['Expedientes', 'Todos los expedientes que puedes ver, con su estado y quién los tiene ahora.', null],
+        'constancias' => ['Constancias emitidas', 'Libro de constancias por año: en firma, por entregar, entregadas y anuladas.', 'tramite.reportes'],
     ];
 
     /** Lleva a la primera bandeja que le toca al usuario. */
@@ -51,23 +55,36 @@ class PersonalController extends Controller
         return $this->bandeja('expedientes');
     }
 
+    public function constancias(): View
+    {
+        [$titulo, $descripcion] = self::SECCIONES['constancias'];
+
+        return view('tramite.personal.constancias', ['titulo' => $titulo, 'descripcion' => $descripcion]);
+    }
+
+    public function reportes(): View
+    {
+        return view('tramite.personal.reportes');
+    }
+
     /**
-     * ?desde= indica la bandeja de origen, para marcar el menú y volver a ella con sus filtros.
-     * Si el usuario no tiene esa bandeja, vuelve a Expedientes.
+     * ?desde= indica el listado de origen, para marcar el menú y volver a él con sus filtros
+     * (la URL anterior, si es la de ese listado). Si el usuario no tiene ese listado, vuelve a Expedientes.
      */
     public function expediente(Request $request, Expediente $expediente): View
     {
         $desde = (string) $request->query('desde');
-        $desde = in_array($desde, ['recepcion', 'evaluacion'], true) && Gate::allows("tramite.{$desde}") ? $desde : 'expedientes';
+        $habilidad = self::SECCIONES[$desde][2] ?? 'no-existe';
+        $desde = $habilidad === null || Gate::allows($habilidad) ? $desde : 'expedientes';
 
-        $bandeja = route("tramite.personal.{$desde}");
+        $listado = route("tramite.personal.{$desde}");
         $anterior = (string) $request->headers->get('referer');
 
         return view('tramite.personal.expediente', [
             'expediente' => $expediente,
             'desde' => $desde,
-            'tituloBandeja' => self::BANDEJAS[$desde][0],
-            'volver' => str_starts_with($anterior, $bandeja) ? $anterior : $bandeja,
+            'tituloBandeja' => self::SECCIONES[$desde][0],
+            'volver' => strtok($anterior, '?') === $listado ? $anterior : $listado,
         ]);
     }
 
@@ -82,7 +99,7 @@ class PersonalController extends Controller
 
     private function bandeja(string $seccion): View
     {
-        [$titulo, $descripcion] = self::BANDEJAS[$seccion];
+        [$titulo, $descripcion] = self::SECCIONES[$seccion];
 
         return view('tramite.personal.bandeja', ['seccion' => $seccion, 'titulo' => $titulo, 'descripcion' => $descripcion]);
     }

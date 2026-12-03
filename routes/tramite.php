@@ -27,6 +27,8 @@ Route::middleware(AccesoPersonal::class)->prefix('personal')->name('tramite.pers
     Route::get('/evaluacion', [PersonalController::class, 'evaluacion'])->can('tramite.evaluacion')->name('evaluacion');
     Route::get('/expedientes', [PersonalController::class, 'expedientes'])->can('viewAny', Expediente::class)->name('expedientes');
     Route::get('/expedientes/{expediente}', [PersonalController::class, 'expediente'])->can('view', 'expediente')->name('expediente');
+    Route::get('/constancias', [PersonalController::class, 'constancias'])->can('tramite.reportes')->name('constancias');
+    Route::get('/reportes', [PersonalController::class, 'reportes'])->can('tramite.reportes')->name('reportes');
     Route::get('/documentos/{documento}', DocumentoController::class)->can('view', 'documento')->name('documento');
     Route::post('/salir', [PersonalController::class, 'salir'])->name('salir');
 });

@@ -1,6 +1,6 @@
 {{--
     Layout del personal (Secretaría, Coordinación, Contabilidad, Administración) en el módulo de trámites.
-    La página indica la opción activa con $menuActivo: 'recepcion', 'evaluacion' o 'expedientes'.
+    La página indica la opción activa con $menuActivo: 'recepcion', 'evaluacion', 'expedientes', 'constancias' o 'reportes'.
 
     Cada opción se muestra según las políticas (app/Policies/Tramite). El usuario, los pendientes de cada
     bandeja y el enlace de vuelta a SIEPG los pone LayoutPersonal (app/View/Composers/Tramite).
@@ -31,6 +31,12 @@
     @if ($puede('viewAny', \App\Models\Tramite\Expediente::class))
         <x-tramite.menu-item :href="route('tramite.personal.expedientes')" icon="folder" titulo="Expedientes"
             :active="$menuActivo === 'expedientes'" />
+    @endif
+    @if ($puede('tramite.reportes'))
+        <x-tramite.menu-item :href="route('tramite.personal.constancias')" icon="award" titulo="Constancias emitidas"
+            :active="$menuActivo === 'constancias'" />
+        <x-tramite.menu-item :href="route('tramite.personal.reportes')" icon="chart-simple" titulo="Reportes"
+            :active="$menuActivo === 'reportes'" />
     @endif
 
     @if ($puede('tramite.administrar'))

@@ -4,7 +4,7 @@
     Al elegir una, llama a la acción de Livewire indicada con su clave.
 --}}
 @props(['pestanas', 'actual', 'accion' => 'pestana'])
-<ul class="nav nav-stretch nav-line-tabs nav-line-tabs-2x border-transparent fs-6 fw-bold flex-nowrap overflow-auto" role="tablist">
+<ul class="nav nav-stretch nav-line-tabs nav-line-tabs-2x border-transparent fs-6 fw-bold flex-nowrap overflow-x-auto tramite-pestanas" role="tablist">
     @foreach ($pestanas as $clave => [$texto, $cantidad])
         <li class="nav-item" role="presentation">
             <a href="#" role="tab" aria-selected="{{ $clave === $actual ? 'true' : 'false' }}"

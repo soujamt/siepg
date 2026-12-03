@@ -182,6 +182,23 @@
         return JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
     }
 
+    // ---------- Flatpickr ----------
+
+    var idiomaFlatpickr = {
+        weekdays: {
+            shorthand: ['Do', 'Lu', 'Ma', 'Mi', 'Ju', 'Vi', 'Sá'],
+            longhand: ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
+        },
+        months: {
+            shorthand: ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'],
+            longhand: ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre']
+        },
+        firstDayOfWeek: 1,
+        rangeSeparator: ' al ',
+        ordinal: function () { return 'º'; },
+        time_24hr: true
+    };
+
     // ---------- Alpine ----------
 
     document.addEventListener('alpine:init', function () {
@@ -322,6 +339,70 @@
                         return;
                     }
                     this.enviando = true;
+                }
+            };
+        });
+
+        // Rango de fechas con flatpickr. Muestra el rango que tiene Livewire y, al elegir otro, llama a una acción
+        // con las dos fechas (Y-m-d); si el servidor no lo acepta, el calendario vuelve al rango anterior.
+        //   <div wire:ignore x-data="tramiteRangoFechas({ desde: $wire.entangle('desde'), hasta: $wire.entangle('hasta'), accion: 'elegirRango' })">
+        //       <input x-ref="input" type="text" class="form-control form-control-solid" readonly>
+        //   </div>
+        // Para abrirlo desde el servidor: $this->dispatchBrowserEvent('tramite-rango-abrir');
+        Alpine.data('tramiteRangoFechas', function (opciones) {
+            return {
+                desde: opciones.desde,
+                hasta: opciones.hasta,
+                calendario: null,
+
+                init: function () {
+                    var self = this;
+
+                    this.calendario = flatpickr(this.$refs.input, {
+                        mode: 'range',
+                        dateFormat: 'Y-m-d',
+                        altInput: true,
+                        altFormat: 'd/m/Y',
+                        disableMobile: true,
+                        locale: idiomaFlatpickr,
+                        defaultDate: [this.desde, this.hasta],
+                        onClose: function (fechas, texto, instancia) {
+                            if (fechas.length !== 2) {
+                                self.sincronizar();
+                                return;
+                            }
+                            var desde = instancia.formatDate(fechas[0], 'Y-m-d');
+                            var hasta = instancia.formatDate(fechas[1], 'Y-m-d');
+                            if (desde === self.desde && hasta === self.hasta) {
+                                return;
+                            }
+                            self.$wire.call(opciones.accion, desde, hasta).then(function () {
+                                self.sincronizar();
+                            });
+                        }
+                    });
+
+                    // El campo visible es otro input que crea flatpickr: necesita su propio nombre accesible
+                    if (this.calendario.altInput) {
+                        this.calendario.altInput.setAttribute('aria-label', this.$refs.input.getAttribute('aria-label') || 'Fechas');
+                    }
+
+                    this.$watch('desde', function () { self.sincronizar(); });
+                    this.$watch('hasta', function () { self.sincronizar(); });
+
+                    this.abrir = function () { self.calendario.open(); };
+                    window.addEventListener('tramite-rango-abrir', this.abrir);
+                },
+
+                sincronizar: function () {
+                    this.calendario.setDate([this.desde, this.hasta], false);
+                },
+
+                destroy: function () {
+                    window.removeEventListener('tramite-rango-abrir', this.abrir);
+                    if (this.calendario) {
+                        this.calendario.destroy();
+                    }
                 }
             };
         });

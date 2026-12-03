@@ -194,6 +194,17 @@
 
 /* ---------- Pantallas del módulo ---------- */
 
+/* Pestañas de las bandejas: <x-tramite.pestanas>. Metronic baja cada pestaña 2px sobre el borde inferior,
+   y con el desplazamiento horizontal eso asomaba una barra vertical. Sin ese borde (ya era transparente) no sobra nada. */
+.tramite-pestanas {
+    border-bottom-width: 0 !important;
+    overflow-y: hidden;
+}
+
+.tramite-pestanas .nav-item {
+    margin-bottom: 0 !important;
+}
+
 /* Avance del expediente: <x-tramite.expediente.pasos> */
 .tramite-pasos {
     display: flex;
@@ -276,6 +287,55 @@
 
 .tramite-tipo.active {
     box-shadow: 0 0 0 1px var(--bs-primary) inset;
+}
+
+/* Reportes: colores de las series (Entregadas, En trámite, Anuladas). Son los tres primeros de una paleta
+   categórica validada para daltonismo sobre el fondo de las tarjetas, con su versión para el modo oscuro.
+   El gráfico (tramiteGraficoMensual) los lee de aquí; los cuadritos de las tablas y del resumen también. */
+.tramite-reportes {
+    --tramite-serie-1: #257de0;
+    --tramite-serie-2: #f47230;
+    --tramite-serie-3: #00b894;
+    --tramite-grafico-rejilla: var(--bs-gray-200);
+    --tramite-grafico-eje: var(--bs-gray-300);
+    --tramite-grafico-texto: var(--bs-gray-600);
+}
+
+[data-bs-theme=dark] .tramite-reportes {
+    --tramite-serie-1: #338ced;
+    --tramite-serie-2: #e76624;
+    --tramite-serie-3: #00a888;
+}
+
+.tramite-serie {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+}
+
+.tramite-serie-1 { background-color: var(--tramite-serie-1); }
+.tramite-serie-2 { background-color: var(--tramite-serie-2); }
+.tramite-serie-3 { background-color: var(--tramite-serie-3); }
+
+/* Cifras en columnas: dígitos del mismo ancho para que se alineen */
+.tramite-cifras td,
+.tramite-cifras th {
+    font-variant-numeric: tabular-nums;
+}
+
+.tramite-grafico {
+    min-height: 320px;
+}
+
+.tramite-grafico .apexcharts-tooltip {
+    box-shadow: var(--bs-dropdown-box-shadow);
+}
+
+details.tramite-datos-grafico > summary {
+    cursor: pointer;
+    list-style-position: inside;
 }
 
 /* Tablas que en el celular pasan a una fila por dato; cada td lleva data-label */
