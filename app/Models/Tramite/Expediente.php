@@ -8,6 +8,8 @@ use App\Models\Admitido;
 use App\Models\Pago;
 use App\Models\Persona;
 use App\Models\Usuario;
+use App\Models\UsuarioEstudiante;
+use App\Services\Tramite\AreasDelUsuario;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -142,6 +144,27 @@ class Expediente extends Model
     public function scopeDelEstudiante(Builder $query, int $idPersona): void
     {
         $query->where('id_persona', $idPersona);
+    }
+
+    /**
+     * Expedientes que el usuario puede ver: la misma regla que ExpedientePolicy::view, para los listados.
+     * El estudiante, los suyos; Secretaría y Administración, todos; las áreas que evalúan, los derivados a ellas.
+     */
+    public function scopeVisiblesPara(Builder $query, Usuario|UsuarioEstudiante $usuario): void
+    {
+        if ($usuario instanceof UsuarioEstudiante) {
+            $query->delEstudiante((int) $usuario->id_persona);
+
+            return;
+        }
+
+        $areas = app(AreasDelUsuario::class);
+
+        if ($areas->perteneceA($usuario, Area::SECRETARIA, Area::ADMINISTRACION)) {
+            return;
+        }
+
+        $query->whereHas('evaluaciones', fn (Builder $q) => $q->whereIn('id_tramite_area', $areas->evaluadoras($usuario)));
     }
 
     /** @param  EstadoExpediente|list<EstadoExpediente>  $estados */

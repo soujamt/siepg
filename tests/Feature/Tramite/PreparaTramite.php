@@ -80,6 +80,15 @@ trait PreparaTramite
         $this->otroEstudiante = UsuarioEstudiante::where('id_persona', '!=', $this->admitido->id_persona)->firstOrFail();
     }
 
+    /** Administrativo activo de Soporte Informático: pertenece a Administración del módulo por su área de SIEPG. */
+    private function administrador(): Usuario
+    {
+        return Usuario::query()
+            ->whereHas('trabajador_tipo_trabajador', fn ($q) => $q->where('id_tipo_trabajador', 3)->where('trabajador_tipo_trabajador_estado', 1)
+                ->whereHas('trabajador.administrativo', fn ($q) => $q->where('id_area_administrativo', 3)->where('administrativo_estado', 1)))
+            ->firstOrFail();
+    }
+
     private function registrar(?Pago $pago = null, ?array $archivos = null): Expediente
     {
         return $this->flujo->registrar(

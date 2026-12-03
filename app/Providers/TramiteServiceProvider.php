@@ -1,0 +1,45 @@
+<?php
+
+namespace App\Providers;
+
+use App\Http\Middleware\Tramite\AccesoEstudiante;
+use App\Http\Middleware\Tramite\AccesoPersonal;
+use App\Models\Tramite\Documento;
+use App\Models\Tramite\Expediente;
+use App\Models\Tramite\Tipo;
+use App\Policies\Tramite\DocumentoPolicy;
+use App\Policies\Tramite\ExpedientePolicy;
+use App\Policies\Tramite\SeccionPolicy;
+use App\Policies\Tramite\TipoPolicy;
+use App\Services\Tramite\AreasDelUsuario;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\ServiceProvider;
+use Livewire\Livewire;
+
+/**
+ * Registro del módulo de trámite documentario: políticas de acceso, secciones del personal
+ * y middleware que Livewire debe repetir en sus peticiones.
+ */
+class TramiteServiceProvider extends ServiceProvider
+{
+    public const SECCIONES = ['personal', 'recepcion', 'evaluacion', 'reportes', 'administrar'];
+
+    public function register(): void
+    {
+        $this->app->scoped(AreasDelUsuario::class);
+    }
+
+    public function boot(): void
+    {
+        Gate::policy(Expediente::class, ExpedientePolicy::class);
+        Gate::policy(Documento::class, DocumentoPolicy::class);
+        Gate::policy(Tipo::class, TipoPolicy::class);
+
+        foreach (self::SECCIONES as $seccion) {
+            Gate::define("tramite.{$seccion}", [SeccionPolicy::class, $seccion]);
+        }
+
+        // Sin esto, en las peticiones de Livewire el guard vuelve a ser "web" y no hay usuario
+        Livewire::addPersistentMiddleware([AccesoPersonal::class, AccesoEstudiante::class]);
+    }
+}

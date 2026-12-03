@@ -13,7 +13,6 @@ use App\Models\Admitido;
 use App\Models\Tramite\Area;
 use App\Models\Tramite\Correlativo;
 use App\Models\Tramite\Expediente;
-use App\Models\Usuario;
 use App\Services\Tramite\AlmacenDocumentos;
 use Closure;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -216,11 +215,7 @@ class FlujoExpedienteTest extends TestCase
         Event::assertDispatched(ExpedienteAnulado::class);
         $this->assertRechaza('porque está anulado', fn () => $this->flujo->anular($expediente, $this->secretaria, 'Otra vez'));
 
-        $administrador = Usuario::query()
-            ->whereHas('trabajador_tipo_trabajador', fn ($q) => $q->where('id_tipo_trabajador', 3)->where('trabajador_tipo_trabajador_estado', 1)
-                ->whereHas('trabajador.administrativo', fn ($q) => $q->where('id_area_administrativo', 3)->where('administrativo_estado', 1)))
-            ->firstOrFail();
-        $otro = $this->flujo->anular($this->registrar(), $administrador, 'Registro duplicado.');
+        $otro = $this->flujo->anular($this->registrar(), $this->administrador(), 'Registro duplicado.');
         $this->assertSame(EstadoExpediente::Anulado, $otro->estado);
     }
 
