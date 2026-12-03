@@ -42,10 +42,12 @@ class RegistroDocentesTest extends TestCase
 
         Bus::assertNotDispatched(ProcessEnvioCredencialesDocentes::class);
 
-        // Con la sesión del personal abierta va a la página de la Escuela (el login lo devolvería aquí sin fin)
+        // Con la sesión del personal abierta también va al login, que lo lleva a su inicio
         $this->actingAs($this->usuario, 'usuario')
             ->get(route('posgrado.gracias.docente', ['id' => $this->docente->id_trabajador]))
-            ->assertRedirect(route('pagina.inicio'));
+            ->assertRedirect(route('login'));
+        $this->get(route('login'))
+            ->assertRedirect(route('docente.inicio'));
     }
 
     public function test_quien_se_acaba_de_registrar_ve_sus_credenciales_y_recibe_un_solo_correo(): void

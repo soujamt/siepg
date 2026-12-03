@@ -45,9 +45,11 @@ class RegistroAlumnosTest extends TestCase
 
         Bus::assertNotDispatched(ProcessEnvioCredenciales::class);
 
-        // Con la sesión de la plataforma abierta va a su inicio (el login lo devolvería aquí sin fin)
+        // Con la sesión de la plataforma abierta también va al login, que lo lleva a su inicio
         $this->actingAs($this->estudiante, 'plataforma')
             ->get(route('posgrado.gracias', ['id' => $id]))
+            ->assertRedirect(route('plataforma.login'));
+        $this->get(route('plataforma.login'))
             ->assertRedirect(route('plataforma.inicio'));
     }
 

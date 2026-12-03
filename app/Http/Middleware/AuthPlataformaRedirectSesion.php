@@ -15,8 +15,10 @@ class AuthPlataformaRedirectSesion
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if (auth('plataforma')->Check()) {
-            return back();
+        // Con la sesion abierta va a su inicio (volver a la pagina anterior daba vueltas sin fin si esa
+        // pagina mandaba al login)
+        if (auth('plataforma')->check()) {
+            return redirect()->route('plataforma.inicio');
         }
         return $next($request);
     }
