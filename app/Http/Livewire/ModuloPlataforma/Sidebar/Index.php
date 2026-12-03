@@ -18,12 +18,6 @@ class Index extends Component
         'update_avatar' => 'render',
     ];
 
-    public function cerrar_sesion()
-    {
-        auth('plataforma')->logout();
-        return redirect()->route('plataforma.login');
-    }
-
     public function render()
     {
         $usuario = auth('plataforma')->user(); // obtenemos el usuario autenticado en la plataforma

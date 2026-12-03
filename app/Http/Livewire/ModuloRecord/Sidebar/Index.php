@@ -16,10 +16,4 @@ class Index extends Component
             'avatar' => $avatar
         ]);
     }
-
-    public function cerrar_sesion()
-    {
-        auth('usuario')->logout();
-        return redirect()->route('login');
-    }
 }

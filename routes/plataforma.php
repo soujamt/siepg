@@ -1,10 +1,14 @@
 <?php
 
 use App\Http\Controllers\ModuloPlataforma\PlataformaController;
+use App\Http\Controllers\SalirController;
 use Illuminate\Support\Facades\Route;
 
 // ruta para el login
 Route::get('/login', [PlataformaController::class, 'login'])->middleware(['auth.plataforma.redirect.sesion'])->name('plataforma.login');
+
+// ruta para cerrar la sesión
+Route::post('/salir', SalirController::class)->name('plataforma.salir');
 
 // ruta para ir al inicio de la plataforma
 Route::get('/', [PlataformaController::class, 'inicio'])->middleware(['auth.plataforma'])->name('plataforma.inicio');

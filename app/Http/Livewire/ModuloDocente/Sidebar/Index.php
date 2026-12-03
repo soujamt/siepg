@@ -23,12 +23,6 @@ class Index extends Component
         $this->docente = $this->trabajador->docente; // asignamos el docente del usuario logueado a la variable docente
     }
 
-    public function cerrar_sesion()
-    {
-        auth('usuario')->logout(); // cerramos la sesion del usuario en la plataforma
-        return redirect()->route('login'); // redireccionamos al usuario a la pagina de login de la plataforma
-    }
-
     public function render()
     {
         return view('livewire.modulo-docente.sidebar.index');

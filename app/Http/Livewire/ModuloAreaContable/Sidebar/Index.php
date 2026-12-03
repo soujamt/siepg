@@ -34,12 +34,6 @@ class Index extends Component
             $this->area_administrativa = $this->administrativo->area_administrativo; // asignamos el area_administrativa del usuario logueado a la variable area_administrativa
         }
     }
-
-    public function cerrar_sesion()
-    {
-        auth('usuario')->logout(); // cerramos la sesion del usuario en la plataforma
-        return redirect()->route('login'); // redireccionamos al usuario a la pagina de login de la plataforma
-    }
     
     public function render()
     {

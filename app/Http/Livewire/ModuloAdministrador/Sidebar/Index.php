@@ -35,12 +35,6 @@ class Index extends Component
         }
     }
 
-    public function cerrar_sesion()
-    {
-        auth('usuario')->logout(); // cerramos la sesion del usuario en la plataforma
-        return redirect()->route('login'); // redireccionamos al usuario a la pagina de login de la plataforma
-    }
-
     public function render()
     {
         $this->pago = Pago::where('pago_verificacion', 1)->count();

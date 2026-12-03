@@ -220,9 +220,13 @@
                     </div>
                 </div>
                 <div class="menu-item px-5">
-                    <a style="cursor: pointer;" wire:click="cerrar_sesion" class="menu-link px-5">
-                        Cerrar sesión
-                    </a>
+                    <form method="POST" action="{{ route('plataforma.salir') }}">
+                        @csrf
+                        <a href="#" role="button" class="menu-link px-5"
+                            onclick="event.preventDefault(); this.closest('form').submit();">
+                            Cerrar sesión
+                        </a>
+                    </form>
                 </div>
             </div>
         </div>

@@ -30,12 +30,15 @@
                         <span class="badge badge-light-primary py-4 d-flex justify-content-center fs-7">
                             RECORDS ACADEMICOS
                         </span>
-                        <button type="button" wire:click="cerrar_sesion"
-                            class="btn btn-flex flex-center btn-dark btn-custom text-nowrap px-0 h-40px w-100">
-                            <span class="btn-label">
-                                Cerrar sesión
-                            </span>
-                        </button>
+                        <form method="POST" action="{{ route('salir') }}">
+                            @csrf
+                            <button type="submit"
+                                class="btn btn-flex flex-center btn-dark btn-custom text-nowrap px-0 h-40px w-100">
+                                <span class="btn-label">
+                                    Cerrar sesión
+                                </span>
+                            </button>
+                        </form>
                     </div>
                     <hr>
                 </div>

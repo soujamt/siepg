@@ -6,9 +6,12 @@ use App\Http\Controllers\ModuloAdministrador\DashboardController;
 use App\Http\Controllers\ModuloInscripcion\InscripcionController;
 use App\Http\Controllers\PaginaController;
 use App\Http\Controllers\RecordAcademicoController;
+use App\Http\Controllers\SalirController;
 
 // Routa para o dashboard do administrador y otros roles
 Route::get('/login', [DashboardController::class, 'auth'])->middleware(['auth.usuario.redirect.sesion'])->name('login');
+// Ruta para cerrar la sesión del personal
+Route::post('/salir', SalirController::class)->name('salir');
 // Ruta para ir a la vista de registro de alumnos
 Route::get('/posgrado/registro', [InscripcionController::class, 'registro_alumnos'])->name('posgrado.registro');
 // Ruta para ir a la vista de gracias al final del registro de alumnos
