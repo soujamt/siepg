@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers\Tramite;
 
-use App\Enums\Tramite\EstadoExpediente;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\Tramite\AccesoEstudiante;
 use App\Models\Tramite\Expediente;
@@ -29,8 +28,7 @@ class EstudianteController extends Controller
             ->withQueryString();
 
         // Los avisos (corregir, recoger) miran todos sus expedientes, no solo los de la página que se ve
-        $avisos = $propios()
-            ->enEstado([EstadoExpediente::Observado, EstadoExpediente::Listo])
+        $avisos = Expediente::esperanAlEstudiante((int) $request->user()->id_persona)
             ->with('tipo', 'constancia')
             ->orderBy('id_tramite_expediente')
             ->get();

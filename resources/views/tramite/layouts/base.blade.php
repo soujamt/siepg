@@ -140,10 +140,11 @@
                                     class="btn btn-icon btn-custom btn-icon-muted btn-active-light btn-active-color-primary w-35px h-35px position-relative"
                                     title="Notificaciones">
                                     <x-tramite.icon name="bell" class="fs-2" />
-                                    @if ($tramiteNotificaciones > 0)
-                                        <span
-                                            class="position-absolute top-0 start-100 translate-middle badge badge-circle badge-danger w-15px h-15px ms-n4 mt-3 fs-9">{{ $tramiteNotificaciones }}</span>
-                                    @endif
+                                    {{-- tramite.js lo actualiza sin recargar con el evento tramite-pendientes --}}
+                                    <span data-tramite-pendientes="total" @class([
+                                        'position-absolute top-0 start-100 translate-middle badge badge-circle badge-danger w-15px h-15px ms-n4 mt-3 fs-9',
+                                        'd-none' => $tramiteNotificaciones <= 0,
+                                    ])>{{ $tramiteNotificaciones }}</span>
                                 </a>
                             </div>
 

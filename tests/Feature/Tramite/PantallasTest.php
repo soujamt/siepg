@@ -15,6 +15,7 @@ use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
 use App\Models\UsuarioEstudiante;
+use App\Services\Tramite\Colas;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
@@ -187,11 +188,15 @@ class PantallasTest extends TestCase
         $this->en($this->contable);
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente])->assertNotFound();
 
+        // Tras cada paso, el menú y la campana reciben cuántos pendientes quedan
         $this->en($this->secretaria);
+        $porRecibir = app(Colas::class)->porBandeja($this->secretaria)['recepcion'];
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente])
             ->assertSee('Recibir')
             ->call('recibir')
-            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['tipo'] === 'success');
+            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['tipo'] === 'success')
+            ->assertDispatchedBrowserEvent('tramite-pendientes', fn ($evento, $datos) => $datos['bandejas']['recepcion'] === $porRecibir - 1
+                && $datos['total'] === array_sum($datos['bandejas']));
         $this->assertEstado(EstadoExpediente::EnEvaluacion, $expediente);
 
         // Coordinación observa: la observación es obligatoria
@@ -210,18 +215,22 @@ class PantallasTest extends TestCase
 
         // El estudiante corrige desde su detalle
         $this->en($this->estudiante);
+        $porAtender = Expediente::esperanAlEstudiante((int) $expediente->id_persona)->count();
         Livewire::test(DetalleDelEstudiante::class, ['expediente' => $expediente->fresh()])
             ->call('subsanar')
             ->assertHasErrors('archivos')
             ->set('archivos.solicitud', $this->pdf('solicitud-corregida.pdf'))
             ->call('subsanar')
-            ->assertHasNoErrors();
+            ->assertHasNoErrors()
+            ->assertDispatchedBrowserEvent('tramite-pendientes', fn ($evento, $datos) => $datos['total'] === $porAtender - 1);
         $this->assertEstado(EstadoExpediente::EnEvaluacion, $expediente);
 
         foreach ([[$this->coordinador, $this->coordinacion], [$this->contable, $this->contabilidad]] as [$usuario, $area]) {
             $this->en($usuario);
+            $porEvaluar = app(Colas::class)->porBandeja($usuario)['evaluacion'];
             Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
-                ->call('darConformidad', $area->id_tramite_area);
+                ->call('darConformidad', $area->id_tramite_area)
+                ->assertDispatchedBrowserEvent('tramite-pendientes', fn ($evento, $datos) => $datos['bandejas']['evaluacion'] === $porEvaluar - 1);
         }
         $this->assertEstado(EstadoExpediente::PorEmitir, $expediente);
 

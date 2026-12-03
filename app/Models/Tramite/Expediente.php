@@ -149,6 +149,12 @@ class Expediente extends Model
         $query->where('id_persona', $idPersona);
     }
 
+    /** Los del estudiante que esperan algo de él: corregir una observación o recoger la constancia. */
+    public function scopeEsperanAlEstudiante(Builder $query, int $idPersona): void
+    {
+        $query->delEstudiante($idPersona)->enEstado([EstadoExpediente::Observado, EstadoExpediente::Listo]);
+    }
+
     /**
      * Expedientes que el usuario puede ver: la misma regla que ExpedientePolicy::view, para los listados.
      * El estudiante, los suyos; Secretaría y Administración, todos; las áreas que evalúan, los derivados a ellas.

@@ -17,10 +17,12 @@
     : 'Así están los expedientes del trámite documentario.')
 
 @section('content')
+    {{-- Las tarjetas se reparten la fila; si son menos de tres (quien solo evalúa tiene una), no se estiran --}}
+    @php($columna = count($tarjetas) >= 3 ? 'col-6 col-xl' : 'col-sm-6 col-xl-4')
     <div class="row g-4 g-lg-5 mb-5">
         @foreach ($tarjetas as $tarjeta)
             @php($conExpedientes = $tarjeta['cantidad'] > 0)
-            <div class="col-6 col-xl">
+            <div class="{{ $columna }}">
                 <a href="{{ $tarjeta['url'] }}" class="card card-flush h-100 tramite-cola">
                     <div class="card-body d-flex flex-column p-5 p-lg-6">
                         <div class="d-flex align-items-center justify-content-between mb-4 mb-lg-5">

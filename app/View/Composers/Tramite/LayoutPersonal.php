@@ -32,11 +32,7 @@ class LayoutPersonal
             return;
         }
 
-        // Cada bandeja del menú suma sus colas de trabajo
-        $pendientes = ['recepcion' => 0, 'evaluacion' => 0];
-        foreach ($this->colas->contar($usuario) as $clave => $cantidad) {
-            $pendientes[Colas::COLAS[$clave][2]] += $cantidad;
-        }
+        $pendientes = $this->colas->porBandeja($usuario);
 
         $view->with([
             'tramiteUsuario' => [

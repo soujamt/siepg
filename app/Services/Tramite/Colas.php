@@ -95,6 +95,22 @@ class Colas
         return $cantidades;
     }
 
+    /**
+     * Pendientes de cada bandeja del menú: la suma de sus colas.
+     *
+     * @return array{recepcion: int, evaluacion: int}
+     */
+    public function porBandeja(Usuario $usuario): array
+    {
+        $pendientes = array_fill_keys(array_keys(self::SECCIONES), 0);
+
+        foreach ($this->contar($usuario) as $clave => $cantidad) {
+            $pendientes[self::COLAS[$clave][2]] += $cantidad;
+        }
+
+        return $pendientes;
+    }
+
     /** Los que alguna de las áreas evaluadoras del usuario aún debe revisar. */
     private function porEvaluar(Usuario $usuario): Closure
     {

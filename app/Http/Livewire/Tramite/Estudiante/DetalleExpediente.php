@@ -77,6 +77,10 @@ class DetalleExpediente extends Component
             'titulo' => 'Corrección enviada',
             'mensaje' => 'El área que observó tu expediente lo volverá a revisar.',
         ]);
+        // La campana es del layout, que Livewire no vuelve a pintar (tramite.js la actualiza)
+        $this->dispatchBrowserEvent('tramite-pendientes', [
+            'total' => Expediente::esperanAlEstudiante((int) $this->expediente->id_persona)->count(),
+        ]);
     }
 
     public function render()

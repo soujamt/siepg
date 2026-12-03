@@ -46,7 +46,7 @@
                 :class="Arr::toCssClasses(['border border-primary border-dashed' => $hayPasos || $formulario])">
                 @if ($formulario)
                     @php([$titulo, $etiqueta, $ejemplo, $boton, $color, $control] = $formularios[$formulario])
-                    <div wire:key="formulario-{{ $formulario }}-{{ $idArea }}">
+                    <div class="tramite-formulario" wire:key="formulario-{{ $formulario }}-{{ $idArea }}">
                         <h4 class="fs-6 fw-bold text-{{ $color === 'danger' ? 'danger' : 'gray-900' }} mb-5">{{ $titulo }}</h4>
                         @if ($formulario === 'anular')
                             <p class="text-gray-700 fs-7">El estudiante recibirá un correo con el motivo. El expediente ya no podrá continuar y su pago quedará libre para una nueva solicitud.</p>
@@ -59,7 +59,7 @@
                             <x-tramite.input :tipo="$control" wire:model.defer="texto" rows="4" :placeholder="$ejemplo"
                                 maxlength="{{ $formulario === 'entregar' ? 150 : 1000 }}" />
                         </x-tramite.campo>
-                        <div class="d-flex flex-wrap justify-content-end gap-2">
+                        <div class="tramite-formulario-botones">
                             <x-tramite.boton color="light" wire:click="cerrar">Cancelar</x-tramite.boton>
                             @if ($formulario === 'anular')
                                 <x-tramite.boton color="danger" icono="minus-circle" target="enviar" cargando="Anulando..." x-data="{}"

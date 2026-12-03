@@ -27,11 +27,11 @@
         <x-tramite.menu-heading>Bandejas</x-tramite.menu-heading>
         @if ($puede('tramite.recepcion'))
             <x-tramite.menu-item :href="route('tramite.personal.recepcion')" icon="inbox" titulo="Bandeja de Secretaría"
-                :active="$menuActivo === 'recepcion'" :badge="$pendientes['recepcion'] ?? null" />
+                :active="$menuActivo === 'recepcion'" :badge="$pendientes['recepcion'] ?? null" contador="recepcion" />
         @endif
         @if ($puede('tramite.evaluacion'))
             <x-tramite.menu-item :href="route('tramite.personal.evaluacion')" icon="clipboard-detail" titulo="Por evaluar"
-                :active="$menuActivo === 'evaluacion'" :badge="$pendientes['evaluacion'] ?? null" />
+                :active="$menuActivo === 'evaluacion'" :badge="$pendientes['evaluacion'] ?? null" contador="evaluacion" />
         @endif
     @endif
 

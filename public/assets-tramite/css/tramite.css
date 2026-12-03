@@ -526,6 +526,22 @@ details.tramite-datos-grafico > summary {
     column-gap: 1.25rem;
 }
 
+/* Formulario de la tarjeta "Qué hacer" (observar, entregar, anular): los botones van en fila a la derecha;
+   si la tarjeta es angosta (columna lateral o celular) se apilan a lo ancho, con la acción principal arriba */
+.tramite-formulario { container-type: inline-size; }
+
+.tramite-formulario-botones {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: .5rem;
+}
+
+@container (max-width: 359px) {
+    .tramite-formulario-botones { flex-direction: column-reverse; }
+    .tramite-formulario-botones > .btn { width: 100%; }
+}
+
 .tramite-detalle-acciones { grid-area: acciones; }
 .tramite-detalle-principal { grid-area: principal; }
 .tramite-detalle-historial { grid-area: historial; }

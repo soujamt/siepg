@@ -509,6 +509,21 @@
         modal(e.detail.id, e.detail.accion);
     });
 
+    // Pendientes del menú y de la campana tras un paso de Livewire, que no vuelve a pintar el layout.
+    // detail: { bandejas: { recepcion: 2, evaluacion: 0 }, total: 2 }; las claves que no vienen no se tocan.
+    window.addEventListener('tramite-pendientes', function (e) {
+        var datos = e.detail || {};
+        document.querySelectorAll('[data-tramite-pendientes]').forEach(function (elemento) {
+            var clave = elemento.getAttribute('data-tramite-pendientes');
+            var cantidad = clave === 'total' ? datos.total : (datos.bandejas || {})[clave];
+            if (typeof cantidad !== 'number') {
+                return;
+            }
+            (elemento.querySelector('.badge') || elemento).textContent = cantidad;
+            elemento.classList.toggle('d-none', cantidad <= 0);
+        });
+    });
+
     // Toast que viene de la sesión (redirecciones)
     document.addEventListener('DOMContentLoaded', function () {
         if (config.toast) {

@@ -9,6 +9,7 @@ use App\Models\Tramite\Area;
 use App\Models\Tramite\Evaluacion;
 use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
+use App\Services\Tramite\Colas;
 use App\Services\Tramite\FlujoExpediente;
 use App\Services\Tramite\Texto;
 use Closure;
@@ -214,6 +215,7 @@ class DetalleExpediente extends Component
             'tipo' => 'warning',
             'mensaje' => 'Ya no puedes dar ese paso: el expediente cambió mientras lo veías. Revisa su estado actual.',
         ]);
+        $this->avisarPendientes();
 
         return false;
     }
@@ -248,11 +250,24 @@ class DetalleExpediente extends Component
         } catch (TramiteException $e) {
             $this->expediente->refresh();
             $this->dispatchBrowserEvent('toast', ['tipo' => 'error', 'mensaje' => $e->getMessage()]);
+            $this->avisarPendientes();
 
             return;
         }
 
         $this->reset('formulario', 'idArea', 'texto');
         $this->dispatchBrowserEvent('toast', ['tipo' => $tipo, 'mensaje' => $mensaje($this->expediente)]);
+        $this->avisarPendientes();
+    }
+
+    /**
+     * El menú y la campana son del layout, que Livewire no vuelve a pintar: tras cada paso se les manda
+     * cuántos pendientes quedan (tramite.js los actualiza con el evento tramite-pendientes).
+     */
+    private function avisarPendientes(): void
+    {
+        $bandejas = app(Colas::class)->porBandeja($this->usuario());
+
+        $this->dispatchBrowserEvent('tramite-pendientes', ['bandejas' => $bandejas, 'total' => array_sum($bandejas)]);
     }
 }
