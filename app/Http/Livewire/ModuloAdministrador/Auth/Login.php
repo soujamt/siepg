@@ -11,12 +11,15 @@ class Login extends Component
     public $email; // sirve para el login es la variable de email que se envia al controlador
     public $password; // sirve para el login es la variable de password que se envia al controlador
 
+    // nombres de los campos en los mensajes de validacion
+    private const CAMPOS = ['email' => 'correo electrónico', 'password' => 'contraseña'];
+
     public function updated($field)
     {
         $this->validateOnly($field, [
             'email' => 'required|email',
             'password' => 'required',
-        ]);
+        ], [], self::CAMPOS);
     }
 
     public function ingresar()
@@ -25,7 +28,7 @@ class Login extends Component
         $this->validate([
             'email' => 'required|email',
             'password' => 'required',
-        ]);
+        ], [], self::CAMPOS);
 
         // simulamos un retraso de 3 segundos para evitar ataques de fuerza bruta
         sleep(3);
@@ -36,7 +39,7 @@ class Login extends Component
         if(!$usuario)
         {
             // si no existe el usuario retornamos un mensaje de error
-            session()->flash('message', 'Credenciales incorrectas');
+            session()->flash('message', 'El correo o la contraseña no son correctos.');
             return redirect()->back();
         }
         else
@@ -75,7 +78,7 @@ class Login extends Component
                 else
                 {
                     // si la contraseña es incorrecta retornamos un mensaje de error
-                    session()->flash('message', 'Credenciales incorrectas');
+                    session()->flash('message', 'El correo o la contraseña no son correctos.');
                     return redirect()->back();
                 }
             }

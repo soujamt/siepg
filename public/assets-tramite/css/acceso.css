@@ -1,0 +1,212 @@
+/*
+ * Logins de SIEPG: personal (/login) y Plataforma del Estudiante (/plataforma/login), sobre Metronic 8.3.3.
+ * Solo lo que Metronic no trae: el panel de la Escuela y el color de cada login.
+ *
+ * Contraste: el azul (#1B84FF) y el amarillo (#F6C000) de Metronic con texto blanco no se leen bien
+ * (3,6:1 y 1,7:1), así que aquí el azul es más oscuro (6,7:1) y el dorado lleva texto oscuro (10,7:1).
+ * Los textos de ayuda van en gris 700 (7,3:1): el gris 500 y 600 quedan bajo 4,5:1.
+ */
+
+body[data-login="personal"] {
+    --bs-primary: #1A5CA8;
+    --bs-primary-active: #154C8C;
+    --bs-primary-rgb: 26, 92, 168;
+    --bs-primary-light: #E8F0FA;
+    --bs-primary-inverse: #FFFFFF;
+    --acceso-panel: linear-gradient(160deg, #0B1F44 0%, #18487F 100%);
+    --acceso-panel-texto: #FFFFFF;
+    --acceso-panel-suave: rgba(255, 255, 255, .8);
+    --acceso-panel-trazo: rgba(255, 255, 255, .09);
+    --acceso-enlace: #1A5CA8;
+}
+
+body[data-login="estudiantes"] {
+    --bs-primary: #F6C000;
+    --bs-primary-active: #E0AF00;
+    --bs-primary-rgb: 246, 192, 0;
+    --bs-primary-light: #FFF8DD;
+    --bs-primary-inverse: #071437;
+    --acceso-panel: linear-gradient(160deg, #FFF3C4 0%, #F6C000 100%);
+    --acceso-panel-texto: #2B2100;
+    --acceso-panel-suave: #5C4A12;
+    --acceso-panel-trazo: rgba(43, 33, 0, .08);
+    --acceso-enlace: #7A5600;
+}
+
+[data-bs-theme="dark"] body[data-login="personal"] {
+    --bs-primary: #2A6FC4;
+    --bs-primary-active: #3A7FD4;
+    --bs-primary-rgb: 42, 111, 196;
+    --bs-primary-light: #172331;
+    --acceso-enlace: #6EA8FF;
+}
+
+[data-bs-theme="dark"] body[data-login="estudiantes"] {
+    --bs-primary-light: #2A2410;
+    --acceso-panel: linear-gradient(160deg, #3A2A04 0%, #4A3606 100%);
+    --acceso-panel-texto: #FFE7A3;
+    --acceso-panel-suave: #E8D49A;
+    --acceso-panel-trazo: rgba(255, 231, 163, .08);
+    --acceso-enlace: #F6C000;
+}
+
+/* ---------- Panel de la Escuela ---------- */
+
+.acceso-panel {
+    position: relative;
+    overflow: hidden;
+    background: var(--acceso-panel);
+    color: var(--acceso-panel-texto);
+}
+
+/* Círculos de fondo: decoración sin imágenes */
+.acceso-panel::before,
+.acceso-panel::after {
+    content: "";
+    position: absolute;
+    border-radius: 50%;
+    border: 1px solid var(--acceso-panel-trazo);
+    pointer-events: none;
+}
+
+.acceso-panel::before {
+    width: 34rem;
+    height: 34rem;
+    right: -14rem;
+    bottom: -12rem;
+    box-shadow: 0 0 0 4rem var(--acceso-panel-trazo) inset;
+}
+
+.acceso-panel::after {
+    width: 20rem;
+    height: 20rem;
+    right: -6rem;
+    top: -7rem;
+}
+
+.acceso-panel > * {
+    position: relative;
+}
+
+@media (min-width: 992px) {
+    .acceso-panel {
+        flex: 0 0 44%;
+    }
+}
+
+.acceso-escudo {
+    height: 120px;
+    filter: drop-shadow(0 8px 18px rgba(0, 0, 0, .25));
+}
+
+.acceso-panel .acceso-suave {
+    color: var(--acceso-panel-suave);
+}
+
+.acceso-panel a {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+/* ---------- Formulario ---------- */
+
+.acceso-enlace {
+    color: var(--acceso-enlace);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.acceso-enlace:hover {
+    color: var(--bs-gray-900);
+}
+
+.acceso-formulario .form-control::placeholder {
+    color: var(--bs-gray-600);
+}
+
+.acceso-formulario .form-control:focus {
+    border-color: var(--bs-primary);
+    box-shadow: 0 0 0 .2rem rgba(var(--bs-primary-rgb), .25);
+}
+
+.acceso-formulario .form-control.is-invalid:focus {
+    border-color: var(--bs-danger);
+    box-shadow: 0 0 0 .2rem rgba(var(--bs-danger-rgb), .2);
+}
+
+.acceso-formulario :focus-visible {
+    outline: 2px solid var(--bs-primary);
+    outline-offset: 2px;
+}
+
+/* El ícono de error de Bootstrap chocaría con el botón para ver la contraseña */
+.acceso-clave .form-control.is-invalid {
+    background-image: none;
+}
+
+.acceso-clave .ojo-cerrado,
+.acceso-clave button[aria-pressed="true"] .ojo-abierto {
+    display: none;
+}
+
+.acceso-clave button[aria-pressed="true"] .ojo-cerrado {
+    display: block;
+}
+
+.acceso-pie-movil {
+    display: none;
+}
+
+/* ---------- Celular y tablet: el panel queda como cabecera ---------- */
+
+@media (max-width: 991.98px) {
+    .acceso-panel {
+        padding: 1.5rem 1.25rem !important;
+    }
+
+    .acceso-identidad {
+        flex-direction: row !important;
+        align-items: center !important;
+        gap: 1rem;
+    }
+
+    .acceso-escudo {
+        height: 64px;
+    }
+
+    .acceso-identidad .acceso-institucion {
+        margin: 0 0 .15rem !important;
+        font-size: .7rem !important;
+    }
+
+    .acceso-identidad .acceso-escuela {
+        font-size: 1.35rem !important;
+    }
+
+    .acceso-sistema,
+    .acceso-panel > .acceso-pie {
+        display: none !important;
+    }
+
+    .acceso-panel::before {
+        width: 16rem;
+        height: 16rem;
+        right: -6rem;
+        bottom: -10rem;
+        box-shadow: 0 0 0 2rem var(--acceso-panel-trazo) inset;
+    }
+
+    .acceso-panel::after {
+        display: none;
+    }
+
+    .acceso-formulario {
+        justify-content: flex-start !important;
+    }
+
+    .acceso-pie-movil {
+        display: block;
+    }
+}
