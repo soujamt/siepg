@@ -2,7 +2,10 @@
 
 namespace App\Exceptions;
 
+use App\Services\Tramite\SalidaSinToken;
 use Illuminate\Foundation\Exceptions\Handler as ExceptionHandler;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Throwable;
 
 class Handler extends ExceptionHandler
@@ -44,5 +47,8 @@ class Handler extends ExceptionHandler
         $this->reportable(function (Throwable $e) {
             //
         });
+
+        // "Salir" del trámite con la sesión vencida: termina de salir en vez de mostrar "419 Page Expired"
+        $this->renderable(fn (HttpException $e, Request $request) => SalidaSinToken::responder($e, $request));
     }
 }
