@@ -102,14 +102,7 @@
                 </table>
             </div>
 
-            @if ($constancias->hasPages())
-                <div class="d-flex flex-stack flex-wrap gap-3 pt-6">
-                    <span class="text-muted fs-7">
-                        {{ $constancias->firstItem() }}–{{ $constancias->lastItem() }} de {{ $constancias->total() }} constancias
-                    </span>
-                    {{ $constancias->links() }}
-                </div>
-            @endif
+            <x-tramite.paginacion :paginador="$constancias" nombre="constancias" />
         @endif
     </div>
 </div>

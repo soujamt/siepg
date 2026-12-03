@@ -14,6 +14,7 @@
       buscar       muestra el buscador de select2 (por defecto, solo con más de 8 opciones)
       limpiar      muestra la "x" para quitar la selección
       campo        nombre del error de validación; por defecto, el del wire:model
+      tamano       sm para el select pequeño (p. ej. filas por página)
 
     Livewire no vuelve a dibujar el select (wire:ignore). Si las opciones cambian, cambia el wire:key del componente.
 --}}
@@ -22,6 +23,7 @@
     'buscar' => null,
     'limpiar' => false,
     'campo' => null,
+    'tamano' => null,
 ])
 @php
     $model = $attributes->wire('model');
@@ -39,7 +41,7 @@
         x-data="tramiteSelect({ valor: {{ $valor }}, placeholder: @js($placeholder), buscar: @js((bool) $buscar), limpiar: @js((bool) $limpiar) })"
         @if ($alpineModel) x-modelable="valor" x-model="{{ $alpineModel }}" @endif {{ $eventos }}>
         <select x-ref="select"
-            {{ $attributes->whereDoesntStartWith('wire:model')->whereDoesntStartWith('x-on:')->except(['x-model', 'wire:key', 'class'])->merge(['class' => 'form-select form-select-solid']) }}
+            {{ $attributes->whereDoesntStartWith('wire:model')->whereDoesntStartWith('x-on:')->except(['x-model', 'wire:key', 'class'])->merge(['class' => 'form-select form-select-solid' . ($tamano ? ' form-select-' . $tamano : '')]) }}
             data-placeholder="{{ $placeholder }}">
             @if (!$attributes->has('multiple'))
                 <option></option>

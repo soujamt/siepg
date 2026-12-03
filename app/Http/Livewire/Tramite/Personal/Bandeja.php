@@ -4,15 +4,16 @@ namespace App\Http\Livewire\Tramite\Personal;
 
 use App\Enums\Tramite\EstadoEvaluacion;
 use App\Enums\Tramite\EstadoExpediente;
+use App\Http\Livewire\Tramite\ConPaginacion;
 use App\Models\Tramite\Expediente;
 use App\Models\Tramite\Tipo;
 use App\Models\Usuario;
 use App\Services\Tramite\AreasDelUsuario;
+use App\Services\Tramite\Paginacion;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
-use Livewire\WithPagination;
 
 /**
  * Bandeja del personal: pestañas con contador, buscador y filtro por constancia. Sirve a las tres secciones:
@@ -26,7 +27,7 @@ use Livewire\WithPagination;
 class Bandeja extends Component
 {
     use AuthorizesRequests;
-    use WithPagination;
+    use ConPaginacion;
 
     /** Sección => habilidad que da acceso. */
     public const SECCIONES = [
@@ -37,8 +38,6 @@ class Bandeja extends Component
 
     /** Pestañas con expedientes que esperan un paso del usuario. */
     private const COLAS = ['recibir', 'emitir', 'firma', 'entregar', 'pendientes'];
-
-    protected $paginationTheme = 'bootstrap';
 
     public string $seccion = 'expedientes';
 
@@ -80,6 +79,7 @@ class Bandeja extends Component
             'pestana' => ['except' => array_key_first($this->pestanas())],
             'buscar' => ['except' => ''],
             'tipo' => ['except' => ''],
+            'porPagina' => ['except' => Paginacion::POR_DEFECTO, 'as' => 'por_pagina'],
         ];
     }
 
@@ -122,7 +122,7 @@ class Bandeja extends Component
             ->with(['tipo', 'persona', 'evaluaciones.area', 'admitido.programa_proceso.programa_plan.programa'])
             ->orderBy('created_at', $orden)
             ->orderBy('id_tramite_expediente', $orden)
-            ->paginate(15);
+            ->paginate($this->filasPorPagina());
 
         return view('tramite.livewire.personal.bandeja', [
             'expedientes' => $expedientes,

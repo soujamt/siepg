@@ -49,6 +49,17 @@
     @endif
 @endsection
 
+@section('usuario-menu')
+    @if ($inicioSiepg)
+        <div class="menu-item px-3">
+            <a href="{{ $inicioSiepg }}" class="menu-link px-5">
+                <span class="menu-icon"><x-tramite.icon name="arrow-out-left-square-half" class="fs-3" /></span>
+                <span class="menu-title">Volver a SIEPG</span>
+            </a>
+        </div>
+    @endif
+@endsection
+
 @section('sidebar-footer')
     @if ($inicioSiepg)
         <a href="{{ $inicioSiepg }}"

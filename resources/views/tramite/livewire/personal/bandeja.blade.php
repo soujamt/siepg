@@ -93,14 +93,7 @@
                 </table>
             </div>
 
-            @if ($expedientes->hasPages())
-                <div class="d-flex flex-stack flex-wrap gap-3 pt-6">
-                    <span class="text-muted fs-7">
-                        {{ $expedientes->firstItem() }}–{{ $expedientes->lastItem() }} de {{ $expedientes->total() }} expedientes
-                    </span>
-                    {{ $expedientes->links() }}
-                </div>
-            @endif
+            <x-tramite.paginacion :paginador="$expedientes" nombre="expedientes" />
         @endif
     </div>
 </div>

@@ -6,14 +6,17 @@
     Las páginas no extienden este archivo directamente, sino tramite.layouts.personal o tramite.layouts.estudiante.
     Variables opcionales que puede definir la página en un bloque php antes de las secciones:
       $breadcrumb    array ['Texto' => 'url' | null]
-      $tramiteUsuario array ['nombre' => '', 'detalle' => '', 'salir' => 'url de cierre de sesión (POST)']
+      $tramiteUsuario array ['nombre' => '', 'corto' => 'primer nombre y apellido', 'correo' => '',
+                            'etiquetas' => ['Área', ...], 'salir' => 'url de cierre de sesión (POST)']
+    La sección usuario-menu agrega opciones al menú del usuario, entre sus datos y "Cerrar sesión".
       $tramiteNotificaciones int
     Para mostrar un toast después de redirigir: ->with('toast', ['tipo' => 'success', 'mensaje' => '...'])
     El tema (claro, oscuro o sistema) se guarda en el navegador y es el mismo que usa SIEPG.
 --}}
 @php
-    $tramiteUsuario = array_merge(['nombre' => 'Usuario', 'detalle' => '', 'salir' => '#'], $tramiteUsuario ?? []);
-    $tramiteIniciales = collect(explode(' ', trim($tramiteUsuario['nombre'])))
+    $tramiteUsuario = array_merge(['nombre' => 'Usuario', 'corto' => null, 'correo' => null, 'etiquetas' => [], 'salir' => '#'], $tramiteUsuario ?? []);
+    $tramiteUsuario['corto'] = $tramiteUsuario['corto'] ?: $tramiteUsuario['nombre'];
+    $tramiteIniciales = collect(explode(' ', trim($tramiteUsuario['corto'])))
         ->filter(fn($p) => mb_strlen($p) > 2)
         ->take(2)
         ->map(fn($p) => mb_strtoupper(mb_substr($p, 0, 1)))
@@ -143,36 +146,53 @@
 
                             {{-- Usuario --}}
                             <div class="app-navbar-item ms-1 ms-md-4" id="kt_header_user_menu_toggle">
-                                <div class="cursor-pointer symbol symbol-35px"
+                                <div class="cursor-pointer symbol symbol-35px" title="{{ $tramiteUsuario['nombre'] }}"
                                     data-kt-menu-trigger="{default: 'click', lg: 'hover'}"
                                     data-kt-menu-attach="parent" data-kt-menu-placement="bottom-end">
                                     <div class="symbol-label fs-6 fw-bold bg-light-primary text-primary">
                                         {{ $tramiteIniciales }}</div>
                                 </div>
-                                <div class="menu menu-sub menu-sub-dropdown menu-column menu-rounded menu-gray-800 menu-state-bg menu-state-color fw-semibold py-4 fs-6 w-275px"
+                                <div class="menu menu-sub menu-sub-dropdown menu-column menu-rounded menu-gray-800 menu-state-bg menu-state-color fw-semibold py-4 fs-6 w-300px tramite-menu-usuario"
                                     data-kt-menu="true">
                                     <div class="menu-item px-3">
-                                        <div class="menu-content d-flex align-items-center px-3">
-                                            <div class="symbol symbol-50px me-5">
-                                                <div class="symbol-label fs-4 fw-bold bg-light-primary text-primary">
+                                        <div class="menu-content d-flex align-items-center gap-4 px-3">
+                                            <div class="symbol symbol-50px symbol-circle flex-shrink-0">
+                                                <div class="symbol-label fs-3 fw-bold bg-primary text-inverse-primary">
                                                     {{ $tramiteIniciales }}</div>
                                             </div>
-                                            <div class="d-flex flex-column">
-                                                <div class="fw-bold fs-6">{{ $tramiteUsuario['nombre'] }}</div>
-                                                <span class="fw-semibold text-muted fs-7">{{ $tramiteUsuario['detalle'] }}</span>
+                                            <div class="d-flex flex-column min-w-0">
+                                                <span class="fw-bold fs-5 text-gray-900 text-truncate" title="{{ $tramiteUsuario['nombre'] }}">{{ $tramiteUsuario['corto'] }}</span>
+                                                @if ($tramiteUsuario['correo'])
+                                                    <span class="fw-semibold text-muted fs-7 text-truncate" title="{{ $tramiteUsuario['correo'] }}">{{ $tramiteUsuario['correo'] }}</span>
+                                                @endif
                                             </div>
                                         </div>
+                                        @if (count($tramiteUsuario['etiquetas']))
+                                            <div class="d-flex flex-wrap gap-2 px-3 pt-1 pb-2">
+                                                @foreach ($tramiteUsuario['etiquetas'] as $etiqueta)
+                                                    <span class="badge badge-light-primary fw-semibold fs-8">{{ $etiqueta }}</span>
+                                                @endforeach
+                                            </div>
+                                        @endif
                                     </div>
                                     <div class="separator my-2"></div>
-                                    @yield('usuario-menu')
-                                    <div class="menu-item px-5">
-                                        {{-- Por POST, para que otra página no pueda cerrar la sesión con un enlace --}}
-                                        <form method="POST" action="{{ $tramiteUsuario['salir'] }}" class="m-0">
+                                    @hasSection('usuario-menu')
+                                        @yield('usuario-menu')
+                                        <div class="separator my-2"></div>
+                                    @endif
+                                    <div class="menu-item px-3">
+                                        {{-- Por POST, para que otra página no pueda cerrar la sesión con un enlace.
+                                             El botón se deshabilita al enviar, para no mandar el formulario dos veces. --}}
+                                        <form method="POST" action="{{ $tramiteUsuario['salir'] }}" class="m-0"
+                                            x-data="{ saliendo: false }" x-on:submit="saliendo = true">
                                             @csrf
-                                            <button type="submit"
-                                                class="menu-link px-5 d-flex align-items-center gap-2 w-100 border-0 bg-transparent text-start">
-                                                <x-tramite.icon name="arrow-out-right-square-half" class="fs-4" />
-                                                <span>Cerrar sesión</span>
+                                            <button type="submit" class="menu-link tramite-salir px-5 w-100 border-0 bg-transparent text-start"
+                                                x-bind:disabled="saliendo">
+                                                <span class="menu-icon">
+                                                    <x-tramite.icon name="arrow-out-right-square-half" class="fs-3" x-show="!saliendo" />
+                                                    <span class="spinner-border spinner-border-sm" x-show="saliendo" style="display: none;"></span>
+                                                </span>
+                                                <span class="menu-title" x-text="saliendo ? 'Cerrando sesión…' : 'Cerrar sesión'">Cerrar sesión</span>
                                             </button>
                                         </form>
                                     </div>

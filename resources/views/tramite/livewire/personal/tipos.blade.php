@@ -141,9 +141,10 @@
         </div>
     </div>
 
-    {{-- El título se cambia al hacer clic, sin esperar a Livewire, para que no se vea el del uso anterior mientras carga --}}
+    {{-- El título se cambia al hacer clic, sin esperar a Livewire, para que no se vea el del uso anterior mientras carga.
+         El que escucha va fuera del modal, sin x-data alrededor de los campos (regla 6 de tramite.js). --}}
+    <span class="d-none" x-data="{}" x-on:tramite-titulo-tipo.window="document.getElementById('modalTipo_titulo').textContent = $event.detail"></span>
     <x-tramite.modal id="modalTipo" :titulo="$idTipo ? 'Editar tipo de constancia' : 'Nuevo tipo de constancia'" icono="cog"
-        x-data="{}" x-on:tramite-titulo-tipo.window="document.getElementById('modalTipo_titulo').textContent = $event.detail"
         subtitulo="Los cambios valen para las solicitudes nuevas" cargando="nuevo, editar" :estatico="true">
         <x-tramite.campo label="Nombre" campo="nombre" :requerido="true">
             <x-tramite.input wire:model.defer="nombre" maxlength="150" placeholder="Constancia de ..." />

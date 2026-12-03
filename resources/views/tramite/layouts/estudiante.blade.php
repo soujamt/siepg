@@ -19,6 +19,21 @@
     <x-tramite.menu-item :href="route('plataforma.perfil')" icon="user-circle" titulo="Mi perfil" />
 @endsection
 
+@section('usuario-menu')
+    <div class="menu-item px-3">
+        <a href="{{ route('plataforma.perfil') }}" class="menu-link px-5">
+            <span class="menu-icon"><x-tramite.icon name="user-circle" class="fs-3" /></span>
+            <span class="menu-title">Mi perfil</span>
+        </a>
+    </div>
+    <div class="menu-item px-3">
+        <a href="{{ route('plataforma.inicio') }}" class="menu-link px-5">
+            <span class="menu-icon"><x-tramite.icon name="arrow-out-left-square-half" class="fs-3" /></span>
+            <span class="menu-title">Volver a la plataforma</span>
+        </a>
+    </div>
+@endsection
+
 @section('sidebar-footer')
     <a href="{{ route('plataforma.inicio') }}"
         class="btn btn-flex flex-center btn-custom btn-primary overflow-hidden text-nowrap px-0 h-40px w-100">

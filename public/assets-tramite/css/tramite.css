@@ -37,6 +37,31 @@
     margin-left: .35rem;
 }
 
+/* ---------- Menú del usuario (arriba a la derecha) ---------- */
+
+.tramite-menu-usuario .menu-link .menu-icon i {
+    color: var(--bs-gray-500);
+    transition: color .15s ease;
+}
+
+.tramite-menu-usuario .menu-link:hover .menu-icon i {
+    color: var(--bs-primary);
+}
+
+/* Cerrar sesión: rojo al pasar el mouse, para distinguirlo de las demás opciones */
+.tramite-menu-usuario .menu-item .menu-link.tramite-salir:hover:not(:disabled) {
+    color: var(--bs-danger);
+    background-color: var(--bs-danger-light);
+}
+
+.tramite-menu-usuario .menu-item .menu-link.tramite-salir:hover:not(:disabled) .menu-icon i {
+    color: var(--bs-danger);
+}
+
+.tramite-menu-usuario .menu-link.tramite-salir:disabled {
+    opacity: .65;
+}
+
 /* ---------- Íconos (Boxicons Filled, x-tramite.icon) ---------- */
 
 /* Caja cuadrada del tamaño de la letra, centrada con el texto de al lado */
@@ -333,6 +358,16 @@
 
 .tramite-tipo.active {
     box-shadow: 0 0 0 1px var(--bs-primary) inset;
+}
+
+/* Mis trámites sin trámites: constancias que puede pedir */
+.tramite-tipo-disponible {
+    border: 1px dashed var(--bs-gray-300);
+    transition: border-color .15s ease, background-color .15s ease;
+}
+
+.tramite-tipo-disponible:hover {
+    border-color: var(--bs-primary);
 }
 
 /* Reportes: colores de las series (Entregadas, En trámite, Anuladas). Son los tres primeros de una paleta

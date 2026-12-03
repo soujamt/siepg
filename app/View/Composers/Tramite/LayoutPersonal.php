@@ -41,14 +41,22 @@ class LayoutPersonal
 
         $view->with([
             'tramiteUsuario' => [
-                'nombre' => mb_convert_case(mb_strtolower(Actor::personal($usuario)->nombre), MB_CASE_TITLE),
-                'detalle' => $this->areas->de($usuario)->pluck('nombre')->implode(' · '),
+                'nombre' => self::titulo(Actor::personal($usuario)->nombre),
+                'corto' => self::titulo($usuario->trabajador_tipo_trabajador?->trabajador?->primeros_nombres),
+                'correo' => $usuario->usuario_correo,
+                'etiquetas' => $this->areas->de($usuario)->pluck('nombre')->all(),
                 'salir' => route('tramite.personal.salir'),
             ],
             'tramitePendientes' => $pendientes,
             'tramiteNotificaciones' => array_sum($pendientes),
             'tramiteInicioSiepg' => $this->inicioEnSiepg($usuario),
         ]);
+    }
+
+    /** "JAMT MENDOZA" → "Jamt Mendoza". Vacío si no hay nombre, para que el layout use el completo. */
+    public static function titulo(?string $texto): string
+    {
+        return mb_convert_case(mb_strtolower(trim((string) $texto)), MB_CASE_TITLE);
     }
 
     private function porEvaluar(Usuario $usuario): int

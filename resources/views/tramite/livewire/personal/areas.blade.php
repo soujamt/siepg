@@ -139,10 +139,11 @@
         </div>
     @endforeach
 
-    {{-- El título se cambia al hacer clic, sin esperar a Livewire, para que no se vea el del uso anterior mientras carga --}}
+    {{-- El título se cambia al hacer clic, sin esperar a Livewire, para que no se vea el del uso anterior mientras carga.
+         El que escucha va fuera del modal: con x-data en el modal, el select que Livewire vuelve a agregar se quedaba sin select2 (regla 6 de tramite.js). --}}
+    <span class="d-none" x-data="{}" x-on:tramite-titulo-personal.window="document.getElementById('modalPersonal_titulo').textContent = $event.detail"></span>
     <x-tramite.modal id="modalPersonal" icono="group" cargando="nuevo, editar" :estatico="true"
-        :titulo="$areaModal ? ($editando ? 'Cargo en ' : 'Agregar a ').$areaModal->nombre : 'Agregar personal'"
-        x-data="{}" x-on:tramite-titulo-personal.window="document.getElementById('modalPersonal_titulo').textContent = $event.detail">
+        :titulo="$areaModal ? ($editando ? 'Cargo en ' : 'Agregar a ').$areaModal->nombre : 'Agregar personal'">
         @if ($editando)
             <x-tramite.campo label="Persona" campo="idUsuario">
                 <div class="d-flex flex-column bg-light rounded px-4 py-3">

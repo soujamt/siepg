@@ -6,7 +6,7 @@
     $menuActivo = 'recepcion';
     $tramitePendientes = ['recepcion' => 3];
     $tramiteNotificaciones = 2;
-    $tramiteUsuario = ['nombre' => 'Mesa de Partes', 'detalle' => 'Secretaría académica', 'salir' => '#'];
+    $tramiteUsuario = ['nombre' => 'Mesa de Partes', 'correo' => 'mesadepartes@ejemplo.test', 'etiquetas' => ['Secretaría Académica'], 'salir' => '#'];
     $breadcrumb = ['Trámites' => '#', 'Bandeja de entrada' => null];
 @endphp
 

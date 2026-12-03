@@ -26,8 +26,10 @@ class LayoutEstudiante
 
         $view->with([
             'tramiteUsuario' => [
-                'nombre' => mb_convert_case(mb_strtolower(Actor::estudiante($estudiante)->nombre), MB_CASE_TITLE),
-                'detalle' => 'Estudiante',
+                'nombre' => LayoutPersonal::titulo(Actor::estudiante($estudiante)->nombre),
+                'corto' => LayoutPersonal::titulo($estudiante->persona?->primeros_nombres),
+                'correo' => $estudiante->usuario_estudiante,
+                'etiquetas' => ['Estudiante'],
                 'salir' => route('tramite.estudiante.salir'),
             ],
             'tramiteNotificaciones' => Expediente::delEstudiante((int) $estudiante->id_persona)

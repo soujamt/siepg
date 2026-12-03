@@ -9,6 +9,7 @@ use App\Services\Tramite\Actor;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Livewire\Component;
 
@@ -107,11 +108,16 @@ class Areas extends Component
 
         $usuario = Usuario::query()->findOrFail((int) $this->idUsuario);
         $cargo = $this->cargo !== '' ? $this->cargo : null;
-        $asignado = $area->usuarios()->where('usuario.id_usuario', $usuario->id_usuario)->exists();
 
-        $asignado
-            ? $area->usuarios()->updateExistingPivot($usuario->id_usuario, ['cargo' => $cargo])
-            : $area->usuarios()->attach($usuario->id_usuario, ['cargo' => $cargo]);
+        // Con el área bloqueada, dos administradores que guardan a la vez no se pisan
+        DB::transaction(function () use ($area, $usuario, $cargo) {
+            Area::query()->whereKey($area->getKey())->lockForUpdate()->first();
+            $asignado = $area->usuarios()->where('usuario.id_usuario', $usuario->id_usuario)->exists();
+
+            $asignado
+                ? $area->usuarios()->updateExistingPivot($usuario->id_usuario, ['cargo' => $cargo])
+                : $area->usuarios()->attach($usuario->id_usuario, ['cargo' => $cargo]);
+        });
 
         $nombre = self::nombre($usuario);
         $this->dispatchBrowserEvent('modal', ['id' => 'modalPersonal', 'accion' => 'cerrar']);
@@ -138,7 +144,10 @@ class Areas extends Component
             return;
         }
 
-        $area->usuarios()->detach($usuario->id_usuario);
+        DB::transaction(function () use ($area, $usuario) {
+            Area::query()->whereKey($area->getKey())->lockForUpdate()->first();
+            $area->usuarios()->detach($usuario->id_usuario);
+        });
 
         $nombre = self::nombre($usuario);
         $this->dispatchBrowserEvent('toast', [

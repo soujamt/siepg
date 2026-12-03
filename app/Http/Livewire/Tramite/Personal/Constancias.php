@@ -3,12 +3,13 @@
 namespace App\Http\Livewire\Tramite\Personal;
 
 use App\Exports\Tramite\ConstanciasExport;
+use App\Http\Livewire\Tramite\ConPaginacion;
 use App\Models\Tramite\Constancia;
 use App\Models\Tramite\Tipo;
+use App\Services\Tramite\Paginacion;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
-use Livewire\WithPagination;
 use Maatwebsite\Excel\Facades\Excel;
 
 /**
@@ -19,7 +20,7 @@ use Maatwebsite\Excel\Facades\Excel;
 class Constancias extends Component
 {
     use AuthorizesRequests;
-    use WithPagination;
+    use ConPaginacion;
 
     /** Pestaña => texto. Las claves, salvo "todas", son Constancia::SITUACIONES. */
     public const PESTANAS = [
@@ -29,8 +30,6 @@ class Constancias extends Component
         'entregadas' => 'Entregadas',
         'anuladas' => 'Anuladas',
     ];
-
-    protected $paginationTheme = 'bootstrap';
 
     public string $pestana = 'todas';
 
@@ -61,6 +60,7 @@ class Constancias extends Component
             'buscar' => ['except' => ''],
             'anio' => ['except' => (int) now()->year],
             'tipo' => ['except' => ''],
+            'porPagina' => ['except' => Paginacion::POR_DEFECTO, 'as' => 'por_pagina'],
         ];
     }
 
@@ -105,7 +105,7 @@ class Constancias extends Component
             ->enSituacion($this->pestana)
             ->conDetalle()
             ->orderByDesc('correlativo')
-            ->paginate(15);
+            ->paginate($this->filasPorPagina());
 
         return view('tramite.livewire.personal.constancias', [
             'constancias' => $constancias,

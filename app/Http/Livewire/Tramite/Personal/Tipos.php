@@ -142,10 +142,21 @@ class Tipos extends Component
     /** Publica o retira el tipo: los estudiantes solo pueden pedir los activos. */
     public function cambiarEstado(int $idTipo): void
     {
-        $tipo = Tipo::query()->with('conceptoPago')->findOrFail($idTipo);
-        $this->authorize('update', $tipo);
+        // Lo que falta para publicarlo se revisa con el tipo bloqueado, en la misma transacción que lo cambia
+        [$tipo, $falta] = DB::transaction(function () use ($idTipo) {
+            $tipo = Tipo::query()->with('conceptoPago')->lockForUpdate()->findOrFail($idTipo);
+            $this->authorize('update', $tipo);
 
-        if (! $tipo->activo && ($falta = $tipo->faltaParaActivar()) !== []) {
+            if (! $tipo->activo && ($falta = $tipo->faltaParaActivar()) !== []) {
+                return [$tipo, $falta];
+            }
+
+            $tipo->update(['activo' => ! $tipo->activo]);
+
+            return [$tipo, []];
+        });
+
+        if ($falta !== []) {
             $this->dispatchBrowserEvent('toast', [
                 'tipo' => 'warning',
                 'mensaje' => "Para que los estudiantes puedan pedir la {$tipo->nombre} falta ".self::enumerar($falta).'.',
@@ -154,7 +165,6 @@ class Tipos extends Component
             return;
         }
 
-        $tipo->update(['activo' => ! $tipo->activo]);
         $this->dispatchBrowserEvent('toast', [
             'tipo' => 'success',
             'mensaje' => $tipo->activo
@@ -167,24 +177,25 @@ class Tipos extends Component
     /** Sube (-1) o baja (+1) el tipo en la lista que ven los estudiantes. */
     public function mover(int $idTipo, int $paso): void
     {
-        $tipos = Tipo::query()->orderBy('orden')->orderBy('id_tramite_tipo')->get()->values();
-        $posicion = $tipos->search(fn (Tipo $tipo) => $tipo->id_tramite_tipo === $idTipo);
+        // Se lee el orden con las filas bloqueadas: dos clics seguidos no dejan dos tipos con el mismo número
+        DB::transaction(function () use ($idTipo, $paso) {
+            $tipos = Tipo::query()->orderBy('orden')->orderBy('id_tramite_tipo')->lockForUpdate()->get()->values();
+            $posicion = $tipos->search(fn (Tipo $tipo) => $tipo->id_tramite_tipo === $idTipo);
 
-        if ($posicion === false) {
-            return;
-        }
+            if ($posicion === false) {
+                return;
+            }
 
-        $this->authorize('update', $tipos[$posicion]);
-        $destino = $posicion + ($paso < 0 ? -1 : 1);
+            $this->authorize('update', $tipos[$posicion]);
+            $destino = $posicion + ($paso < 0 ? -1 : 1);
 
-        if (! $tipos->has($destino)) {
-            return;
-        }
+            if (! $tipos->has($destino)) {
+                return;
+            }
 
-        $orden = $tipos->all();
-        [$orden[$posicion], $orden[$destino]] = [$orden[$destino], $orden[$posicion]];
+            $orden = $tipos->all();
+            [$orden[$posicion], $orden[$destino]] = [$orden[$destino], $orden[$posicion]];
 
-        DB::transaction(function () use ($orden) {
             foreach (array_values($orden) as $i => $tipo) {
                 if ($tipo->orden !== $i + 1) {
                     $tipo->update(['orden' => $i + 1]);

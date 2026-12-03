@@ -23,6 +23,9 @@
  *   4. Un elemento que Livewire agrega después de una petición no ve el x-data de sus padres: si necesita estado
  *      de Alpine, debe estar siempre en el DOM (ocultarlo con una clase en un contenedor) o tener su propio x-data.
  *   5. Poner wire:key a los bloques que aparecen o cambian según los datos, para que Livewire no los mezcle.
+ *   6. No poner x-data en un contenedor (un modal, una tarjeta) de bloques que Livewire agrega o quita. Livewire copia
+ *      ese x-data al HTML nuevo y Alpine da por iniciado lo que agrega: un x-tramite.select que aparece con un @if
+ *      se quedaba como select normal, sin select2. Si hace falta escuchar un evento, ponerlo en un elemento aparte.
  */
 (function () {
     'use strict';

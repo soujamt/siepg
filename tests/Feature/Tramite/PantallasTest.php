@@ -262,6 +262,49 @@ class PantallasTest extends TestCase
 
     /* ------------------------------------------------------------------ Apoyo */
 
+    public function test_las_listas_muestran_10_por_pagina_y_se_puede_elegir_cuantas(): void
+    {
+        foreach (range(1, 12) as $i) {
+            $this->registrar();
+        }
+
+        $this->en($this->secretaria);
+        Livewire::test(Bandeja::class, ['seccion' => 'recepcion'])
+            ->assertSet('pestana', 'recibir')
+            ->assertViewHas('expedientes', fn ($p) => $p->perPage() === 10 && $p->count() === 10 && $p->total() >= 12)
+            ->assertSee('por página')
+            ->set('porPagina', '25')
+            ->assertViewHas('expedientes', fn ($p) => $p->perPage() === 25 && $p->count() === min(25, $p->total()))
+            // Un valor que no está entre las opciones, por ejemplo escrito en la URL, vuelve a 10
+            ->set('porPagina', '7')
+            ->assertViewHas('expedientes', fn ($p) => $p->perPage() === 10);
+
+        $this->conSesion($this->estudiante, AccesoEstudiante::GUARD);
+        $this->get(route('tramite.estudiante.inicio'))
+            ->assertOk()
+            ->assertViewHas('expedientes', fn ($p) => $p->perPage() === 10 && $p->count() === 10 && $p->total() >= 12)
+            ->assertSee('por página');
+        $this->get(route('tramite.estudiante.inicio', ['por_pagina' => 25]))
+            ->assertOk()
+            ->assertViewHas('expedientes', fn ($p) => $p->perPage() === 25 && $p->count() === min(25, $p->total()));
+    }
+
+    public function test_el_estudiante_sin_tramites_ve_los_pasos_y_lo_que_puede_pedir(): void
+    {
+        $this->conSesion($this->otroEstudiante, AccesoEstudiante::GUARD);
+
+        if (Expediente::delEstudiante((int) $this->otroEstudiante->id_persona)->exists()) {
+            $this->markTestSkipped('El otro estudiante de prueba ya tiene trámites en la base local.');
+        }
+
+        $this->get(route('tramite.estudiante.inicio'))
+            ->assertOk()
+            ->assertSee('Hacer mi primera solicitud')
+            ->assertSee('Constancias que puedes pedir')
+            ->assertSee($this->egresado->nombre)
+            ->assertSee('S/ 70.00');
+    }
+
     private function conSesion(Usuario|UsuarioEstudiante $usuario, string $guard): static
     {
         Auth::guard($guard)->setUser($usuario);

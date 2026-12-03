@@ -4,7 +4,7 @@
 @php
     $menuActivo = 'tramites';
     $tramiteNotificaciones = 1;
-    $tramiteUsuario = ['nombre' => 'Estudiante Ejemplo', 'detalle' => 'Maestría en Gestión Pública', 'salir' => '#'];
+    $tramiteUsuario = ['nombre' => 'Estudiante Ejemplo', 'correo' => 'estudiante@ejemplo.test', 'etiquetas' => ['Estudiante'], 'salir' => '#'];
     $breadcrumb = ['Trámites' => '#', 'Mis trámites' => null];
 @endphp
 
