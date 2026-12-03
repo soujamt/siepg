@@ -1,12 +1,15 @@
 {{-- Constancias emitidas. El contenido es el componente tramite.personal.constancias. --}}
 @extends('tramite.layouts.personal')
 
-@php($menuActivo = 'constancias')
+@php
+    $menuActivo = 'constancias';
+    $breadcrumb = ['Inicio' => route('tramite.personal.inicio'), 'Consultas' => null];
+@endphp
 
 @section('title', $titulo)
 @section('titulo', $titulo)
+@section('descripcion', $descripcion)
 
 @section('content')
-    <p class="text-gray-600 fs-6 mb-6">{{ $descripcion }}</p>
     <livewire:tramite.personal.constancias />
 @endsection

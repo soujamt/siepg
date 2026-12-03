@@ -300,35 +300,89 @@
     background: var(--bs-success);
 }
 
-/* Historial: <x-tramite.expediente.historial> */
-.tramite-historial-item {
+/* Movimiento del historial: <x-tramite.movimiento>. Ícono de la acción y una línea que une uno con el siguiente. */
+.tramite-movimiento {
     position: relative;
     display: flex;
     gap: .9rem;
-    padding-bottom: 1.1rem;
+    padding-bottom: 1.25rem;
 }
 
-.tramite-historial-item:last-child {
+.tramite-movimiento:last-child {
     padding-bottom: 0;
 }
 
-.tramite-historial-item::before {
+.tramite-movimiento::before {
     content: "";
     position: absolute;
-    left: 4px;
-    top: 14px;
-    bottom: -2px;
+    left: 15px;
+    top: 36px;
+    bottom: 4px;
     width: 1px;
     background: var(--bs-gray-300);
 }
 
-.tramite-historial-item:last-child::before {
+.tramite-movimiento:last-child::before {
     display: none;
 }
 
-.tramite-historial-item .bullet {
-    margin-top: 6px;
+.tramite-movimiento-icono {
     flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+}
+
+/* Historial: <x-tramite.expediente.historial>. Los más antiguos se ven al abrir "Ver todo el historial". */
+.tramite-historial:not(.tramite-historial-todo) .tramite-historial-extra,
+.tramite-historial:not(.tramite-historial-todo) .tramite-historial-menos,
+.tramite-historial.tramite-historial-todo .tramite-historial-mas {
+    display: none;
+}
+
+.tramite-historial:not(.tramite-historial-todo) .tramite-movimiento:has(+ .tramite-historial-extra) {
+    padding-bottom: 0;
+}
+
+.tramite-historial:not(.tramite-historial-todo) .tramite-movimiento:has(+ .tramite-historial-extra)::before {
+    display: none;
+}
+
+/* Ícono dentro de un badge (x-tramite.estado, x-tramite.espera) */
+.tramite-badge-icono {
+    font-size: 1.15em;
+    line-height: 1;
+}
+
+/* Tarjetas del inicio del personal: cada una abre su bandeja */
+.tramite-cola {
+    border: 1px solid var(--bs-gray-200);
+    transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.tramite-cola:hover,
+.tramite-cola:focus-visible {
+    border-color: var(--bs-primary);
+    box-shadow: var(--bs-box-shadow-sm);
+}
+
+.tramite-cola-flecha {
+    transition: transform .15s ease, color .15s ease;
+}
+
+.tramite-cola:hover .tramite-cola-flecha,
+.tramite-cola:focus-visible .tramite-cola-flecha {
+    color: var(--bs-primary) !important;
+    transform: translateX(3px);
+}
+
+/* Cabecera de página: la descripción no se estira de lado a lado */
+.tramite-cabecera p {
+    max-width: 760px;
 }
 
 /* Lista de datos: <dl class="tramite-datos"> */

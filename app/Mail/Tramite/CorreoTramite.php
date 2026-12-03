@@ -3,6 +3,7 @@
 namespace App\Mail\Tramite;
 
 use App\Models\Tramite\Expediente;
+use App\Services\Tramite\Texto;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
@@ -67,6 +68,6 @@ abstract class CorreoTramite extends Mailable
         $persona = $this->expediente->persona;
         $nombre = trim((string) ($persona->nombre ?: $persona->nombre_completo));
 
-        return mb_convert_case(mb_strtolower($nombre), MB_CASE_TITLE);
+        return Texto::titulo($nombre);
     }
 }

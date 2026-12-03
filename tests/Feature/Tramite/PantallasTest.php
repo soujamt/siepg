@@ -84,20 +84,35 @@ class PantallasTest extends TestCase
             ->assertHasErrors(['idPago' => 'required']);
     }
 
-    public function test_cada_uno_entra_a_su_bandeja(): void
+    public function test_cada_uno_ve_en_su_inicio_lo_que_le_toca(): void
     {
-        $esperado = [
-            'secretaria' => [$this->secretaria, 'tramite.personal.recepcion'],
-            'contable' => [$this->contable, 'tramite.personal.evaluacion'],
-            'coordinador' => [$this->coordinador, 'tramite.personal.evaluacion'],
-            'administrador' => [$this->administrador(), 'tramite.personal.expedientes'],
-        ];
+        $expediente = $this->registrar();
 
-        foreach ($esperado as $quien => [$usuario, $ruta]) {
-            $this->conSesion($usuario, AccesoPersonal::GUARD)
-                ->get(route('tramite.personal.inicio'))
-                ->assertRedirect(route($ruta), $quien);
-        }
+        // Secretaría: sus cuatro colas, y el nuevo expediente espera que lo reciba
+        $this->conSesion($this->secretaria, AccesoPersonal::GUARD)
+            ->get(route('tramite.personal.inicio'))
+            ->assertOk()
+            ->assertSeeInOrder(['Por recibir', 'Por emitir', 'En firma', 'Por entregar'])
+            ->assertDontSee('Por evaluar')
+            ->assertSee(route('tramite.personal.recepcion', ['pestana' => 'recibir']), false)
+            ->assertSee($expediente->codigo)
+            ->assertSee('Actividad reciente');
+
+        // Contabilidad: solo su cola, y aún no ve el expediente porque no se lo derivaron
+        $this->conSesion($this->contable, AccesoPersonal::GUARD)
+            ->get(route('tramite.personal.inicio'))
+            ->assertOk()
+            ->assertSee('Por evaluar')
+            ->assertDontSee('Por recibir')
+            ->assertDontSee($expediente->codigo);
+
+        // Administración no tiene colas: ve cómo están los expedientes y los que llevan más tiempo
+        $this->conSesion($this->administrador(), AccesoPersonal::GUARD)
+            ->get(route('tramite.personal.inicio'))
+            ->assertOk()
+            ->assertSeeInOrder(['En trámite', 'Entregados', 'Anulados'])
+            ->assertDontSee(route('tramite.personal.recepcion', ['pestana' => 'recibir']), false)
+            ->assertSee($expediente->codigo);
 
         $this->conSesion($this->contable, AccesoPersonal::GUARD)->get(route('tramite.personal.recepcion'))->assertForbidden();
         $this->conSesion($this->secretaria, AccesoPersonal::GUARD)->get(route('tramite.personal.evaluacion'))->assertForbidden();
@@ -158,6 +173,11 @@ class PantallasTest extends TestCase
         $this->conSesion($this->contable, AccesoPersonal::GUARD)
             ->get(route('tramite.personal.expediente', [$expediente, 'desde' => 'recepcion']))
             ->assertOk()->assertDontSee('Bandeja de Secretaría')->assertSee(route('tramite.personal.expedientes'));
+
+        // Desde el inicio, "Volver" regresa al inicio
+        $this->conSesion($this->contable, AccesoPersonal::GUARD)
+            ->get(route('tramite.personal.expediente', [$expediente, 'desde' => 'inicio']))
+            ->assertOk()->assertViewHas('volver', route('tramite.personal.inicio'))->assertViewHas('desde', 'inicio');
     }
 
     public function test_el_expediente_avanza_desde_el_detalle(): void

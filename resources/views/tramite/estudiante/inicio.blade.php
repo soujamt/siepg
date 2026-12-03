@@ -18,6 +18,9 @@
 
 @section('title', 'Mis trámites')
 @section('titulo', 'Mis trámites')
+@if ($expedientes->total() > 0)
+    @section('descripcion', 'Pide constancias y sigue su avance sin ir a Secretaría.')
+@endif
 
 @section('acciones')
     @if ($expedientes->total() > 0)
@@ -91,8 +94,6 @@
             </div>
         @endif
     @else
-        <p class="text-gray-600 fs-6 mb-6">Pide constancias y sigue su avance sin ir a Secretaría.</p>
-
         @if ($observados->isNotEmpty() || $listos->isNotEmpty())
             <div class="notice d-flex gap-4 bg-light-primary rounded border-primary border border-dashed p-5 mb-5">
                 <x-tramite.icon name="bell" class="fs-2tx text-primary" />

@@ -29,4 +29,14 @@ enum EstadoEvaluacion: string
             self::Observado => 'danger',
         };
     }
+
+    /** Boxicons, para <x-tramite.icon> */
+    public function icono(): string
+    {
+        return match ($this) {
+            self::Pendiente => 'hourglass',
+            self::Conforme => 'check-circle',
+            self::Observado => 'x-circle',
+        };
+    }
 }

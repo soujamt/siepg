@@ -7,11 +7,12 @@
     $tramitePendientes = ['recepcion' => 3];
     $tramiteNotificaciones = 2;
     $tramiteUsuario = ['nombre' => 'Mesa de Partes', 'correo' => 'mesadepartes@ejemplo.test', 'etiquetas' => ['Secretaría Académica'], 'salir' => '#'];
-    $breadcrumb = ['Trámites' => '#', 'Bandeja de entrada' => null];
+    $breadcrumb = ['Inicio' => '#', 'Bandejas' => null];
 @endphp
 
 @section('title', 'Bandeja de entrada')
 @section('titulo', 'Bandeja de entrada')
+@section('descripcion', 'Muestra del layout del personal con datos de ejemplo.')
 
 @section('acciones')
     <a href="{{ route('tramite.preview.estudiante') }}"

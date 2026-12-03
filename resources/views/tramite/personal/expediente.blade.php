@@ -3,7 +3,9 @@
 
 @php
     $menuActivo = $desde;
-    $breadcrumb = [$tituloBandeja => $volver, $expediente->codigo => null];
+    $breadcrumb = $desde === 'inicio'
+        ? ['Inicio' => $volver]
+        : ['Inicio' => route('tramite.personal.inicio'), $tituloBandeja => $volver];
 @endphp
 
 @section('title', $expediente->codigo)

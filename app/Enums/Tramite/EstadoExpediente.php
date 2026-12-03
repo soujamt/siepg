@@ -41,13 +41,13 @@ enum EstadoExpediente: string
             self::Registrado => 'info',
             self::EnEvaluacion => 'primary',
             self::Observado => 'danger',
-            self::PorEmitir, self::Listo => 'success',
+            self::PorEmitir, self::Listo, self::Entregado => 'success',
             self::Emitido => 'warning',
-            self::Entregado, self::Anulado => 'secondary',
+            self::Anulado => 'secondary',
         };
     }
 
-    /** Keenicons solid, para <x-tramite.icon> */
+    /** Boxicons, para <x-tramite.icon> */
     public function icono(): string
     {
         return match ($this) {

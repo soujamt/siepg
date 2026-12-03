@@ -4,6 +4,7 @@ namespace App\Exports\Tramite;
 
 use App\Models\Tramite\Constancia;
 use App\Services\Tramite\Actor;
+use App\Services\Tramite\Texto;
 use Illuminate\Database\Eloquent\Builder;
 use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -54,7 +55,7 @@ class ConstanciasExport implements FromQuery, ShouldAutoSize, WithColumnFormatti
             $constancia->numero,
             $expediente->tipo->nombre,
             $expediente->codigo,
-            mb_convert_case(mb_strtolower((string) $expediente->persona->nombre_completo), MB_CASE_TITLE),
+            Texto::titulo($expediente->persona->nombre_completo),
             $expediente->persona->numero_documento,
             $expediente->admitido?->admitido_codigo,
             $expediente->nombrePrograma(),

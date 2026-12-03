@@ -6,6 +6,7 @@ use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\Tramite\Area;
 use App\Models\Usuario;
 use App\Services\Tramite\Actor;
+use App\Services\Tramite\Texto;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -243,7 +244,7 @@ class Areas extends Component
             'perfil' => match ((int) $trabajadorTipo?->id_tipo_trabajador) {
                 self::TIPO_DOCENTE => 'Docente',
                 self::TIPO_COORDINADOR => 'Coordinador de unidad',
-                self::TIPO_ADMINISTRATIVO => 'Administrativo'.($areaSiepg ? ' · '.self::titulo($areaSiepg) : ''),
+                self::TIPO_ADMINISTRATIVO => 'Administrativo'.($areaSiepg ? ' · '.Texto::titulo($areaSiepg) : ''),
                 default => 'Sin trabajador asignado',
             },
         ];
@@ -251,15 +252,7 @@ class Areas extends Component
 
     private static function nombre(Usuario $usuario): string
     {
-        return self::titulo(Actor::personal($usuario)->nombre);
-    }
-
-    /** "AREA DE SOPORTE INFORMATICO" → "Area de Soporte Informatico": SIEPG guarda los nombres en mayúsculas. */
-    public static function titulo(?string $texto): string
-    {
-        $titulo = mb_convert_case(mb_strtolower(trim((string) $texto)), MB_CASE_TITLE);
-
-        return preg_replace_callback('/(?<=\s)(De|Del|La|Las|Los|Y|E|En)(?=\s)/u', fn ($m) => mb_strtolower($m[1]), $titulo);
+        return Texto::titulo(Actor::personal($usuario)->nombre);
     }
 
     private function limpiarFormulario(): void

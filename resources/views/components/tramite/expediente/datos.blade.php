@@ -7,7 +7,7 @@
 <x-tramite.tarjeta titulo="Estudiante y pago" subtitulo="Datos de SIEPG">
     <dl class="tramite-datos">
         <dt>Nombre</dt>
-        <dd>{{ $persona->nombre_completo }}</dd>
+        <dd>{{ \App\Services\Tramite\Texto::titulo($persona->nombre_completo) }}</dd>
         <dt>Documento</dt>
         <dd>{{ $persona->numero_documento }}</dd>
         <dt>Código</dt>

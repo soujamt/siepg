@@ -10,6 +10,7 @@ use App\Models\Tramite\Evaluacion;
 use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
 use App\Services\Tramite\FlujoExpediente;
+use App\Services\Tramite\Texto;
 use Closure;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
@@ -100,7 +101,7 @@ class DetalleExpediente extends Component
         $this->formulario = $formulario;
         $this->idArea = $idArea;
         $this->texto = $formulario === 'entregar'
-            ? mb_convert_case(mb_strtolower((string) $this->expediente->persona?->nombre_completo), MB_CASE_TITLE)
+            ? Texto::titulo($this->expediente->persona?->nombre_completo)
             : '';
     }
 

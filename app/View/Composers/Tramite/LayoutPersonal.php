@@ -2,16 +2,14 @@
 
 namespace App\View\Composers\Tramite;
 
-use App\Enums\Tramite\EstadoEvaluacion;
-use App\Enums\Tramite\EstadoExpediente;
 use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\Tramite\Area;
-use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
 use App\Services\Tramite\Actor;
 use App\Services\Tramite\AreasDelUsuario;
+use App\Services\Tramite\Colas;
+use App\Services\Tramite\Texto;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
 /**
@@ -20,8 +18,10 @@ use Illuminate\View\View;
  */
 class LayoutPersonal
 {
-    public function __construct(private readonly AreasDelUsuario $areas)
-    {
+    public function __construct(
+        private readonly AreasDelUsuario $areas,
+        private readonly Colas $colas,
+    ) {
     }
 
     public function compose(View $view): void
@@ -32,17 +32,16 @@ class LayoutPersonal
             return;
         }
 
-        $pendientes = [
-            'recepcion' => Gate::forUser($usuario)->allows('tramite.recepcion')
-                ? Expediente::enEstado([EstadoExpediente::Registrado, EstadoExpediente::PorEmitir, EstadoExpediente::Emitido, EstadoExpediente::Listo])->count()
-                : 0,
-            'evaluacion' => $this->porEvaluar($usuario),
-        ];
+        // Cada bandeja del menú suma sus colas de trabajo
+        $pendientes = ['recepcion' => 0, 'evaluacion' => 0];
+        foreach ($this->colas->contar($usuario) as $clave => $cantidad) {
+            $pendientes[Colas::COLAS[$clave][2]] += $cantidad;
+        }
 
         $view->with([
             'tramiteUsuario' => [
-                'nombre' => self::titulo(Actor::personal($usuario)->nombre),
-                'corto' => self::titulo($usuario->trabajador_tipo_trabajador?->trabajador?->primeros_nombres),
+                'nombre' => Texto::titulo(Actor::personal($usuario)->nombre),
+                'corto' => Texto::titulo($usuario->trabajador_tipo_trabajador?->trabajador?->primeros_nombres),
                 'correo' => $usuario->usuario_correo,
                 'etiquetas' => $this->areas->de($usuario)->pluck('nombre')->all(),
                 'salir' => route('tramite.personal.salir'),
@@ -51,26 +50,6 @@ class LayoutPersonal
             'tramiteNotificaciones' => array_sum($pendientes),
             'tramiteInicioSiepg' => $this->inicioEnSiepg($usuario),
         ]);
-    }
-
-    /** "JAMT MENDOZA" → "Jamt Mendoza". Vacío si no hay nombre, para que el layout use el completo. */
-    public static function titulo(?string $texto): string
-    {
-        return mb_convert_case(mb_strtolower(trim((string) $texto)), MB_CASE_TITLE);
-    }
-
-    private function porEvaluar(Usuario $usuario): int
-    {
-        $evaluadoras = $this->areas->evaluadoras($usuario);
-
-        if ($evaluadoras === []) {
-            return 0;
-        }
-
-        return Expediente::query()
-            ->enEstado([EstadoExpediente::EnEvaluacion, EstadoExpediente::Observado])
-            ->whereHas('evaluaciones', fn ($q) => $q->whereIn('id_tramite_area', $evaluadoras)->where('estado', EstadoEvaluacion::Pendiente->value))
-            ->count();
     }
 
     /** Pantalla de inicio del usuario en SIEPG, según las mismas reglas del login. Secretaría no tiene. */

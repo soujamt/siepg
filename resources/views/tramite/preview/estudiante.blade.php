@@ -5,11 +5,11 @@
     $menuActivo = 'tramites';
     $tramiteNotificaciones = 1;
     $tramiteUsuario = ['nombre' => 'Estudiante Ejemplo', 'correo' => 'estudiante@ejemplo.test', 'etiquetas' => ['Estudiante'], 'salir' => '#'];
-    $breadcrumb = ['Trámites' => '#', 'Mis trámites' => null];
 @endphp
 
 @section('title', 'Mis trámites')
 @section('titulo', 'Mis trámites')
+@section('descripcion', 'Muestra del layout del estudiante con datos de ejemplo.')
 
 @section('acciones')
     <a href="{{ route('tramite.preview.personal') }}"

@@ -1,6 +1,7 @@
 {{--
     Layout del personal (Secretaría, Coordinación, Contabilidad, Administración) en el módulo de trámites.
-    La página indica la opción activa con $menuActivo: 'recepcion', 'evaluacion', 'expedientes', 'constancias', 'reportes', 'tipos' o 'areas'.
+    La página indica la opción activa con $menuActivo: 'inicio', 'recepcion', 'evaluacion', 'expedientes', 'constancias',
+    'reportes', 'tipos' o 'areas'. El menú va en grupos: Bandejas (trabajo diario), Consultas y Administración.
 
     Cada opción se muestra según las políticas (app/Policies/Tramite). El usuario, los pendientes de cada
     bandeja y el enlace de vuelta a SIEPG los pone LayoutPersonal (app/View/Composers/Tramite).
@@ -20,20 +21,27 @@
 @section('notificaciones-url', route('tramite.personal.inicio'))
 
 @section('menu')
-    @if ($puede('tramite.recepcion'))
-        <x-tramite.menu-item :href="route('tramite.personal.recepcion')" icon="inbox" titulo="Bandeja de Secretaría"
-            :active="$menuActivo === 'recepcion'" :badge="$pendientes['recepcion'] ?? null" />
+    <x-tramite.menu-item :href="route('tramite.personal.inicio')" icon="home" titulo="Inicio" :active="$menuActivo === 'inicio'" />
+
+    @if ($puede('tramite.recepcion') || $puede('tramite.evaluacion'))
+        <x-tramite.menu-heading>Bandejas</x-tramite.menu-heading>
+        @if ($puede('tramite.recepcion'))
+            <x-tramite.menu-item :href="route('tramite.personal.recepcion')" icon="inbox" titulo="Bandeja de Secretaría"
+                :active="$menuActivo === 'recepcion'" :badge="$pendientes['recepcion'] ?? null" />
+        @endif
+        @if ($puede('tramite.evaluacion'))
+            <x-tramite.menu-item :href="route('tramite.personal.evaluacion')" icon="clipboard-detail" titulo="Por evaluar"
+                :active="$menuActivo === 'evaluacion'" :badge="$pendientes['evaluacion'] ?? null" />
+        @endif
     @endif
-    @if ($puede('tramite.evaluacion'))
-        <x-tramite.menu-item :href="route('tramite.personal.evaluacion')" icon="clipboard-detail" titulo="Por evaluar"
-            :active="$menuActivo === 'evaluacion'" :badge="$pendientes['evaluacion'] ?? null" />
-    @endif
+
+    <x-tramite.menu-heading>Consultas</x-tramite.menu-heading>
     @if ($puede('viewAny', \App\Models\Tramite\Expediente::class))
         <x-tramite.menu-item :href="route('tramite.personal.expedientes')" icon="folder" titulo="Expedientes"
             :active="$menuActivo === 'expedientes'" />
     @endif
     @if ($puede('tramite.reportes'))
-        <x-tramite.menu-item :href="route('tramite.personal.constancias')" icon="certification" titulo="Constancias emitidas"
+        <x-tramite.menu-item :href="route('tramite.personal.constancias')" icon="book-bookmark" titulo="Constancias emitidas"
             :active="$menuActivo === 'constancias'" />
         <x-tramite.menu-item :href="route('tramite.personal.reportes')" icon="chart-bar-columns" titulo="Reportes"
             :active="$menuActivo === 'reportes'" />
@@ -41,7 +49,7 @@
 
     @if ($puede('tramite.administrar'))
         <x-tramite.menu-heading>Administración</x-tramite.menu-heading>
-        <x-tramite.menu-item :href="route('tramite.personal.tipos')" icon="cog" titulo="Tipos de constancia"
+        <x-tramite.menu-item :href="route('tramite.personal.tipos')" icon="file-cog" titulo="Tipos de constancia"
             :active="$menuActivo === 'tipos'" />
         <x-tramite.menu-item :href="route('tramite.personal.areas')" icon="group" titulo="Personal por área"
             :active="$menuActivo === 'areas'" />

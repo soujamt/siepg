@@ -40,12 +40,13 @@ enum AccionMovimiento: string
             self::Recibir => 'info',
             self::Observar => 'danger',
             self::Conformidad, self::Entregar => 'success',
-            self::Subsanar, self::Firmar => 'warning',
+            self::Firmar => 'info',
+            self::Subsanar => 'warning',
             self::Anular => 'secondary',
         };
     }
 
-    /** Keenicons solid, para <x-tramite.icon> */
+    /** Boxicons, para <x-tramite.icon> */
     public function icono(): string
     {
         return match ($this) {

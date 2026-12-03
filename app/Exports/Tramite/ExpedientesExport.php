@@ -3,6 +3,7 @@
 namespace App\Exports\Tramite;
 
 use App\Models\Tramite\Expediente;
+use App\Services\Tramite\Texto;
 use Illuminate\Database\Eloquent\Builder;
 use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -58,7 +59,7 @@ class ExpedientesExport implements FromQuery, ShouldAutoSize, WithColumnFormatti
             $expediente->codigo,
             $this->fecha($expediente->created_at),
             $expediente->tipo->nombre,
-            mb_convert_case(mb_strtolower((string) $expediente->persona?->nombre_completo), MB_CASE_TITLE),
+            Texto::titulo($expediente->persona?->nombre_completo),
             $expediente->persona?->numero_documento,
             $expediente->admitido?->admitido_codigo,
             $expediente->nombrePrograma(),

@@ -3,11 +3,12 @@
 
 @php
     $menuActivo = 'nueva';
-    $breadcrumb = ['Mis trámites' => route('tramite.estudiante.inicio'), 'Nueva solicitud' => null];
+    $breadcrumb = ['Mis trámites' => route('tramite.estudiante.inicio')];
 @endphp
 
 @section('title', 'Nueva solicitud')
 @section('titulo', 'Nueva solicitud')
+@section('descripcion', 'Elige la constancia, indica tu pago y adjunta los requisitos.')
 
 @section('acciones')
     <a href="{{ route('tramite.estudiante.inicio') }}" class="btn btn-sm btn-light fw-semibold d-inline-flex align-items-center gap-2">

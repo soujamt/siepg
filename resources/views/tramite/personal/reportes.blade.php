@@ -1,13 +1,16 @@
 {{-- Reportes del módulo. El contenido es el componente tramite.personal.reportes; aquí va el gráfico por mes (ApexCharts). --}}
 @extends('tramite.layouts.personal')
 
-@php($menuActivo = 'reportes')
+@php
+    $menuActivo = 'reportes';
+    $breadcrumb = ['Inicio' => route('tramite.personal.inicio'), 'Consultas' => null];
+@endphp
 
 @section('title', 'Reportes')
 @section('titulo', 'Reportes')
+@section('descripcion', 'Solicitudes registradas en el periodo y cómo están hoy: por mes, por tipo de constancia y por área que evalúa.')
 
 @section('content')
-    <p class="text-gray-600 fs-6 mb-6">Solicitudes registradas en el periodo y cómo están hoy: por mes, por tipo de constancia y por área que evalúa.</p>
     <livewire:tramite.personal.reportes />
 @endsection
 

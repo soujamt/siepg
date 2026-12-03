@@ -1,6 +1,4 @@
 <div>
-    <p class="text-gray-600 fs-6 mb-6">Elige la constancia, indica tu pago y adjunta los requisitos.</p>
-
     @if ($tipos->isEmpty())
         <div class="card card-flush">
             <div class="card-body">

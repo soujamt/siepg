@@ -7,6 +7,7 @@ use App\Http\Middleware\Tramite\AccesoEstudiante;
 use App\Models\Tramite\Expediente;
 use App\Models\UsuarioEstudiante;
 use App\Services\Tramite\Actor;
+use App\Services\Tramite\Texto;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\View\View;
 
@@ -26,8 +27,8 @@ class LayoutEstudiante
 
         $view->with([
             'tramiteUsuario' => [
-                'nombre' => LayoutPersonal::titulo(Actor::estudiante($estudiante)->nombre),
-                'corto' => LayoutPersonal::titulo($estudiante->persona?->primeros_nombres),
+                'nombre' => Texto::titulo(Actor::estudiante($estudiante)->nombre),
+                'corto' => Texto::titulo($estudiante->persona?->primeros_nombres),
                 'correo' => $estudiante->usuario_estudiante,
                 'etiquetas' => ['Estudiante'],
                 'salir' => route('tramite.estudiante.salir'),

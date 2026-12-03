@@ -4,7 +4,7 @@
 --}}
 <div class="card card-flush">
     <div class="card-header border-0 pt-5 align-items-end">
-        <x-tramite.pestanas :pestanas="$pestanas" :actual="$pestana" />
+        <x-tramite.pestanas :pestanas="$pestanas" :actual="$pestana" :colas="['firma', 'entregar']" />
     </div>
     <div class="card-header border-0 pt-2 align-items-center gap-3">
         <div class="card-title flex-grow-1 flex-md-grow-0 m-0">
@@ -65,7 +65,7 @@
                                 </td>
                                 <td data-label="Estudiante">
                                     <div class="d-flex flex-column">
-                                        <span class="text-gray-800">{{ mb_convert_case(mb_strtolower($expediente->persona->nombre_completo), MB_CASE_TITLE) }}</span>
+                                        <span class="text-gray-800">{{ \App\Services\Tramite\Texto::titulo($expediente->persona->nombre_completo) }}</span>
                                         <span class="text-muted fs-7">{{ $expediente->persona->numero_documento }} · {{ $expediente->nombrePrograma() }}</span>
                                     </div>
                                 </td>

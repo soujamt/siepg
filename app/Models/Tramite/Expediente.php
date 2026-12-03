@@ -11,6 +11,7 @@ use App\Models\Programa;
 use App\Models\Usuario;
 use App\Models\UsuarioEstudiante;
 use App\Services\Tramite\AreasDelUsuario;
+use App\Services\Tramite\Espera;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -70,6 +71,7 @@ class Expediente extends Model
         'firmado_at' => 'datetime',
         'entregado_at' => 'datetime',
         'anulado_at' => 'datetime',
+        'espera_desde' => 'datetime',
     ];
 
     public function tipo(): BelongsTo
@@ -204,6 +206,28 @@ class Expediente extends Model
                 ->where('estado', EstadoEvaluacion::Pendiente->value));
     }
 
+    /**
+     * Agrega espera_desde: cuándo entró a su estado actual, según el último movimiento que lo cambió
+     * (una conformidad que no cierra la evaluación no cambia el estado y no cuenta). Ver espera().
+     */
+    public function scopeConEspera(Builder $query): void
+    {
+        if ($query->getQuery()->columns === null) {
+            $query->select($query->qualifyColumn('*'));
+        }
+
+        $query->addSelect(['espera_desde' => Movimiento::query()
+            ->select('tramite_movimiento.created_at')
+            ->whereColumn('tramite_movimiento.id_tramite_expediente', 'tramite_expediente.id_tramite_expediente')
+            ->whereColumn('tramite_movimiento.estado_nuevo', 'tramite_expediente.estado')
+            ->where(fn (Builder $q) => $q
+                ->whereNull('tramite_movimiento.estado_anterior')
+                ->orWhereColumn('tramite_movimiento.estado_anterior', '!=', 'tramite_movimiento.estado_nuevo'))
+            ->orderByDesc('tramite_movimiento.id_tramite_movimiento')
+            ->limit(1),
+        ]);
+    }
+
     /** Busca por número de expediente, nombre o documento del estudiante. */
     public function scopeBuscar(Builder $query, ?string $texto): void
     {
@@ -311,6 +335,34 @@ class Expediente extends Model
         };
 
         return collect($nombres)->join(', ', ' y ');
+    }
+
+    /**
+     * Días hábiles en el paso actual; null si ya terminó (entregado o anulado).
+     * Usa espera_desde (scopeConEspera) o, en el detalle, los movimientos cargados.
+     */
+    public function espera(): ?Espera
+    {
+        if ($this->estado->esFinal()) {
+            return null;
+        }
+
+        $desde = array_key_exists('espera_desde', $this->attributes)
+            ? $this->espera_desde
+            : ($this->relationLoaded('movimientos') ? $this->movimientos
+                ->sortByDesc('id_tramite_movimiento')
+                ->first(fn (Movimiento $m) => $m->estado_nuevo === $this->estado && $m->estado_anterior !== $m->estado_nuevo)
+                ?->created_at : null);
+
+        return Espera::desde($desde ?? $this->created_at);
+    }
+
+    /** Días hábiles entre el registro y el cierre (entregado o anulado); null si sigue abierto. */
+    public function duracion(): ?int
+    {
+        $fin = $this->entregado_at ?? $this->anulado_at;
+
+        return $fin ? (int) $this->created_at->copy()->startOfDay()->diffInWeekdays($fin->copy()->startOfDay()) : null;
     }
 
     /** true si todas las áreas que lo evalúan ya dieron conformidad. */

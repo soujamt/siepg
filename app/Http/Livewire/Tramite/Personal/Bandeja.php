@@ -9,6 +9,7 @@ use App\Models\Tramite\Expediente;
 use App\Models\Tramite\Tipo;
 use App\Models\Usuario;
 use App\Services\Tramite\AreasDelUsuario;
+use App\Services\Tramite\Colas;
 use App\Services\Tramite\Paginacion;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -36,9 +37,6 @@ class Bandeja extends Component
         'expedientes' => 'viewAny',
     ];
 
-    /** Pestañas con expedientes que esperan un paso del usuario. */
-    private const COLAS = ['recibir', 'emitir', 'firma', 'entregar', 'pendientes'];
-
     public string $seccion = 'expedientes';
 
     public string $pestana = '';
@@ -63,7 +61,7 @@ class Bandeja extends Component
     /** Al entrar sin pestaña, abre la primera cola con expedientes que esperan al usuario. */
     private function primeraConTrabajo(): ?string
     {
-        foreach (array_intersect_key($this->pestanas(), array_flip(self::COLAS)) as $clave => [, $filtro]) {
+        foreach (array_intersect_key($this->pestanas(), Colas::COLAS) as $clave => [, $filtro]) {
             if ($this->consulta()->tap($filtro)->exists()) {
                 return $clave;
             }
@@ -119,6 +117,7 @@ class Bandeja extends Component
 
         $expedientes = $this->consulta()
             ->tap($filtro)
+            ->conEspera()
             ->with(['tipo', 'persona', 'evaluaciones.area', 'admitido.programa_proceso.programa_plan.programa'])
             ->orderBy('created_at', $orden)
             ->orderBy('id_tramite_expediente', $orden)
@@ -127,6 +126,8 @@ class Bandeja extends Component
         return view('tramite.livewire.personal.bandeja', [
             'expedientes' => $expedientes,
             'pestanas' => collect($pestanas)->map(fn (array $p) => [$p[0], $this->consulta()->tap($p[1])->count()])->all(),
+            'colas' => array_keys(array_intersect_key($pestanas, Colas::COLAS)),
+            'conEspera' => ! in_array($this->pestana, ['entregados', 'anulados'], true),
             'tipos' => Tipo::query()->orderBy('orden')->orderBy('nombre')->get(['id_tramite_tipo', 'nombre']),
             'vacio' => $this->mensajeVacio(),
             'filtrando' => trim($this->buscar) !== '' || $this->tipo !== '' && $this->tipo !== null,
@@ -156,26 +157,26 @@ class Bandeja extends Component
     }
 
     /**
-     * Pestañas de la sección: clave => [texto, filtro, orden]. Las colas van de la más antigua a la más reciente.
+     * Pestañas de la sección: clave => [texto, filtro, orden]. Las colas de trabajo (App\Services\Tramite\Colas)
+     * van de la más antigua a la más reciente.
      *
      * @return array<string, array{0: string, 1: Closure(Builder): void, 2: 'asc'|'desc'}>
      */
     private function pestanas(): array
     {
         $estado = fn (EstadoExpediente ...$estados) => fn (Builder $q) => $q->enEstado($estados);
+        $cola = fn (string $clave) => [Colas::COLAS[$clave][0], app(Colas::class)->filtro($clave, $this->usuario()), 'asc'];
 
         return match ($this->seccion) {
             'recepcion' => [
-                'recibir' => ['Por recibir', $estado(EstadoExpediente::Registrado), 'asc'],
-                'emitir' => ['Por emitir', $estado(EstadoExpediente::PorEmitir), 'asc'],
-                'firma' => ['En firma', $estado(EstadoExpediente::Emitido), 'asc'],
-                'entregar' => ['Por entregar', $estado(EstadoExpediente::Listo), 'asc'],
+                'recibir' => $cola('recibir'),
+                'emitir' => $cola('emitir'),
+                'firma' => $cola('firma'),
+                'entregar' => $cola('entregar'),
                 'evaluacion' => ['En evaluación', $estado(EstadoExpediente::EnEvaluacion, EstadoExpediente::Observado), 'asc'],
             ],
             'evaluacion' => [
-                'pendientes' => ['Por evaluar', fn (Builder $q) => $q
-                    ->enEstado([EstadoExpediente::EnEvaluacion, EstadoExpediente::Observado])
-                    ->tap($this->evaluadosPorMiArea(EstadoEvaluacion::Pendiente)), 'asc'],
+                'pendientes' => $cola('pendientes'),
                 'observados' => ['Observados', $this->evaluadosPorMiArea(EstadoEvaluacion::Observado), 'desc'],
                 'conformes' => ['Conformes', $this->evaluadosPorMiArea(EstadoEvaluacion::Conforme), 'desc'],
             ],

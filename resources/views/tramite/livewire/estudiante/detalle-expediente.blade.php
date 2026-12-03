@@ -13,14 +13,7 @@
     };
 @endphp
 <div>
-    <div class="d-flex flex-wrap align-items-center gap-3 mb-6">
-        <x-tramite.estado :estado="$estado" class="fs-7" />
-        <span class="text-gray-600 fs-6">
-            {{ $expediente->tipo->nombre }} · registrado el {{ $expediente->created_at->format('d/m/Y H:i') }}
-        </span>
-    </div>
-
-    <x-tramite.expediente.pasos :expediente="$expediente" />
+    <x-tramite.expediente.cabecera :expediente="$expediente" />
 
     <div class="row g-5">
         <div class="col-xl-7">

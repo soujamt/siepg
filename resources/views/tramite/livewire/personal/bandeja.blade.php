@@ -2,6 +2,7 @@
     Bandeja del personal (App\Http\Livewire\Tramite\Personal\Bandeja). Las pestañas, el buscador y el filtro
     viven en la URL (?pestana=&buscar=&tipo=), así "Volver" desde el detalle regresa a la misma vista.
     El botón de cada fila dice el paso que el usuario puede dar, en el color de ese paso; si no le toca ninguno, solo "Ver".
+    "En espera" son los días hábiles en el paso actual (x-tramite.espera); no se muestra en entregados ni anulados.
 --}}
 @php
     use Illuminate\Support\Facades\Gate;
@@ -16,7 +17,7 @@
 @endphp
 <div class="card card-flush">
     <div class="card-header border-0 pt-5 align-items-end">
-        <x-tramite.pestanas :pestanas="$pestanas" :actual="$pestana" />
+        <x-tramite.pestanas :pestanas="$pestanas" :actual="$pestana" :colas="$colas" />
     </div>
     <div class="card-header border-0 pt-2 align-items-center gap-3">
         <div class="card-title flex-grow-1 flex-md-grow-0 m-0">
@@ -52,6 +53,9 @@
                             <th class="min-w-150px">Expediente</th>
                             <th class="min-w-200px">Estudiante</th>
                             <th class="min-w-125px">Estado</th>
+                            @if ($conEspera)
+                                <th class="min-w-100px" title="Días hábiles en el paso actual">En espera</th>
+                            @endif
                             <th class="text-end">Acciones</th>
                         </tr>
                     </thead>
@@ -69,7 +73,7 @@
                                 </td>
                                 <td data-label="Estudiante">
                                     <div class="d-flex flex-column">
-                                        <span class="text-gray-800">{{ mb_convert_case(mb_strtolower($expediente->persona->nombre_completo), MB_CASE_TITLE) }}</span>
+                                        <span class="text-gray-800">{{ \App\Services\Tramite\Texto::titulo($expediente->persona->nombre_completo) }}</span>
                                         <span class="text-muted fs-7">{{ $expediente->persona->numero_documento }} · {{ $expediente->nombrePrograma() }}</span>
                                     </div>
                                 </td>
@@ -81,6 +85,9 @@
                                         @endunless
                                     </div>
                                 </td>
+                                @if ($conEspera)
+                                    <td data-label="En espera"><x-tramite.espera :espera="$expediente->espera()" /></td>
+                                @endif
                                 <td class="acciones text-end">
                                     <a href="{{ route('tramite.personal.expediente', [$expediente, 'desde' => $seccion]) }}"
                                         class="btn btn-sm {{ $siguiente[2] ?? 'btn-light btn-active-light-primary' }} fw-semibold d-inline-flex align-items-center gap-2 text-nowrap">

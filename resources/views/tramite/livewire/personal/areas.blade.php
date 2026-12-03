@@ -4,7 +4,7 @@
 --}}
 @php
     $sinPrefijo = fn (string $nombre) => preg_replace('/^constancia\s+(de\s+)?/iu', '', $nombre);
-    $titulo = fn (?string $texto) => \App\Http\Livewire\Tramite\Personal\Areas::titulo($texto);
+    $titulo = fn (?string $texto) => \App\Services\Tramite\Texto::titulo($texto);
     $queHace = fn ($area) => match (true) {
         $area->codigo === \App\Models\Tramite\Area::SECRETARIA => 'Recibe las solicitudes, genera las constancias y registra su firma y entrega.',
         $area->codigo === \App\Models\Tramite\Area::ADMINISTRACION => 'Configura los tipos de constancia y el personal de cada área. Ve las constancias emitidas y los reportes.',

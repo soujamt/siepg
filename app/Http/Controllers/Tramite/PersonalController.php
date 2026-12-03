@@ -2,10 +2,16 @@
 
 namespace App\Http\Controllers\Tramite;
 
+use App\Enums\Tramite\EstadoExpediente;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\Tramite\Expediente;
+use App\Models\Tramite\Movimiento;
+use App\Models\Usuario;
+use App\Services\Tramite\Colas;
+use App\Services\Tramite\Texto;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -18,26 +24,81 @@ use Illuminate\Support\Facades\Gate;
 class PersonalController extends Controller
 {
     /**
-     * Listados desde los que se abre un expediente: sección => [título, descripción, habilidad que da acceso].
-     * Expedientes lo ve todo el personal del módulo (la ruta ya pide viewAny).
+     * Páginas desde las que se abre un expediente: sección => [título, descripción, habilidad que da acceso].
+     * Inicio y Expedientes los ve todo el personal del módulo (la ruta de Expedientes ya pide viewAny).
      */
     public const SECCIONES = [
+        'inicio' => ['Inicio', 'Lo que espera un paso tuyo, lo que lleva más tiempo y lo último que pasó.', null],
         'recepcion' => ['Bandeja de Secretaría', 'Recibe las solicitudes, genera las constancias y registra su firma y entrega.', 'tramite.recepcion'],
         'evaluacion' => ['Por evaluar', 'Expedientes derivados a tu área: da tu conformidad u observa para que el estudiante corrija.', 'tramite.evaluacion'],
         'expedientes' => ['Expedientes', 'Todos los expedientes que puedes ver, con su estado y quién los tiene ahora.', null],
         'constancias' => ['Constancias emitidas', 'Libro de constancias por año: en firma, por entregar, entregadas y anuladas.', 'tramite.reportes'],
     ];
 
-    /** Lleva a la primera bandeja que le toca al usuario. */
-    public function inicio(): RedirectResponse
-    {
-        $ruta = match (true) {
-            Gate::allows('tramite.recepcion') => 'tramite.personal.recepcion',
-            Gate::allows('tramite.evaluacion') => 'tramite.personal.evaluacion',
-            default => 'tramite.personal.expedientes',
-        };
+    /** Cuántos muestra el inicio en "Llevan más tiempo esperando" y en "Actividad reciente". */
+    private const EN_INICIO = ['esperando' => 5, 'actividad' => 8];
 
-        return redirect()->route($ruta);
+    /**
+     * Inicio del personal: una tarjeta por cada cola de trabajo del usuario (App\Services\Tramite\Colas), con el
+     * más antiguo de cada una; los expedientes que llevan más tiempo en su paso y lo último que pasó en los que ve.
+     * Sin colas (Administración), las tarjetas resumen los expedientes en trámite, entregados y anulados.
+     */
+    public function inicio(Colas $colas): View
+    {
+        /** @var Usuario $usuario */
+        $usuario = Auth::guard(AccesoPersonal::GUARD)->user();
+        $visibles = fn () => Expediente::query()->visiblesPara($usuario);
+        $claves = $colas->del($usuario);
+
+        // [texto, ícono, filtro, url, abiertos: muestra cuánto espera el más antiguo]
+        $tarjetas = $claves !== []
+            ? array_map(fn (string $clave) => [
+                Colas::COLAS[$clave][0],
+                Colas::COLAS[$clave][1],
+                $colas->filtro($clave, $usuario),
+                route('tramite.personal.'.Colas::COLAS[$clave][2], ['pestana' => $clave]),
+                true,
+            ], $claves)
+            : [
+                ['En trámite', 'folder-open', fn (Builder $q) => $q->abiertos(), route('tramite.personal.expedientes'), true],
+                ['Entregados', 'badge-check', fn (Builder $q) => $q->enEstado(EstadoExpediente::Entregado),
+                    route('tramite.personal.expedientes', ['pestana' => 'entregados']), false],
+                ['Anulados', 'minus-circle', fn (Builder $q) => $q->enEstado(EstadoExpediente::Anulado),
+                    route('tramite.personal.expedientes', ['pestana' => 'anulados']), false],
+            ];
+
+        $tarjetas = array_map(fn (array $t) => [
+            'texto' => $t[0],
+            'icono' => $t[1],
+            'url' => $t[3],
+            'abiertos' => $t[4],
+            'cantidad' => $visibles()->tap($t[2])->count(),
+            'antiguo' => $t[4] ? $visibles()->tap($t[2])->conEspera()->orderBy('espera_desde')->first()?->espera() : null,
+        ], $tarjetas);
+
+        $esperando = $visibles()
+            ->tap($claves !== [] ? $colas->todas($usuario) : fn (Builder $q) => $q->abiertos())
+            ->conEspera()
+            ->with(['tipo', 'persona', 'evaluaciones.area'])
+            ->orderBy('espera_desde')
+            ->limit(self::EN_INICIO['esperando'])
+            ->get();
+
+        $actividad = Movimiento::query()
+            ->whereHas('expediente', fn (Builder $q) => $q->visiblesPara($usuario))
+            ->with('expediente')
+            ->orderByDesc('id_tramite_movimiento')
+            ->limit(self::EN_INICIO['actividad'])
+            ->get();
+
+        return view('tramite.personal.inicio', [
+            // Solo el primer nombre: "Hola, Sara"
+            'saludo' => Texto::titulo(strtok((string) $usuario->trabajador_tipo_trabajador?->trabajador?->trabajador_nombre, ' ') ?: ''),
+            'tarjetas' => $tarjetas,
+            'conColas' => $claves !== [],
+            'esperando' => $esperando,
+            'actividad' => $actividad,
+        ]);
     }
 
     public function recepcion(): View
@@ -84,7 +145,8 @@ class PersonalController extends Controller
     public function expediente(Request $request, Expediente $expediente): View
     {
         $desde = (string) $request->query('desde');
-        $habilidad = self::SECCIONES[$desde][2] ?? 'no-existe';
+        $desde = array_key_exists($desde, self::SECCIONES) ? $desde : 'expedientes';
+        $habilidad = self::SECCIONES[$desde][2];
         $desde = $habilidad === null || Gate::allows($habilidad) ? $desde : 'expedientes';
 
         $listado = route("tramite.personal.{$desde}");

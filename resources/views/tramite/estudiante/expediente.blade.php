@@ -3,7 +3,7 @@
 
 @php
     $menuActivo = 'tramites';
-    $breadcrumb = ['Mis trámites' => route('tramite.estudiante.inicio'), $expediente->codigo => null];
+    $breadcrumb = ['Mis trámites' => route('tramite.estudiante.inicio')];
 @endphp
 
 @section('title', $expediente->codigo)

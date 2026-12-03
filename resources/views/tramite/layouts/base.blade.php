@@ -4,6 +4,9 @@
     No cargar nunca los assets de public/assets (Metronic 8.2 de SIEPG) en estas páginas: ambos definen KTMenu, KTDrawer, etc.
 
     Las páginas no extienden este archivo directamente, sino tramite.layouts.personal o tramite.layouts.estudiante.
+    Cabecera de cada página: el breadcrumb arriba (las secciones que contienen la página, sin repetir su título),
+    el título (sección titulo), una línea que explica la página (sección descripcion, opcional) y, a la derecha,
+    los botones de la página (sección acciones).
     Variables opcionales que puede definir la página en un bloque php antes de las secciones:
       $breadcrumb    array ['Texto' => 'url' | null]
       $tramiteUsuario array ['nombre' => '', 'corto' => 'primer nombre y apellido', 'correo' => '',
@@ -258,16 +261,13 @@
                         <div id="kt_app_toolbar" class="app-toolbar py-3 py-lg-6">
                             <div id="kt_app_toolbar_container"
                                 class="app-container container-fluid d-flex flex-stack flex-wrap gap-3">
-                                <div class="page-title d-flex flex-column justify-content-center flex-wrap me-3">
-                                    <h1
-                                        class="page-heading d-flex text-gray-900 fw-bold fs-3 flex-column justify-content-center my-0">
-                                        @yield('titulo', 'Trámite documentario')</h1>
+                                <div class="page-title d-flex flex-column justify-content-center me-3 min-w-0 tramite-cabecera">
                                     @if (count($breadcrumb))
-                                        <ul class="breadcrumb breadcrumb-separatorless fw-semibold fs-7 my-0 pt-1">
+                                        <ul class="breadcrumb breadcrumb-separatorless fw-semibold fs-7 mb-2">
                                             @foreach ($breadcrumb as $texto => $url)
                                                 @if (!$loop->first)
                                                     <li class="breadcrumb-item">
-                                                        <span class="bullet bg-gray-500 w-5px h-2px"></span>
+                                                        <x-tramite.icon name="chevron-right" class="fs-7 text-gray-400" />
                                                     </li>
                                                 @endif
                                                 <li class="breadcrumb-item text-muted">
@@ -281,10 +281,17 @@
                                             @endforeach
                                         </ul>
                                     @endif
+                                    <h1 class="page-heading d-flex text-gray-900 fw-bold fs-3 flex-column justify-content-center my-0">
+                                        @yield('titulo', 'Trámite documentario')</h1>
+                                    @hasSection('descripcion')
+                                        <p class="text-gray-600 fs-6 fw-semibold mb-0 mt-1">@yield('descripcion')</p>
+                                    @endif
                                 </div>
-                                <div class="d-flex align-items-center gap-2 gap-lg-3">
-                                    @yield('acciones')
-                                </div>
+                                @hasSection('acciones')
+                                    <div class="d-flex align-items-center flex-wrap gap-2 gap-lg-3">
+                                        @yield('acciones')
+                                    </div>
+                                @endif
                             </div>
                         </div>
                         <div id="kt_app_content" class="app-content flex-column-fluid">
