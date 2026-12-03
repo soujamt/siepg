@@ -21,6 +21,16 @@ class EventServiceProvider extends ServiceProvider
     ];
 
     /**
+     * Listeners que escuchan varios eventos.
+     *
+     * @var array<int, class-string>
+     */
+    protected $subscribe = [
+        // Módulo de trámite: correos al estudiante (observado, constancia lista, anulado)
+        \App\Listeners\Tramite\AvisarAlEstudiante::class,
+    ];
+
+    /**
      * Register any events for your application.
      */
     public function boot(): void
