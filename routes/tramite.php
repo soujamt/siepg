@@ -33,6 +33,7 @@ Route::middleware(AccesoPersonal::class)->prefix('personal')->name('tramite.pers
     Route::get('/constancias/{constancia}/pdf', ConstanciaPdfController::class)->can('imprimir', 'constancia')->name('constancia.pdf');
     Route::get('/reportes', [PersonalController::class, 'reportes'])->can('tramite.reportes')->name('reportes');
     Route::get('/tipos', [PersonalController::class, 'tipos'])->can('viewAny', Tipo::class)->name('tipos');
+    Route::get('/areas', [PersonalController::class, 'areas'])->can('tramite.administrar')->name('areas');
     Route::get('/documentos/{documento}', DocumentoController::class)->can('view', 'documento')->name('documento');
     Route::post('/salir', [PersonalController::class, 'salir'])->name('salir');
 });

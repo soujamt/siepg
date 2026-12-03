@@ -5,6 +5,7 @@ namespace App\Models\Tramite;
 use App\Models\AreaAdministrativo;
 use App\Models\Usuario;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -97,6 +98,28 @@ class Area extends Model
     public function tieneUsuario(Usuario $usuario): bool
     {
         return self::query()->delUsuario($usuario)->whereKey($this->getKey())->exists();
+    }
+
+    /**
+     * Usuarios que pertenecen a esta área por su área administrativa de SIEPG, sin estar asignados a mano.
+     * Sigue la misma regla que areaSiepgDe: administrativos activos con esa área.
+     *
+     * @return Collection<int, Usuario>
+     */
+    public function usuariosPorAreaSiepg(): Collection
+    {
+        if ($this->id_area_administrativo === null) {
+            return new Collection();
+        }
+
+        $idAreaSiepg = (int) $this->id_area_administrativo;
+
+        return Usuario::query()
+            ->with('trabajador_tipo_trabajador.trabajador.administrativo')
+            ->whereHas('trabajador_tipo_trabajador.trabajador.administrativo', fn (Builder $q) => $q->where('id_area_administrativo', $idAreaSiepg))
+            ->get()
+            ->filter(fn (Usuario $usuario) => self::areaSiepgDe($usuario) === $idAreaSiepg)
+            ->values();
     }
 
     /** Cargo con que firma el usuario en esta área: el asignado, o el nombre del área si pertenece por SIEPG. */

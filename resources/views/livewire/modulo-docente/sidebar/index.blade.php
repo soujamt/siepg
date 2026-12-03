@@ -38,6 +38,7 @@
                         <span class="menu-title fw-semibold fs-4">Inicio</span>
                     </a>
                 </div>
+                @include('tramite.siepg.enlace-personal')
                 {{-- <div class="menu-item pt-5">
                     <div class="menu-content">
                         <span class="menu-heading fw-bold text-uppercase fs-5">Menu</span>

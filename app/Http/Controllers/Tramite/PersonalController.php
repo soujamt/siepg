@@ -72,6 +72,11 @@ class PersonalController extends Controller
         return view('tramite.personal.tipos');
     }
 
+    public function areas(): View
+    {
+        return view('tramite.personal.areas');
+    }
+
     /**
      * ?desde= indica el listado de origen, para marcar el menú y volver a él con sus filtros
      * (la URL anterior, si es la de ese listado). Si el usuario no tiene ese listado, vuelve a Expedientes.
