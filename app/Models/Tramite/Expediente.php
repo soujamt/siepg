@@ -1,0 +1,208 @@
+<?php
+
+namespace App\Models\Tramite;
+
+use App\Enums\Tramite\EstadoEvaluacion;
+use App\Enums\Tramite\EstadoExpediente;
+use App\Models\Admitido;
+use App\Models\Pago;
+use App\Models\Persona;
+use App\Models\Usuario;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Collection;
+
+/**
+ * Solicitud de constancia de un estudiante. Los cambios de estado los hacen los servicios del módulo,
+ * que además registran cada paso en el historial (movimientos).
+ *
+ * @property EstadoExpediente $estado
+ */
+class Expediente extends Model
+{
+    protected $table = 'tramite_expediente';
+
+    protected $primaryKey = 'id_tramite_expediente';
+
+    protected $fillable = [
+        'codigo',
+        'anio',
+        'correlativo',
+        'id_tramite_tipo',
+        'id_persona',
+        'id_admitido',
+        'id_pago',
+        'monto',
+        'estado',
+        'comentario',
+        'recibido_at',
+        'recibido_por',
+        'conforme_at',
+        'emitido_at',
+        'firmado_at',
+        'firmado_por',
+        'entregado_at',
+        'entregado_por',
+        'entregado_a',
+        'anulado_at',
+        'anulado_por',
+        'motivo_anulacion',
+    ];
+
+    protected $attributes = [
+        'estado' => 'registrado',
+    ];
+
+    protected $casts = [
+        'anio' => 'integer',
+        'correlativo' => 'integer',
+        'monto' => 'decimal:2',
+        'estado' => EstadoExpediente::class,
+        'recibido_at' => 'datetime',
+        'conforme_at' => 'datetime',
+        'emitido_at' => 'datetime',
+        'firmado_at' => 'datetime',
+        'entregado_at' => 'datetime',
+        'anulado_at' => 'datetime',
+    ];
+
+    public function tipo(): BelongsTo
+    {
+        return $this->belongsTo(Tipo::class, 'id_tramite_tipo', 'id_tramite_tipo');
+    }
+
+    public function persona(): BelongsTo
+    {
+        return $this->belongsTo(Persona::class, 'id_persona', 'id_persona');
+    }
+
+    public function admitido(): BelongsTo
+    {
+        return $this->belongsTo(Admitido::class, 'id_admitido', 'id_admitido');
+    }
+
+    public function pago(): BelongsTo
+    {
+        return $this->belongsTo(Pago::class, 'id_pago', 'id_pago');
+    }
+
+    /** Todas las versiones de los archivos, incluso las reemplazadas al subsanar. */
+    public function documentos(): HasMany
+    {
+        return $this->hasMany(Documento::class, 'id_tramite_expediente', 'id_tramite_expediente');
+    }
+
+    /** La versión actual de cada requisito. */
+    public function documentosVigentes(): HasMany
+    {
+        return $this->documentos()->where('vigente', true);
+    }
+
+    public function evaluaciones(): HasMany
+    {
+        return $this->hasMany(Evaluacion::class, 'id_tramite_expediente', 'id_tramite_expediente');
+    }
+
+    /** Historial, del más antiguo al más reciente. */
+    public function movimientos(): HasMany
+    {
+        return $this->hasMany(Movimiento::class, 'id_tramite_expediente', 'id_tramite_expediente')
+            ->orderBy('created_at')
+            ->orderBy('id_tramite_movimiento');
+    }
+
+    public function constancia(): HasOne
+    {
+        return $this->hasOne(Constancia::class, 'id_tramite_expediente', 'id_tramite_expediente');
+    }
+
+    public function recibidoPor(): BelongsTo
+    {
+        return $this->belongsTo(Usuario::class, 'recibido_por', 'id_usuario');
+    }
+
+    public function firmadoPor(): BelongsTo
+    {
+        return $this->belongsTo(Usuario::class, 'firmado_por', 'id_usuario');
+    }
+
+    public function entregadoPor(): BelongsTo
+    {
+        return $this->belongsTo(Usuario::class, 'entregado_por', 'id_usuario');
+    }
+
+    public function anuladoPor(): BelongsTo
+    {
+        return $this->belongsTo(Usuario::class, 'anulado_por', 'id_usuario');
+    }
+
+    public function scopeDelEstudiante(Builder $query, int $idPersona): void
+    {
+        $query->where('id_persona', $idPersona);
+    }
+
+    /** @param  EstadoExpediente|list<EstadoExpediente>  $estados */
+    public function scopeEnEstado(Builder $query, EstadoExpediente|array $estados): void
+    {
+        $estados = is_array($estados) ? $estados : [$estados];
+        $query->whereIn('estado', array_map(fn (EstadoExpediente $estado) => $estado->value, $estados));
+    }
+
+    /** Ni entregados ni anulados. */
+    public function scopeAbiertos(Builder $query): void
+    {
+        $query->enEstado(EstadoExpediente::abiertos());
+    }
+
+    /** Expedientes en evaluación que el área aún debe revisar. */
+    public function scopePendientesDeArea(Builder $query, Area|int $area): void
+    {
+        $idArea = $area instanceof Area ? $area->getKey() : $area;
+
+        $query->enEstado(EstadoExpediente::EnEvaluacion)
+            ->whereHas('evaluaciones', fn (Builder $q) => $q
+                ->where('id_tramite_area', $idArea)
+                ->where('estado', EstadoEvaluacion::Pendiente->value));
+    }
+
+    /** Busca por número de expediente, nombre o documento del estudiante. */
+    public function scopeBuscar(Builder $query, ?string $texto): void
+    {
+        $texto = trim((string) $texto);
+
+        if ($texto === '') {
+            return;
+        }
+
+        $query->where(function (Builder $query) use ($texto) {
+            $query->where('codigo', 'like', "%{$texto}%")
+                ->orWhereHas('persona', fn (Builder $q) => $q
+                    ->where('nombre_completo', 'like', "%{$texto}%")
+                    ->orWhere('numero_documento', 'like', "%{$texto}%"));
+        });
+    }
+
+    /**
+     * Áreas que observaron el expediente y esperan la corrección del estudiante.
+     *
+     * @return Collection<int, Area>
+     */
+    public function areasQueObservaron(): Collection
+    {
+        return $this->evaluaciones
+            ->where('estado', EstadoEvaluacion::Observado)
+            ->map->area;
+    }
+
+    /** true si todas las áreas que lo evalúan ya dieron conformidad. */
+    public function todasConformes(): bool
+    {
+        $evaluadoras = $this->evaluaciones->filter(fn (Evaluacion $e) => $e->area->evalua);
+
+        return $evaluadoras->isNotEmpty()
+            && $evaluadoras->every(fn (Evaluacion $e) => $e->estado === EstadoEvaluacion::Conforme);
+    }
+}
