@@ -12,14 +12,21 @@ use Illuminate\Support\Facades\DB;
  *
  * Se puede ejecutar varias veces: solo inserta los códigos que faltan y nunca cambia lo que
  * el administrador ya editó. Los tipos quedan inactivos hasta vincularles su concepto de pago.
+ *
+ * También agrega a SIEPG el área administrativa SECRETARIA ACADEMICA, si no existe: así, quien
+ * se registre en esa área desde Gestión de trabajadores es Secretaría en el módulo.
  */
 class CatalogoSeeder extends Seeder
 {
+    private const AREA_SIEPG_SECRETARIA = 'SECRETARIA ACADEMICA';
+
     private const AREAS = [
-        // codigo => [nombre, evalua, id_area_administrativo de SIEPG]
-        'secretaria' => ['Secretaría Académica', false, null],
-        'coordinacion' => ['Coordinación Académica', true, null],
+        // codigo => [nombre, evalua, área de SIEPG cuyos usuarios pertenecen a esta área]
+        // El área de SIEPG es un id existente, o el nombre de una que se crea si falta.
+        'secretaria' => ['Secretaría Académica', false, self::AREA_SIEPG_SECRETARIA],
+        'coordinacion' => ['Coordinación Académica', true, null], // se asigna a mano en tramite_area_usuario
         'contabilidad' => ['Contabilidad', true, 1], // 1 = AREA CONTABLE
+        'administracion' => ['Administración del módulo', false, 3], // 3 = AREA DE SOPORTE INFORMATICO, los administradores de SIEPG
     ];
 
     private const REQUISITOS = [
@@ -61,11 +68,11 @@ class CatalogoSeeder extends Seeder
         DB::transaction(function () {
             $ahora = now();
 
-            foreach (self::AREAS as $codigo => [$nombre, $evalua, $idAreaSiepg]) {
+            foreach (self::AREAS as $codigo => [$nombre, $evalua, $areaSiepg]) {
                 $this->insertarSiFalta('tramite_area', $codigo, [
                     'nombre' => $nombre,
                     'evalua' => $evalua,
-                    'id_area_administrativo' => $idAreaSiepg,
+                    'id_area_administrativo' => is_string($areaSiepg) ? fn () => $this->areaSiepg($areaSiepg) : $areaSiepg,
                     'activo' => true,
                     'created_at' => $ahora,
                     'updated_at' => $ahora,
@@ -123,7 +130,26 @@ class CatalogoSeeder extends Seeder
     }
 
     /**
+     * Id del área administrativa de SIEPG con ese nombre; la crea activa si no existe.
+     */
+    private function areaSiepg(string $nombre): int
+    {
+        $id = DB::table('area_administrativo')->where('area_administrativo', $nombre)->value('id_area_administrativo');
+
+        if ($id === null) {
+            $id = DB::table('area_administrativo')->insertGetId([
+                'area_administrativo' => $nombre,
+                'area_administrativo_estado' => 1,
+            ]);
+            $this->command?->info("  area_administrativo: {$nombre} creada");
+        }
+
+        return $id;
+    }
+
+    /**
      * Inserta la fila si su código no existe. Devuelve el id nuevo, o null si ya estaba.
+     * Un valor que sea una función se calcula solo al insertar.
      */
     private function insertarSiFalta(string $tabla, string $codigo, array $datos): ?int
     {
@@ -133,6 +159,7 @@ class CatalogoSeeder extends Seeder
             return null;
         }
 
+        $datos = array_map(fn ($valor) => $valor instanceof \Closure ? $valor() : $valor, $datos);
         $id = DB::table($tabla)->insertGetId(['codigo' => $codigo] + $datos);
         $this->command?->info("  {$tabla}: {$codigo} creado");
 
