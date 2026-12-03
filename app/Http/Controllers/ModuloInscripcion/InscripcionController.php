@@ -8,7 +8,6 @@ use App\Jobs\ProcessEnvioCredencialesDocentes;
 use App\Jobs\ProcessRegistroFichaInscripcion;
 use App\Jobs\ProcessRegistroFichaInscripcion2;
 use App\Models\Admision;
-use App\Models\Docente;
 use App\Models\ExpedienteAdmision;
 use App\Models\ExpedienteInscripcion;
 use App\Models\ExpedienteInscripcionSeguimiento;
@@ -17,6 +16,7 @@ use App\Models\Pago;
 use App\Models\Persona;
 use App\Models\ProgramaProceso;
 use App\Models\Trabajador;
+use App\Services\Inscripcion\RegistroReciente;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Str;
 
@@ -62,6 +62,11 @@ class InscripcionController extends Controller
 
     public function gracias_registro($id)
     {
+        // Solo el navegador que acaba de registrarse ve sus credenciales
+        if (!RegistroReciente::de(RegistroReciente::ALUMNO, 'id_persona', $id)) {
+            return $this->fueraDelRegistro();
+        }
+
         $id_persona = $id;
 
 
@@ -163,10 +168,26 @@ class InscripcionController extends Controller
 
     public function credenciales_email($id)
     {
-        ProcessEnvioCredenciales::dispatch($id);
+        if (!RegistroReciente::de(RegistroReciente::ALUMNO, 'id_persona', $id)) {
+            return $this->fueraDelRegistro();
+        }
+
+        // El correo con las credenciales se envia una sola vez, aunque recargue o vuelva atras
+        if (RegistroReciente::tomarCorreo(RegistroReciente::ALUMNO)) {
+            ProcessEnvioCredenciales::dispatch($id);
+        }
 
         // redireccionar a la pagina final
         return redirect()->route('posgrado.gracias', ['id' => $id]);
+    }
+
+    /**
+     * A donde va quien no puede ver la pagina final: al login de la plataforma o, si ya inicio sesion,
+     * a su inicio (el login con sesion abierta devuelve a la pagina anterior y daria vueltas sin fin).
+     */
+    private function fueraDelRegistro()
+    {
+        return redirect()->route(auth('plataforma')->check() ? 'plataforma.inicio' : 'plataforma.login');
     }
 
     public function registro_docente()
@@ -176,6 +197,11 @@ class InscripcionController extends Controller
 
     public function gracias_registro_docente($id)
     {
+        // Solo el navegador que acaba de registrarse ve sus credenciales
+        if (!RegistroReciente::de(RegistroReciente::DOCENTE, 'id_trabajador', $id)) {
+            return $this->fueraDelRegistroDocente();
+        }
+
         $id_trabajador = $id;
 
         $trabajador = Trabajador::find($id_trabajador);
@@ -190,11 +216,26 @@ class InscripcionController extends Controller
 
     public function credenciales_email_docente($id)
     {
-        ProcessEnvioCredencialesDocentes::dispatch($id, 'create');
+        $registro = RegistroReciente::de(RegistroReciente::DOCENTE, 'id_docente', $id);
+        if (!$registro) {
+            return $this->fueraDelRegistroDocente();
+        }
 
-        $docente = Docente::find($id);
+        // El correo con las credenciales se envia una sola vez, aunque recargue o vuelva atras
+        if (RegistroReciente::tomarCorreo(RegistroReciente::DOCENTE)) {
+            ProcessEnvioCredencialesDocentes::dispatch($id, 'create');
+        }
 
         // redireccionar a la pagina final
-        return redirect()->route('posgrado.gracias.docente', ['id' => $docente->id_trabajador]);
+        return redirect()->route('posgrado.gracias.docente', ['id' => $registro['id_trabajador']]);
+    }
+
+    /**
+     * Igual que fueraDelRegistro, para docentes: al login del personal o, si ya inicio sesion, a la pagina
+     * de la Escuela (el login del personal con sesion abierta tambien devuelve a la pagina anterior).
+     */
+    private function fueraDelRegistroDocente()
+    {
+        return redirect()->route(auth('usuario')->check() ? 'pagina.inicio' : 'login');
     }
 }

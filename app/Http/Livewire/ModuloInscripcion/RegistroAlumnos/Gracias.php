@@ -13,6 +13,12 @@ class Gracias extends Component
     //recuperamos el id_persona que se mando desde la vista de registro
     public $id_persona;
 
+    // La pagina no tiene campos: desde el navegador no se puede cambiar de quien se muestran los datos
+    public function updating($name, $value)
+    {
+        abort(403);
+    }
+
     //Redirigir a la vista de plataforma login
     public function plataforma()
     {

@@ -56,6 +56,13 @@
                         </div>
                     </button>
                 </div>
+                {{-- Admitidos sin usuario: el registro les crea la cuenta con su código de estudiante --}}
+                <div class="text-center text-gray-600 fw-semibold fs-6 mt-8">
+                    ¿Aún no tienes cuenta?
+                    <a href="{{ route('posgrado.registro') }}" class="fw-bold text-gray-900 text-hover-warning text-decoration-underline">
+                        Regístrate con tu código de estudiante
+                    </a>
+                </div>
             </form>
         </div>
     </div>

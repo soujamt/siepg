@@ -14,6 +14,7 @@ use App\Models\Persona;
 use App\Models\ProgramaProceso;
 use App\Models\Ubigeo;
 use App\Models\Universidad;
+use App\Services\Inscripcion\RegistroReciente;
 use App\Models\UsuarioEstudiante;
 use Illuminate\Support\Facades\Hash;
 use Livewire\Component;
@@ -311,6 +312,9 @@ class Index extends Component
         $updCodigo = CodigoEstudiante::where('codigo_estudiante', $this->admitido_codigo)->first();
         $updCodigo->codigo_estudiante_estado = 0;
         $updCodigo->save();
+
+        // Recordamos en la sesion de este navegador el registro recien hecho: solo el ve la pagina final
+        RegistroReciente::recordar(RegistroReciente::ALUMNO, ['id_persona' => $persona->id_persona]);
 
         $this->dispatchBrowserEvent('alerta_final_registro', [
             'id_persona' => $persona->id_persona,

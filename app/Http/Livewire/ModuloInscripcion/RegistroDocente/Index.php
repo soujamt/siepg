@@ -10,6 +10,7 @@ use App\Models\TipoDocumento;
 use App\Models\Trabajador;
 use App\Models\TrabajadorTipoTrabajador;
 use App\Models\Usuario;
+use App\Services\Inscripcion\RegistroReciente;
 use Illuminate\Support\Facades\Hash;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -149,6 +150,12 @@ class Index extends Component
         $usuario->id_trabajador_tipo_trabajador = $trabajador_tipo_trabajador_create->id_trabajador_tipo_trabajador;
         $usuario->usuario_estado = 2;
         $usuario->save();
+
+        // Recordamos en la sesion de este navegador el registro recien hecho: solo el ve la pagina final
+        RegistroReciente::recordar(RegistroReciente::DOCENTE, [
+            'id_trabajador' => $trabajador->id_trabajador,
+            'id_docente' => $docente->id_docente,
+        ]);
 
         $this->dispatchBrowserEvent('alerta-contador', [
             'id_docente' => $docente->id_docente,

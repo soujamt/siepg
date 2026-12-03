@@ -9,6 +9,12 @@ class Gracias extends Component
 {
     public $id_trabajador;
 
+    // La pagina no tiene campos: desde el navegador no se puede cambiar de quien se muestran los datos
+    public function updating($name, $value)
+    {
+        abort(403);
+    }
+
     //Redirigir a la vista de login
     public function login()
     {
