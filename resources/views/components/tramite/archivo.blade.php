@@ -11,6 +11,11 @@
       detalle  texto de ayuda cuando no hay archivo
       campo    nombre del error de validación; por defecto, el del wire:model
       grande   sin archivo, una zona amplia para arrastrar el PDF (el asistente de la solicitud)
+
+    Al terminar de subir, la zona pasa a ser la ficha del archivo. Cada diseño lleva su wire:key para que Livewire
+    lo reemplace en vez de transformar uno en el otro: si no, Alpine seguiría aplicando a cada elemento el x-show
+    que tenía antes y el indicador quedaría al revés ("100%" girando). El campo del archivo va fuera de los dos
+    diseños (las etiquetas lo abren con "for"), así es siempre el mismo y su aviso "livewire-upload-finish" llega.
 --}}
 @props(['archivo' => null, 'acepta' => '.pdf,application/pdf', 'detalle' => 'PDF de hasta 5 MB', 'campo' => null, 'grande' => false])
 @php
@@ -24,6 +29,7 @@
         $tamano = $bytes >= 1048576 ? number_format($bytes / 1048576, 2) . ' MB' : max(1, round($bytes / 1024)) . ' KB';
     }
     $zona = $grande && ! $nombre;
+    $idEntrada = $attributes->get('id') ?? 'archivo-'.Str::slug($attributes->wire('model')->value() ?: Str::random(8));
 @endphp
 <div x-data="{ subiendo: false, progreso: 0, encima: false }" x-on:livewire-upload-start="subiendo = true; progreso = 0"
     x-on:livewire-upload-finish="subiendo = false" x-on:livewire-upload-progress="progreso = $event.detail.progress"
@@ -31,7 +37,7 @@
     x-on:dragover.prevent="encima = true" x-on:dragleave.prevent="encima = false"
     x-on:drop.prevent="encima = false; if ($event.dataTransfer.files.length) { $refs.entrada.files = $event.dataTransfer.files; $refs.entrada.dispatchEvent(new Event('change', { bubbles: true })) }">
     @if ($zona)
-        <label class="tramite-subir {{ $conError ? 'con-error' : '' }}" x-bind:class="{ 'encima': encima }">
+        <label for="{{ $idEntrada }}" wire:key="{{ $idEntrada }}-zona" class="tramite-subir {{ $conError ? 'con-error' : '' }}" x-bind:class="{ 'encima': encima }">
             <x-tramite.icon name="file-plus" />
             <span class="fs-5 fw-bold text-gray-900" x-show="!subiendo">Arrastra aquí el PDF</span>
             <span class="fs-7 tramite-sub" x-show="!subiendo">o</span>
@@ -45,10 +51,9 @@
                     <span class="progress-bar bg-primary" role="progressbar" x-bind:style="'width: ' + progreso + '%'"></span>
                 </span>
             </span>
-            <input type="file" class="d-none" accept="{{ $acepta }}" x-ref="entrada" {{ $attributes }} />
         </label>
     @else
-        <label x-bind:class="{ 'border-primary': encima }"
+        <label for="{{ $idEntrada }}" wire:key="{{ $idEntrada }}-ficha" x-bind:class="{ 'border-primary': encima }"
             class="tramite-documento d-flex align-items-center gap-4 p-4 rounded border border-dashed cursor-pointer mb-0 {{ $conError ? 'border-danger bg-light-danger' : ($nombre ? 'border-success bg-light-success' : 'border-gray-300') }}">
             <img src="{{ asset('assets-tramite/media/svg/files/pdf.svg') }}" class="w-35px theme-light-show" alt="" />
             <img src="{{ asset('assets-tramite/media/svg/files/pdf-dark.svg') }}" class="w-35px theme-dark-show" alt="" />
@@ -75,7 +80,7 @@
                     <span x-text="progreso + '%'"></span>
                 </span>
             </span>
-            <input type="file" class="d-none" accept="{{ $acepta }}" x-ref="entrada" {{ $attributes }} />
         </label>
     @endif
+    <input type="file" class="d-none" accept="{{ $acepta }}" x-ref="entrada" wire:key="{{ $idEntrada }}-entrada" {{ $attributes->merge(['id' => $idEntrada]) }} />
 </div>
