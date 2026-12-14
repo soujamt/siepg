@@ -57,7 +57,7 @@ class ConstanciaPdfTest extends TestCase
         $ruta = route('tramite.personal.constancia.pdf', $expediente->constancia);
 
         $this->conSesion($this->secretaria)->get(route('tramite.personal.expediente', $expediente))
-            ->assertOk()->assertSee('Imprimir constancia')->assertSee($ruta, false);
+            ->assertOk()->assertSee('Ver e imprimir la constancia')->assertSee($ruta, false);
         $this->conSesion($this->secretaria)->get(route('tramite.personal.constancias'))
             ->assertOk()->assertSee($ruta, false);
 

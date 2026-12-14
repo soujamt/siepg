@@ -10,7 +10,7 @@
     $movimientos = $expediente->movimientos->sortByDesc('id_tramite_movimiento')->values();
     $ocultos = $movimientos->count() - $visibles;
 @endphp
-<x-tramite.tarjeta titulo="Historial" :subtitulo="$movimientos->count() === 1 ? '1 movimiento' : $movimientos->count() . ' movimientos'">
+<x-tramite.tarjeta titulo="Historial" :subtitulo="$movimientos->count() === 1 ? '1 movimiento' : $movimientos->count() . ' movimientos'" icono="history" tono="tono-gris">
     <div class="tramite-historial" wire:ignore.self>
         <div class="tramite-movimientos">
             @foreach ($movimientos as $movimiento)

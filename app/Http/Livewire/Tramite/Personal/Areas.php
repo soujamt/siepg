@@ -3,6 +3,7 @@
 namespace App\Http\Livewire\Tramite\Personal;
 
 use App\Http\Middleware\Tramite\AccesoPersonal;
+use App\Models\Tramite\Ajuste;
 use App\Models\Tramite\Area;
 use App\Models\Tramite\Firma;
 use App\Models\Usuario;
@@ -26,6 +27,8 @@ use Livewire\Component;
  *
  * Las áreas que evalúan tienen un responsable, que firma los informes del área aunque los genere otra persona.
  * Se elige al editar a alguien del área; su firma se carga en la página de la firma (Firma).
+ *
+ * En la tarjeta de Dirección se registran el director, a quien van los informes, y el nombre del año (Ajuste).
  */
 class Areas extends Component
 {
@@ -45,6 +48,13 @@ class Areas extends Component
     public string $cargo = '';
 
     public bool $responsable = false;
+
+    /** Dirección y nombre del año, en el modal de Dirección. */
+    public string $directorNombre = '';
+
+    public string $directorCargo = '';
+
+    public string $nombreAnio = '';
 
     public function mount(): void
     {
@@ -120,6 +130,36 @@ class Areas extends Component
         $this->limpiarFormulario();
     }
 
+    public function editarDireccion(): void
+    {
+        $this->resetErrorBag();
+        $this->directorNombre = (string) Ajuste::valor(Ajuste::DIRECTOR_NOMBRE);
+        $this->directorCargo = Ajuste::cargoDelDirector();
+        $this->nombreAnio = (string) Ajuste::nombreDelAnio((int) now()->year);
+    }
+
+    public function guardarDireccion(): void
+    {
+        $this->directorNombre = trim($this->directorNombre);
+        $this->directorCargo = trim($this->directorCargo);
+        // Las comillas las pone el informe
+        $this->nombreAnio = trim(preg_replace('/^[\s"“”«»\']+|[\s"“”«»\']+$/u', '', preg_replace('/\s+/u', ' ', $this->nombreAnio)));
+
+        $this->validate([
+            'directorNombre' => ['nullable', 'string', 'max:150'],
+            'directorCargo' => ['required', 'string', 'max:150'],
+            'nombreAnio' => ['nullable', 'string', 'max:250'],
+        ], [], ['directorNombre' => 'director', 'directorCargo' => 'cargo', 'nombreAnio' => 'nombre del año']);
+
+        $usuario = Auth::guard(AccesoPersonal::GUARD)->user();
+        Ajuste::guardar(Ajuste::DIRECTOR_NOMBRE, $this->directorNombre, $usuario);
+        Ajuste::guardar(Ajuste::DIRECTOR_CARGO, $this->directorCargo === Ajuste::CARGO_DIRECTOR ? '' : $this->directorCargo, $usuario);
+        Ajuste::guardar(Ajuste::claveDelAnio((int) now()->year), $this->nombreAnio, $usuario);
+
+        $this->dispatchBrowserEvent('modal', ['id' => 'modalDireccion', 'accion' => 'cerrar']);
+        $this->dispatchBrowserEvent('toast', ['tipo' => 'success', 'mensaje' => 'Se guardaron los datos de Dirección. Los próximos informes los usarán.']);
+    }
+
     /** Borra la asignación. Si también pertenece por SIEPG, sigue en el área sin cargo. */
     public function quitar(int $idArea, int $idUsuario): void
     {
@@ -189,6 +229,12 @@ class Areas extends Component
                 ? $miembros->get($areaModal->id_tramite_area, collect())->firstWhere('id', (int) $areaModal->id_usuario_responsable)['nombre'] ?? null
                 : null,
             'idSesion' => Auth::guard(AccesoPersonal::GUARD)->id(),
+            'direccion' => [
+                'nombre' => Ajuste::valor(Ajuste::DIRECTOR_NOMBRE),
+                'cargo' => Ajuste::cargoDelDirector(),
+                'anio' => (int) now()->year,
+                'nombreAnio' => Ajuste::nombreDelAnio((int) now()->year),
+            ],
         ]);
     }
 

@@ -287,28 +287,177 @@
     margin-bottom: 0 !important;
 }
 
-/* Avance del expediente: <x-tramite.expediente.pasos> */
-.tramite-pasos {
-    display: flex;
-    align-items: flex-start;
-    overflow-x: auto;
-    padding: 4px 0;
+/* Ruta del expediente: las 7 etapas (<x-tramite.expediente.pasos>). Cada etapa es un círculo con su ícono, unido al
+   anterior por una línea que se pone verde al avanzar. Hecha: verde con check; en curso: azul; observada o con deuda:
+   roja; anulada: gris. Bajo lg las etapas van una debajo de otra, con la línea vertical. */
+.tramite-ruta {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    margin: 0;
+    padding: 0;
+    list-style: none;
 }
 
-.tramite-paso {
-    flex: 0 0 96px;
+.tramite-ruta li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+    padding: 0 .25rem;
     text-align: center;
 }
 
-.tramite-paso-linea {
-    flex: 1 0 14px;
-    height: 2px;
-    margin-top: 17px;
-    background: var(--bs-gray-300);
+.tramite-ruta li::before {
+    content: "";
+    position: absolute;
+    top: 21px;
+    left: calc(-50% + 27px);
+    right: calc(50% + 27px);
+    height: 3px;
+    border-radius: 2px;
+    background-color: var(--bs-gray-300);
 }
 
-.tramite-paso-linea.completa {
-    background: var(--bs-success);
+.tramite-ruta li:first-child::before { display: none; }
+.tramite-ruta li:is(.hecho, .actual, .observada)::before { background-color: #17C653; }
+
+.tramite-ruta-icono {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 2px solid var(--bs-gray-300);
+    background-color: var(--bs-card-bg, var(--bs-body-bg));
+    color: var(--bs-gray-600);
+    font-size: 1.35rem;
+}
+
+.tramite-ruta li.hecho .tramite-ruta-icono { border-color: #17C653; background-color: #DFFFEA; color: #0B7A43; }
+.tramite-ruta li.actual .tramite-ruta-icono { border-color: #1559B8; background-color: #1559B8; color: #FFFFFF; box-shadow: 0 0 0 6px rgba(27, 132, 255, .18); }
+.tramite-ruta li.observada .tramite-ruta-icono { border-color: #C4153F; background-color: #C4153F; color: #FFFFFF; box-shadow: 0 0 0 6px rgba(248, 40, 90, .16); }
+.tramite-ruta li.anulada .tramite-ruta-icono { border-color: #4B5675; background-color: #4B5675; color: #FFFFFF; }
+[data-bs-theme=dark] .tramite-ruta li.hecho .tramite-ruta-icono { background-color: rgba(23, 198, 83, .14); color: #4ADE80; }
+
+.tramite-ruta-texto { display: flex; flex-direction: column; align-items: center; min-width: 0; }
+.tramite-ruta-nombre { margin-top: .65rem; font-size: .95rem; font-weight: 700; line-height: 1.2; color: var(--bs-gray-900); }
+.tramite-ruta li:not(.hecho):not(.actual):not(.observada):not(.anulada) .tramite-ruta-nombre { color: var(--bs-gray-700); font-weight: 600; }
+.tramite-ruta-quien { font-size: .8rem; font-weight: 600; color: var(--bs-gray-700); }
+.tramite-ruta-detalle { margin-top: .15rem; font-size: .8rem; font-weight: 600; color: var(--bs-gray-700); }
+.tramite-ruta li.actual .tramite-ruta-detalle { color: #1559B8; font-weight: 700; }
+.tramite-ruta li.observada .tramite-ruta-detalle { color: #C4153F; font-weight: 700; }
+.tramite-ruta li.anulada .tramite-ruta-detalle { color: var(--bs-gray-800); font-weight: 700; }
+[data-bs-theme=dark] .tramite-ruta li.actual .tramite-ruta-detalle { color: #6EA8FE; }
+[data-bs-theme=dark] .tramite-ruta li.observada .tramite-ruta-detalle { color: #FB7185; }
+
+@media (max-width: 991.98px) {
+    .tramite-ruta { grid-template-columns: minmax(0, 1fr); }
+    .tramite-ruta li { flex-direction: row; align-items: flex-start; gap: .9rem; padding: 0 0 1.1rem; text-align: left; }
+    .tramite-ruta li:last-child { padding-bottom: 0; }
+    .tramite-ruta li::before { display: none; }
+
+    .tramite-ruta li:not(:last-child)::after {
+        content: "";
+        position: absolute;
+        left: 20.5px;
+        top: 48px;
+        bottom: 3px;
+        width: 3px;
+        border-radius: 2px;
+        background-color: var(--bs-gray-300);
+    }
+
+    .tramite-ruta li.hecho:not(:last-child)::after { background-color: #17C653; }
+    .tramite-ruta-nombre { margin-top: .15rem; }
+    .tramite-ruta-texto { align-items: flex-start; }
+}
+
+/* Cabecera del expediente (<x-tramite.expediente.cabecera>): franja arriba con el color de la constancia y datos en
+   recuadros punteados */
+.tramite-ficha { border-top: 6px solid var(--t-solido, var(--bs-gray-300)) !important; }
+
+.tramite-dato {
+    min-width: 130px;
+    padding: .55rem 1rem;
+    border: 1px dashed var(--bs-gray-300);
+    border-radius: .7rem;
+}
+
+.tramite-dato-titulo { font-size: .75rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--bs-gray-700); }
+.tramite-dato-valor { font-size: 1rem; font-weight: 700; color: var(--bs-gray-900); }
+
+/* "Te toca" (personal) y "Ahora" (estudiante): qué pasa con el expediente y qué hacer, en el color de la situación.
+   Los formularios van dentro, sobre una caja blanca (.tramite-formulario). */
+.tramite-ahora {
+    display: flex;
+    gap: 1.25rem;
+    align-items: flex-start;
+    padding: 1.5rem 1.75rem;
+    border-radius: 1rem;
+    background-color: var(--t-fondo);
+    border: 1px solid rgba(var(--t-rgb), .35);
+    border-left: 6px solid var(--t-solido);
+}
+
+.tramite-ahora > .tramite-simbolo { background-color: var(--bs-card-bg, #FFFFFF); }
+[data-bs-theme=dark] .tramite-ahora > .tramite-simbolo { background-color: rgba(0, 0, 0, .25); }
+.tramite-ahora-etiqueta { font-size: .8rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--t); }
+.tramite-ahora-titulo { margin: .15rem 0 .35rem; font-size: 1.35rem; font-weight: 700; line-height: 1.3; color: var(--bs-gray-900); }
+.tramite-ahora-texto { margin: 0; font-size: 1.05rem; color: var(--bs-gray-800); }
+
+.tramite-cita {
+    margin-top: .9rem;
+    padding: .9rem 1.1rem;
+    border-radius: .7rem;
+    background-color: var(--bs-card-bg, #FFFFFF);
+    border: 1px solid rgba(var(--t-rgb, 153, 161, 183), .3);
+    color: var(--bs-gray-900);
+    font-size: 1rem;
+    overflow-wrap: anywhere;
+}
+
+[data-bs-theme=dark] .tramite-cita { background-color: rgba(0, 0, 0, .25); }
+
+.tramite-ahora .tramite-formulario {
+    margin-top: 1.25rem;
+    padding: 1.25rem;
+    border-radius: .9rem;
+    background-color: var(--bs-card-bg, #FFFFFF);
+    border: 1px solid var(--bs-gray-300);
+}
+
+[data-bs-theme=dark] .tramite-ahora .tramite-formulario { background-color: rgba(0, 0, 0, .2); }
+.tramite-ahora .tramite-formulario .form-label { font-weight: 600; color: var(--bs-gray-800); }
+
+/* Separa "anular" de los pasos de la ruta */
+.tramite-ahora-aparte {
+    margin-top: 1.25rem;
+    padding-top: 1rem;
+    border-top: 1px dashed rgba(var(--t-rgb), .45);
+}
+
+@media (max-width: 575.98px) {
+    .tramite-ahora { flex-direction: column; gap: .9rem; padding: 1.25rem; }
+}
+
+/* Contador de cada pestaña de las bandejas, en el color de la cola (gris si está vacía) */
+.tramite-pestana-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 .4rem;
+    border-radius: 12px;
+    font-size: .8rem;
+    font-weight: 700;
+    color: var(--t);
+    background-color: var(--t-fondo);
 }
 
 /* Movimiento del historial: <x-tramite.movimiento>. Ícono de la acción y una línea que une uno con el siguiente. */
@@ -372,6 +521,7 @@
 /* Tarjetas del inicio del personal: cada una abre su bandeja */
 .tramite-cola {
     border: 1px solid var(--bs-gray-200);
+    border-top: 4px solid var(--t-solido, var(--bs-gray-300)) !important;
     transition: border-color .15s ease, box-shadow .15s ease;
 }
 
@@ -414,25 +564,6 @@
     font-weight: 600;
     color: var(--bs-gray-800);
     overflow-wrap: anywhere;
-}
-
-/* Tarjetas para elegir el tipo de constancia */
-.tramite-tipo {
-    min-height: 100%;
-}
-
-.tramite-tipo.active {
-    box-shadow: 0 0 0 1px var(--bs-primary) inset;
-}
-
-/* Mis trámites sin trámites: constancias que puede pedir */
-.tramite-tipo-disponible {
-    border: 1px dashed var(--bs-gray-300);
-    transition: border-color .15s ease, background-color .15s ease;
-}
-
-.tramite-tipo-disponible:hover {
-    border-color: var(--bs-primary);
 }
 
 /* Reportes: el color de cada constancia es el de su .tono-* (ver "Colores de áreas y constancias") */
@@ -506,16 +637,9 @@ details.tramite-datos-grafico > summary {
     }
 }
 
-/* ---------- Detalle del expediente (personal) ----------
-   Una columna: qué hacer, datos y documentos, historial. Desde xl: datos a la izquierda; qué hacer e historial a la derecha. */
-.tramite-detalle {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas: "acciones" "principal" "historial";
-    column-gap: 1.25rem;
-}
+/* ---------- Detalle del expediente (personal) ---------- */
 
-/* Formulario de la tarjeta "Qué hacer" (observar, entregar, anular): los botones van en fila a la derecha;
+/* Formulario del recuadro "Te toca" (observar, informes, entregar, anular): los botones van en fila a la derecha;
    si la tarjeta es angosta (columna lateral o celular) se apilan a lo ancho, con la acción principal arriba */
 .tramite-formulario { container-type: inline-size; }
 
@@ -529,19 +653,6 @@ details.tramite-datos-grafico > summary {
 @container (max-width: 359px) {
     .tramite-formulario-botones { flex-direction: column-reverse; }
     .tramite-formulario-botones > .btn { width: 100%; }
-}
-
-.tramite-detalle-acciones { grid-area: acciones; }
-.tramite-detalle-principal { grid-area: principal; }
-.tramite-detalle-historial { grid-area: historial; }
-
-@media (min-width: 1200px) {
-    .tramite-detalle {
-        grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-        grid-template-rows: auto 1fr;
-        grid-template-areas: "principal acciones" "principal historial";
-        align-items: start;
-    }
 }
 
 /* ---------- Colores de áreas y constancias ----------
@@ -627,6 +738,20 @@ details.tramite-datos-grafico > summary {
     font-size: 1.55rem;
     color: var(--t, var(--bs-gray-700));
     background-color: var(--t-fondo, var(--bs-gray-100));
+}
+
+.tramite-simbolo-lg {
+    width: 56px;
+    height: 56px;
+    border-radius: 1rem;
+    font-size: 2rem;
+}
+
+.tramite-simbolo-xl {
+    width: 68px;
+    height: 68px;
+    border-radius: 1.1rem;
+    font-size: 2.4rem;
 }
 
 .tramite-simbolo-sm {
@@ -1367,3 +1492,249 @@ details.tramite-datos-grafico > summary {
     font-size: 1.25rem;
     color: var(--bs-gray-600);
 }
+
+/* Vista previa de un informe (DetalleExpediente): la hoja en un iframe */
+.tramite-vista-previa {
+    display: block;
+    width: 100%;
+    height: min(72vh, 900px);
+    border: 1px solid var(--bs-gray-300);
+    border-radius: .65rem;
+    background: #e9ebef;
+}
+
+/* ---------- Estudiante: Mis trámites y nueva solicitud ---------- */
+
+/* Bienvenida de Mis trámites */
+.tramite-bienvenida { position: relative; overflow: hidden; }
+.tramite-bienvenida::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(1200px 300px at 0% 0%, rgba(27, 132, 255, .10), transparent 60%),
+                radial-gradient(800px 260px at 100% 100%, rgba(13, 148, 136, .10), transparent 60%);
+}
+.tramite-bienvenida > .card-body { position: relative; }
+.tramite-bienvenida-imagen { width: 260px; max-width: 100%; height: auto; }
+
+/* Tarjeta de una constancia para elegirla (x-tramite.tipo-opcion), con la franja de su color */
+.tramite-tipo {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: .7rem;
+    width: 100%;
+    height: 100%;
+    padding: 1.9rem 1.5rem 1.4rem;
+    text-align: left;
+    border: 2px solid var(--bs-gray-200);
+    border-radius: 1.1rem;
+    background-color: var(--bs-card-bg, var(--bs-body-bg));
+    color: var(--bs-gray-800);
+    overflow: hidden;
+    cursor: pointer;
+    text-decoration: none;
+    transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease, background-color .15s ease;
+}
+.tramite-tipo::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 7px; background-color: var(--t-solido); }
+a.tramite-tipo:hover, button.tramite-tipo:hover, .tramite-tipo:focus-visible {
+    border-color: var(--t-solido);
+    box-shadow: 0 14px 30px rgba(var(--t-rgb), .2);
+    transform: translateY(-3px);
+    outline: none;
+}
+.tramite-tipo.elegida { border-color: var(--t-solido); background-color: var(--t-fondo); box-shadow: 0 0 0 4px rgba(var(--t-rgb), .2); }
+.tramite-tipo.elegida .tramite-simbolo { background-color: var(--bs-card-bg, #FFFFFF); }
+[data-bs-theme=dark] .tramite-tipo.elegida .tramite-simbolo { background-color: rgba(0, 0, 0, .25); }
+.tramite-tipo-nombre { font-size: 1.3rem; font-weight: 700; line-height: 1.25; color: var(--bs-gray-900); }
+.tramite-tipo-texto { font-size: 1rem; color: var(--bs-gray-700); }
+.tramite-tipo-pie {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .5rem;
+    width: 100%;
+    margin-top: auto;
+    padding-top: .9rem;
+    border-top: 1px dashed var(--bs-gray-300);
+    color: var(--bs-gray-700);
+    font-weight: 600;
+}
+.tramite-tipo-precio { font-size: 1.45rem; font-weight: 800; color: var(--t); }
+.tramite-tipo-marca {
+    position: absolute;
+    top: 1.15rem;
+    right: 1.15rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: 2px solid var(--bs-gray-300);
+    color: transparent;
+    font-size: 1.25rem;
+}
+.tramite-tipo.elegida .tramite-tipo-marca { background-color: var(--t); border-color: var(--t); color: #FFFFFF; }
+[data-bs-theme=dark] .tramite-tipo.elegida .tramite-tipo-marca { color: #071437; }
+.tramite-tipo-mini { padding: 1.4rem 1.25rem 1.2rem; gap: .55rem; }
+.tramite-tipo-mini .tramite-tipo-nombre { font-size: 1.1rem; }
+.tramite-tipo-mini .tramite-simbolo { width: 48px; height: 48px; font-size: 1.7rem; }
+.tramite-tipo-vista { cursor: default; }
+
+/* Pasos del asistente de la solicitud */
+.tramite-asistente { display: flex; gap: .75rem; margin: 0; padding: 0; list-style: none; }
+.tramite-asistente li {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: .85rem;
+    padding: .85rem 1rem;
+    border-radius: .9rem;
+    background-color: var(--bs-gray-100);
+    color: var(--bs-gray-700);
+}
+.tramite-asistente-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 2px solid var(--bs-gray-300);
+    background-color: var(--bs-card-bg, var(--bs-body-bg));
+    font-weight: 700;
+    font-size: 1.1rem;
+    color: var(--bs-gray-700);
+}
+.tramite-asistente-texto { min-width: 0; }
+.tramite-asistente-texto strong { display: block; font-size: 1rem; color: var(--bs-gray-900); }
+.tramite-asistente-texto small { display: block; font-size: .85rem; color: var(--bs-gray-700); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tramite-asistente li.actual { background-color: #E9F3FF; box-shadow: inset 0 0 0 2px #1B84FF; }
+.tramite-asistente li.actual .tramite-asistente-num { background-color: #1559B8; border-color: #1559B8; color: #FFFFFF; }
+.tramite-asistente li.hecho .tramite-asistente-num { background-color: #DFFFEA; border-color: #17C653; color: #0B7A43; }
+[data-bs-theme=dark] .tramite-asistente li.actual { background-color: rgba(27, 132, 255, .16); }
+[data-bs-theme=dark] .tramite-asistente li.hecho .tramite-asistente-num { background-color: rgba(23, 198, 83, .14); color: #4ADE80; }
+
+@media (max-width: 767.98px) {
+    .tramite-asistente { gap: .5rem; }
+    .tramite-asistente li:not(.actual) { flex: none; padding: .6rem; }
+    .tramite-asistente li:not(.actual) .tramite-asistente-texto { display: none; }
+}
+
+/* Barra de abajo del asistente: Atrás / Continuar */
+.tramite-navegacion { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; }
+.tramite-navegacion .btn-lg { min-width: 180px; }
+
+@media (max-width: 575.98px) {
+    .tramite-navegacion { flex-direction: column-reverse; align-items: stretch; }
+    .tramite-navegacion .btn { width: 100%; }
+}
+
+/* Cada requisito: su estado (falta / listo) y el archivo */
+.tramite-requisito { display: flex; gap: 1rem; align-items: flex-start; padding: 1.25rem; border-radius: .9rem; border: 1px solid var(--bs-gray-200); }
+.tramite-requisito.listo { border-color: rgba(23, 198, 83, .55); }
+.tramite-requisito.con-error { border-color: rgba(248, 40, 90, .6); }
+.tramite-requisito-cuerpo { flex: 1 1 auto; min-width: 0; }
+
+/* Zona para arrastrar o elegir el PDF (x-tramite.archivo grande) */
+.tramite-subir {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .4rem;
+    margin: .9rem 0 0;
+    padding: 1.4rem 1rem;
+    border: 2px dashed var(--bs-gray-300);
+    border-radius: .9rem;
+    background-color: var(--bs-gray-100);
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .15s ease, background-color .15s ease;
+}
+.tramite-subir:hover, .tramite-subir.encima { border-color: #1B84FF; background-color: rgba(27, 132, 255, .05); }
+.tramite-subir.con-error { border-color: #F8285A; }
+.tramite-subir > .tramite-icono { font-size: 2.2rem; color: #1559B8; }
+[data-bs-theme=dark] .tramite-subir > .tramite-icono { color: #6EA8FE; }
+.tramite-requisito .tramite-documento { margin-top: .9rem; }
+
+/* Lista de lo que pasa después de enviar */
+.tramite-despues { display: grid; gap: .8rem; margin: 0; padding: 0; list-style: none; }
+.tramite-despues li { display: flex; gap: .85rem; align-items: center; }
+.tramite-despues-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    font-weight: 700;
+    font-size: .9rem;
+    background-color: var(--t-fondo);
+    color: var(--t);
+}
+
+/* Avance en 7 tramos (las etapas de la ruta) en las tarjetas de Mis trámites */
+.tramite-avance { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.tramite-avance span { height: 7px; border-radius: 4px; background-color: var(--bs-gray-200); }
+.tramite-avance span.hecho { background-color: #17C653; }
+.tramite-avance span.actual { background-color: #1B84FF; }
+.tramite-avance span.observada { background-color: #F8285A; }
+.tramite-avance span.anulada { background-color: var(--bs-gray-500); }
+
+/* Mis trámites: una tarjeta por expediente, con el color de la constancia a la izquierda */
+.tramite-mi-tramite { border-left: 6px solid var(--t-solido) !important; }
+
+/* ---------- Contraste: 4,5:1 o más ----------
+   Metronic deja bajo 4,5:1 los badge-light-* en claro (verde 2:1, ámbar 1,6:1), el texto de los botones verde
+   y azul (2,4:1 y 3,6:1), los grises suaves (text-muted, gray-500/600: 2,6:1) y el azul de los enlaces (3,6:1);
+   en oscuro, los badges y botones claros. Mismo diseño, texto más oscuro (o más claro en oscuro). */
+:root:not([data-bs-theme=dark]) .badge-light-primary { color: #1559B8; }
+:root:not([data-bs-theme=dark]) .badge-light-success { color: #0B7A43; }
+:root:not([data-bs-theme=dark]) .badge-light-warning { color: #8A5A00; }
+:root:not([data-bs-theme=dark]) .badge-light-danger { color: #C4153F; }
+
+.btn.btn-primary { --bs-primary: #1565D8; --bs-primary-active: #0F55B8; }
+.btn.btn-success { --bs-success: #0E7C3A; --bs-success-active: #0B6A31; }
+.btn.btn-danger, .badge.badge-danger { --bs-danger: #D61F4E; --bs-danger-active: #B8173F; }
+:root:not([data-bs-theme=dark]) .btn.btn-light-danger { --bs-danger: #C4153F; --bs-danger-active: #A81134; }
+:root:not([data-bs-theme=dark]) .btn.btn-light-primary { --bs-primary: #1559B8; --bs-primary-active: #0F55B8; }
+:root:not([data-bs-theme=dark]) .btn.btn-light-success { --bs-success: #0B7A43; --bs-success-active: #0B6A31; }
+
+:root:not([data-bs-theme=dark]) body {
+    --bs-text-muted: #5F6779;
+    --bs-link-color: #1559B8;
+    --bs-link-color-rgb: 21, 89, 184;
+    --bs-link-hover-color: #0F4A99;
+    --bs-link-hover-color-rgb: 15, 74, 153;
+}
+
+:root:not([data-bs-theme=dark]) :is(.text-gray-500, .text-gray-600):not(.app-sidebar *) { color: #5F6779 !important; }
+:root:not([data-bs-theme=dark]) :is(.text-primary, .text-active-primary.active, .text-hover-primary:hover) { color: #1559B8 !important; }
+
+[data-bs-theme=dark] body {
+    --bs-text-muted: #8D90A2;
+    --bs-link-color: #6EA8FE;
+    --bs-link-color-rgb: 110, 168, 254;
+    --bs-link-hover-color: #9EC5FE;
+    --bs-link-hover-color-rgb: 158, 197, 254;
+}
+
+[data-bs-theme=dark] :is(.text-gray-500, .text-gray-600):not(.app-sidebar *) { color: #8D90A2 !important; }
+[data-bs-theme=dark] :is(.text-primary, .text-active-primary.active, .text-hover-primary:hover) { color: #6EA8FE !important; }
+[data-bs-theme=dark] .badge-light-primary { color: #6EA8FE; }
+[data-bs-theme=dark] .badge-light-info { color: #B794F6; }
+[data-bs-theme=dark] .badge-light-danger { color: #FB7185; }
+[data-bs-theme=dark] .badge-light-success { color: #4ADE80; }
+[data-bs-theme=dark] .badge-light-warning { color: #FACC15; }
+[data-bs-theme=dark] .badge.badge-light { color: #B5B7C8; }
+[data-bs-theme=dark] .btn.btn-light-primary { --bs-primary: #6EA8FE; --bs-primary-active: #8BB9FE; --bs-primary-inverse: #0B1220; }
+[data-bs-theme=dark] .btn.btn-light-danger { --bs-danger: #FB7185; --bs-danger-active: #FDA4AF; --bs-danger-inverse: #1A0A10; }
+[data-bs-theme=dark] .btn.btn-light-success { --bs-success: #4ADE80; --bs-success-active: #86EFAC; --bs-success-inverse: #062012; }
+[data-bs-theme=dark] .btn.btn-light:not(:hover):not(:active):not(.active) { color: #B5B7C8; }

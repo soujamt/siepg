@@ -5,6 +5,7 @@ namespace Tests\Feature\Tramite;
 use App\Http\Livewire\Tramite\Personal\AgregarPersona;
 use App\Http\Livewire\Tramite\Personal\Areas;
 use App\Http\Middleware\Tramite\AccesoPersonal;
+use App\Models\Tramite\Ajuste;
 use App\Models\Tramite\Area;
 use App\Models\Usuario;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -209,6 +210,41 @@ class AreasTest extends TestCase
             ->call('quitar', $this->coordinacion->id_tramite_area, $this->coordinador->id_usuario)
             ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['tipo'] === 'success');
         $this->assertFalse($this->coordinacion->tieneUsuario($this->coordinador));
+    }
+
+    public function test_registra_al_director_y_el_nombre_del_anio(): void
+    {
+        $anio = (int) now()->year;
+        $this->en($this->administrador());
+
+        Livewire::test(Areas::class)
+            ->assertSee('Falta registrarlo')
+            ->call('editarDireccion')
+            ->assertSet('directorCargo', Ajuste::CARGO_DIRECTOR)
+            ->set('directorNombre', '  Dr. Daniel Prueba Director ')
+            ->set('directorCargo', '')
+            ->call('guardarDireccion')
+            ->assertHasErrors(['directorCargo' => 'required'])
+            ->set('directorCargo', Ajuste::CARGO_DIRECTOR)
+            ->set('nombreAnio', '  “Año de   Prueba del Trámite” ')
+            ->call('guardarDireccion')
+            ->assertHasNoErrors()
+            ->assertDispatchedBrowserEvent('modal', fn ($evento, $datos) => $datos['id'] === 'modalDireccion' && $datos['accion'] === 'cerrar')
+            ->assertSee('Dr. Daniel Prueba Director')
+            ->assertSee('“Año de Prueba del Trámite”')
+            ->assertDontSee('Falta registrarlo');
+
+        $this->assertSame('Dr. Daniel Prueba Director', Ajuste::valor(Ajuste::DIRECTOR_NOMBRE));
+        $this->assertSame('Año de Prueba del Trámite', Ajuste::nombreDelAnio($anio), 'Sin comillas ni espacios de más');
+        $this->assertNull(Ajuste::valor(Ajuste::DIRECTOR_CARGO), 'El cargo de siempre no se guarda');
+
+        // Vacío, se borra
+        Livewire::test(Areas::class)->call('editarDireccion')->set('directorNombre', '')->call('guardarDireccion');
+        $this->assertNull(Ajuste::valor(Ajuste::DIRECTOR_NOMBRE));
+
+        // Solo Administración
+        $this->en($this->contable);
+        Livewire::test(Areas::class)->assertForbidden();
     }
 
     /* ------------------------------------------------------------------ Apoyo */

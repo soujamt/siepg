@@ -3,6 +3,7 @@
 namespace App\Services\Tramite;
 
 use App\Enums\Tramite\AccionMovimiento;
+use App\Enums\Tramite\ClaseInforme;
 use App\Enums\Tramite\EstadoEvaluacion;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Enums\Tramite\SerieCorrelativo;
@@ -58,7 +59,7 @@ class FlujoExpediente
     /** @var list<Closure> Avisos del paso en curso, que salen si su transacción se confirma. */
     private array $avisos = [];
 
-    public function __construct(private readonly AlmacenDocumentos $almacen)
+    public function __construct(private readonly AlmacenDocumentos $almacen, private readonly Informes $informes)
     {
     }
 
@@ -413,21 +414,29 @@ class FlujoExpediente
      * Contabilidad revisó los pagos y el estudiante no tiene deuda: pasa a Coordinación para el informe.
      * También sirve cuando tenía deuda y Contabilidad ya validó su pago.
      */
-    public function sinDeuda(Expediente $expediente, Usuario $usuario): Expediente
+    /**
+     * Contabilidad verificó que no tiene deuda (o que ya la pagó): genera el informe de no adeudo y pasa a
+     * Coordinación para el informe para Dirección.
+     *
+     * @param  array<string, mixed>  $informe  número, fecha y texto del informe (Informes::borrador); vacío, lo que propone el sistema
+     */
+    public function sinDeuda(Expediente $expediente, Usuario $usuario, array $informe = []): Expediente
     {
         $area = $this->exigirArea($usuario, Area::CONTABILIDAD);
         $actor = Actor::personal($usuario);
 
-        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor) {
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor, $informe) {
             $anterior = $expediente->estado;
             $revision = $this->revisionEnTurno($expediente, $area, [EstadoExpediente::RevisionPagos, EstadoExpediente::ConDeuda], 'revisar los pagos de');
 
             $revision->update($this->columnasEvaluacion(EstadoEvaluacion::Conforme, $area, $usuario) + ['monto_deuda' => null]);
+            $generado = $this->informes->crear($expediente, ClaseInforme::NoAdeudo, $usuario, $informe, $revision);
             $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunRevisiones($expediente));
 
             $this->movimiento($expediente, $actor, AccionMovimiento::SinDeuda, $anterior, $nuevo,
                 ($anterior === EstadoExpediente::ConDeuda ? 'Verificó que el estudiante regularizó su deuda.' : 'Verificó los pagos: no tiene deuda.')
-                .' Pasó a '.$expediente->enManosDe().' para el informe.', $area);
+                ." Generó el Informe de no adeudo Nº {$generado->numero} y pasó a ".$expediente->enManosDe().' para el informe.', $area);
+            $this->alConfirmar(fn () => rescue(fn () => $this->informes->guardarPdf($generado))); // si falla, se arma al abrirlo
         });
     }
 
@@ -435,7 +444,7 @@ class FlujoExpediente
      * Contabilidad encontró un saldo pendiente: el expediente espera a que el estudiante pague y avise.
      * El detalle dice de qué es la deuda; el estudiante lo ve en su trámite y por correo.
      */
-    public function conDeuda(Expediente $expediente, Usuario $usuario, float $monto, string $detalle): Expediente
+    public function conDeuda(Expediente $expediente, Usuario $usuario, float $monto, string $detalle, array $informe = []): Expediente
     {
         $area = $this->exigirArea($usuario, Area::CONTABILIDAD);
         $actor = Actor::personal($usuario);
@@ -447,35 +456,44 @@ class FlujoExpediente
 
         $monto = round($monto, 2);
 
-        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor, $monto, $detalle) {
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor, $monto, $detalle, $informe) {
             $revision = $this->revisionEnTurno($expediente, $area, EstadoExpediente::RevisionPagos, 'registrar la deuda de');
 
             $revision->fill($this->columnasEvaluacion(EstadoEvaluacion::ConDeuda, $area, $usuario) + ['observacion' => $detalle, 'monto_deuda' => $monto]);
             $revision->veces_observado = (int) $revision->veces_observado + 1;
             $revision->save();
+            $generado = $this->informes->crear($expediente, ClaseInforme::Deuda, $usuario, $informe, $revision, $monto, $detalle);
             $nuevo = $this->cambiarEstado($expediente, EstadoExpediente::ConDeuda);
 
             $this->movimiento($expediente, $actor, AccionMovimiento::ConDeuda, EstadoExpediente::RevisionPagos, $nuevo,
-                sprintf('Verificó los pagos: tiene un saldo pendiente de S/ %s. %s', number_format($monto, 2), $detalle), $area);
+                sprintf('Verificó los pagos: tiene un saldo pendiente de S/ %s. %s Generó el Informe de deuda Nº %s.', number_format($monto, 2), $detalle, $generado->numero), $area);
+            $this->alConfirmar(fn () => rescue(fn () => $this->informes->guardarPdf($generado))); // si falla, se arma al abrirlo
             $this->alConfirmar(fn () => ExpedienteConDeuda::dispatch($expediente, $monto, $detalle));
         });
     }
 
-    /** Coordinación hace el informe para Dirección: pasa a Secretaría para emitir la constancia. */
-    public function informar(Expediente $expediente, Usuario $usuario): Expediente
+    /**
+     * Coordinación genera el informe para Dirección: pasa a Secretaría para emitir la constancia.
+     *
+     * @param  array<string, mixed>  $informe  número, fecha, recomendación y la confirmación de que no tiene
+     *                                         documentos pendientes (Informes::borrador)
+     */
+    public function informar(Expediente $expediente, Usuario $usuario, array $informe = ['confirmado' => true]): Expediente
     {
         $area = $this->exigirArea($usuario, Ruta::INFORME);
         $actor = Actor::personal($usuario);
 
-        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor) {
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor, $informe) {
             $this->exigirEstado($expediente, EstadoExpediente::EnInforme, 'hacer el informe de');
 
+            $generado = $this->informes->crear($expediente, ClaseInforme::Direccion, $usuario, $informe);
             $expediente->informado_at = now();
             $expediente->informado_por = $usuario->id_usuario;
             $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunRevisiones($expediente));
 
             $this->movimiento($expediente, $actor, AccionMovimiento::Informar, EstadoExpediente::EnInforme, $nuevo,
-                'Hizo el informe para Dirección y lo envió a Secretaría para emitir la constancia.', $area);
+                "Generó el Informe para Dirección Nº {$generado->numero} y lo envió a Secretaría para emitir la constancia.", $area);
+            $this->alConfirmar(fn () => rescue(fn () => $this->informes->guardarPdf($generado))); // si falla, se arma al abrirlo
         });
     }
 

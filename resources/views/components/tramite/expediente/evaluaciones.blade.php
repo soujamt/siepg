@@ -16,7 +16,7 @@
     }
     $informe = $expediente->informado_at;
 @endphp
-<x-tramite.tarjeta titulo="Revisiones" subtitulo="Una tras otra, en el orden de la ruta">
+<x-tramite.tarjeta titulo="Revisiones" subtitulo="Una tras otra, en el orden de la ruta" icono="clipboard-check" tono="tono-verde">
     @foreach ($filas as [$nombre, $revision, $codigo])
         <div class="py-3 border-bottom border-gray-200 border-bottom-dashed">
             <div class="d-flex flex-stack gap-2">

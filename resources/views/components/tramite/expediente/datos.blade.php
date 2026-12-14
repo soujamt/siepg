@@ -4,7 +4,7 @@
     $persona = $expediente->persona;
     $pago = $expediente->pago;
 @endphp
-<x-tramite.tarjeta titulo="Estudiante y pago" subtitulo="Datos de SIEPG">
+<x-tramite.tarjeta titulo="Estudiante y pago" subtitulo="Datos de SIEPG" icono="user" tono="tono-azul">
     <dl class="tramite-datos">
         <dt>Nombre</dt>
         <dd>{{ \App\Services\Tramite\Texto::titulo($persona->nombre_completo) }}</dd>

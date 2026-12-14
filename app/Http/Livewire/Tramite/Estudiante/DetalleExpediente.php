@@ -6,13 +6,14 @@ use App\Enums\Tramite\EstadoEvaluacion;
 use App\Exceptions\Tramite\TramiteException;
 use App\Models\Tramite\Expediente;
 use App\Models\Tramite\Requisito;
+use App\Services\Tramite\AhoraEstudiante;
 use App\Services\Tramite\FlujoExpediente;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
 /**
- * Expediente visto por el estudiante: avance, revisiones, documentos, historial y lo que le toca hacer:
+ * Expediente visto por el estudiante: su ruta, qué pasa ahora, sus documentos, el historial y lo que le toca hacer:
  * si está observado, reemplazar los documentos que se pidió corregir; si tiene deuda, avisar que ya pagó.
  */
 class DetalleExpediente extends Component
@@ -110,6 +111,7 @@ class DetalleExpediente extends Component
             'observaciones' => $this->expediente->evaluaciones->where('estado', EstadoEvaluacion::Observado),
             'deuda' => $this->expediente->evaluaciones->firstWhere('estado', EstadoEvaluacion::ConDeuda),
             'requisitos' => $this->expediente->requisitosPedidos(),
+            'ahora' => AhoraEstudiante::de($this->expediente),
         ]);
     }
 

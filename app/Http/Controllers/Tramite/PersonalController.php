@@ -10,6 +10,7 @@ use App\Models\Tramite\Expediente;
 use App\Models\Tramite\Movimiento;
 use App\Models\Tramite\Tipo;
 use App\Models\Usuario;
+use App\Services\Tramite\AreasDelUsuario;
 use App\Services\Tramite\Colas;
 use App\Services\Tramite\Texto;
 use Illuminate\Contracts\View\View;
@@ -32,7 +33,7 @@ class PersonalController extends Controller
     public const SECCIONES = [
         'inicio' => ['Inicio', 'Lo que espera un paso tuyo, lo que lleva más tiempo y lo último que pasó.', null],
         'recepcion' => ['Bandeja de Secretaría', 'Recibe las solicitudes, genera las constancias y registra su firma y entrega.', 'tramite.recepcion'],
-        'evaluacion' => ['Por revisar', 'Los expedientes en tu etapa de la ruta: revísalos y, en Coordinación, haz el informe para Dirección.', 'tramite.evaluacion'],
+        'evaluacion' => ['Por atender', 'Los expedientes en tu etapa de la ruta: revísalos y, en Coordinación, haz el informe para Dirección.', 'tramite.evaluacion'],
         'expedientes' => ['Expedientes', 'Todos los expedientes que puedes ver, con su estado y quién los tiene ahora.', null],
         'constancias' => ['Constancias emitidas', 'Libro de constancias por año: en firma, por entregar, entregadas y anuladas.', 'tramite.reportes'],
     ];
@@ -52,30 +53,47 @@ class PersonalController extends Controller
         $visibles = fn () => Expediente::query()->visiblesPara($usuario);
         $claves = $colas->del($usuario);
 
-        // [texto, ícono, filtro, url, abiertos: muestra cuánto espera el más antiguo]
+        // [texto, ícono, filtro, url, tono, qué son, pie: "antiguo" (cuánto espera el más antiguo) o un texto fijo]
         $tarjetas = $claves !== []
-            ? array_map(fn (string $clave) => [
-                Colas::COLAS[$clave][0],
-                Colas::COLAS[$clave][1],
-                $colas->filtro($clave, $usuario),
-                route('tramite.personal.'.Colas::COLAS[$clave][2], ['pestana' => $clave]),
-                true,
-            ], $claves)
+            ? array_merge(
+                array_map(fn (string $clave) => [
+                    Colas::COLAS[$clave][0],
+                    Colas::COLAS[$clave][1],
+                    $colas->filtro($clave, $usuario),
+                    route('tramite.personal.'.Colas::COLAS[$clave][2], ['pestana' => $clave]),
+                    Colas::COLAS[$clave][3],
+                    Colas::COLAS[$clave][4],
+                    'antiguo',
+                ], $claves),
+                // Lo que devolvió su área al estudiante: no espera un paso suyo, pero lo sigue
+                array_map(fn (string $clave) => [
+                    Colas::SEGUIMIENTO[$clave][0],
+                    Colas::SEGUIMIENTO[$clave][1],
+                    $colas->filtroSeguimiento($clave, $usuario),
+                    route('tramite.personal.evaluacion', ['pestana' => $clave]),
+                    Colas::SEGUIMIENTO[$clave][2],
+                    Colas::SEGUIMIENTO[$clave][3],
+                    'Los tiene el estudiante',
+                ], $colas->seguimientoDe($usuario)),
+            )
             : [
-                ['En trámite', 'folder-open', fn (Builder $q) => $q->abiertos(), route('tramite.personal.expedientes'), true],
+                ['En trámite', 'folder-open', fn (Builder $q) => $q->abiertos(), route('tramite.personal.expedientes'),
+                    'tono-azul', 'Siguen en la ruta', 'antiguo'],
                 ['Entregados', 'badge-check', fn (Builder $q) => $q->enEstado(EstadoExpediente::Entregado),
-                    route('tramite.personal.expedientes', ['pestana' => 'entregados']), false],
+                    route('tramite.personal.expedientes', ['pestana' => 'entregados']), 'tono-verde', 'Ya terminaron', null],
                 ['Anulados', 'minus-circle', fn (Builder $q) => $q->enEstado(EstadoExpediente::Anulado),
-                    route('tramite.personal.expedientes', ['pestana' => 'anulados']), false],
+                    route('tramite.personal.expedientes', ['pestana' => 'anulados']), 'tono-gris', 'No continuaron', null],
             ];
 
         $tarjetas = array_map(fn (array $t) => [
             'texto' => $t[0],
             'icono' => $t[1],
             'url' => $t[3],
-            'abiertos' => $t[4],
+            'tono' => $t[4],
+            'descripcion' => $t[5],
+            'pie' => $t[6],
             'cantidad' => $visibles()->tap($t[2])->count(),
-            'antiguo' => $t[4] ? $visibles()->tap($t[2])->conEspera()->orderBy('espera_desde')->first()?->espera() : null,
+            'antiguo' => $t[6] === 'antiguo' ? $visibles()->tap($t[2])->conEspera()->orderBy('espera_desde')->first()?->espera() : null,
         ], $tarjetas);
 
         $esperando = $visibles()
@@ -93,7 +111,11 @@ class PersonalController extends Controller
             ->limit(self::EN_INICIO['actividad'])
             ->get();
 
+        $areas = app(AreasDelUsuario::class)->de($usuario);
+
         return view('tramite.personal.inicio', [
+            // "Inicio de Secretaría Académica" si es de una sola área
+            'area' => $areas->count() === 1 ? $areas->first()->nombre : null,
             // Solo el primer nombre: "Hola, Sara"
             'saludo' => Texto::titulo(strtok((string) $usuario->trabajador_tipo_trabajador?->trabajador?->trabajador_nombre, ' ') ?: ''),
             'tarjetas' => $tarjetas,

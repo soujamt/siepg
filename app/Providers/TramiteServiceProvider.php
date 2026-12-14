@@ -7,10 +7,12 @@ use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\Tramite\Constancia;
 use App\Models\Tramite\Documento;
 use App\Models\Tramite\Expediente;
+use App\Models\Tramite\Informe;
 use App\Models\Tramite\Tipo;
 use App\Policies\Tramite\ConstanciaPolicy;
 use App\Policies\Tramite\DocumentoPolicy;
 use App\Policies\Tramite\ExpedientePolicy;
+use App\Policies\Tramite\InformePolicy;
 use App\Policies\Tramite\SeccionPolicy;
 use App\Policies\Tramite\TipoPolicy;
 use App\Services\Tramite\AreasDelUsuario;
@@ -40,6 +42,7 @@ class TramiteServiceProvider extends ServiceProvider
         Gate::policy(Documento::class, DocumentoPolicy::class);
         Gate::policy(Tipo::class, TipoPolicy::class);
         Gate::policy(Constancia::class, ConstanciaPolicy::class);
+        Gate::policy(Informe::class, InformePolicy::class);
 
         foreach (self::SECCIONES as $seccion) {
             Gate::define("tramite.{$seccion}", [SeccionPolicy::class, $seccion]);

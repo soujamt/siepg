@@ -7,6 +7,7 @@ use App\Http\Middleware\Tramite\AccesoEstudiante;
 use App\Models\Tramite\Expediente;
 use App\Models\Tramite\Tipo;
 use App\Services\Tramite\Paginacion;
+use App\Services\Tramite\Texto;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -19,31 +20,32 @@ class EstudianteController extends Controller
 {
     public function inicio(Request $request): View
     {
-        $propios = fn () => Expediente::delEstudiante((int) $request->user()->id_persona);
+        $idPersona = (int) $request->user()->id_persona;
 
-        $expedientes = $propios()
-            ->with('tipo', 'constancia')
+        $expedientes = Expediente::delEstudiante($idPersona)
+            ->with('tipo', 'constancia', 'evaluaciones.area')
             ->orderByDesc('id_tramite_expediente')
             ->paginate(Paginacion::valida($request->query('por_pagina')))
             ->withQueryString();
 
-        // Los avisos (corregir, recoger) miran todos sus expedientes, no solo los de la página que se ve
-        $avisos = Expediente::esperanAlEstudiante((int) $request->user()->id_persona)
-            ->with('tipo', 'constancia')
+        // Los avisos (corregir, pagar, recoger) miran todos sus expedientes, no solo los de la página que se ve
+        $avisos = Expediente::esperanAlEstudiante($idPersona)
+            ->with('tipo', 'constancia', 'evaluaciones.area')
             ->orderBy('id_tramite_expediente')
             ->get();
 
         return view('tramite.estudiante.inicio', [
             'expedientes' => $expedientes,
             'avisos' => $avisos,
-            // Sin trámites, la página explica los pasos y muestra lo que puede pedir
-            'disponibles' => $expedientes->total() === 0 ? Tipo::query()->disponibles()->with('conceptoPago')->get() : collect(),
+            'disponibles' => Tipo::query()->disponibles()->with('conceptoPago', 'requisitos')->get(),
+            'saludo' => Texto::titulo($request->user()->persona?->primeros_nombres),
         ]);
     }
 
-    public function nueva(): View
+    /** ?tipo= llega desde las constancias de Mis trámites: el asistente empieza con esa elegida. */
+    public function nueva(Request $request): View
     {
-        return view('tramite.estudiante.nueva');
+        return view('tramite.estudiante.nueva', ['tipo' => $request->integer('tipo') ?: null]);
     }
 
     public function expediente(Expediente $expediente): View

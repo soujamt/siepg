@@ -2,7 +2,9 @@
 
 namespace App\Services\Tramite;
 
+use App\Enums\Tramite\EstadoEvaluacion;
 use App\Enums\Tramite\EstadoExpediente;
+use App\Models\Tramite\Area;
 use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
 use Closure;
@@ -15,14 +17,23 @@ use Illuminate\Support\Facades\Gate;
  */
 class Colas
 {
-    /** clave => [texto, ícono, sección de la bandeja donde está su pestaña] */
+    /** clave => [texto, ícono, sección de la bandeja donde está su pestaña, tono, qué son] */
     public const COLAS = [
-        'recibir' => ['Por recibir', 'inbox', 'recepcion'],
-        'emitir' => ['Por emitir', 'file-detail', 'recepcion'],
-        'firma' => ['En firma', 'pencil', 'recepcion'],
-        'entregar' => ['Por entregar', 'package', 'recepcion'],
-        'revisar' => ['Por revisar', 'clipboard-detail', 'evaluacion'],
-        'informar' => ['Por informar', 'file-detail', 'evaluacion'],
+        'recibir' => ['Por recibir', 'inbox', 'recepcion', 'tono-azul', 'Solicitudes nuevas'],
+        'emitir' => ['Por emitir', 'certification', 'recepcion', 'tono-verde', 'Con los dos informes'],
+        'firma' => ['En firma', 'pencil', 'recepcion', 'tono-ambar', 'Llevadas al director'],
+        'entregar' => ['Por entregar', 'package', 'recepcion', 'tono-morado', 'Firmadas, esperan al estudiante'],
+        'revisar' => ['Por revisar', 'file-search', 'evaluacion', 'tono-azul', 'Es tu turno en la ruta'],
+        'informar' => ['Por informar', 'file-detail', 'evaluacion', 'tono-morado', 'Ya pasaron por Contabilidad'],
+    ];
+
+    /**
+     * Expedientes que el área del usuario devolvió al estudiante y esperan que él actúe: no son trabajo pendiente,
+     * pero el inicio y la bandeja los muestran para seguirlos. clave => [texto, ícono, tono, qué son, área, estado de su revisión]
+     */
+    public const SEGUIMIENTO = [
+        'observados' => ['Esperan corrección', 'edit', 'tono-rojo', 'Observados por ti', Area::COORDINACION, EstadoEvaluacion::Observado],
+        'con_deuda' => ['Con deuda', 'wallet', 'tono-rojo', 'Con saldo pendiente', Area::CONTABILIDAD, EstadoEvaluacion::ConDeuda],
     ];
 
     /** Sección de la bandeja => habilidad que da acceso. */
@@ -118,6 +129,32 @@ class Colas
         }
 
         return $pendientes;
+    }
+
+    /**
+     * Seguimientos del usuario (SEGUIMIENTO), según sus áreas, en orden.
+     *
+     * @return list<string>
+     */
+    public function seguimientoDe(Usuario $usuario): array
+    {
+        return array_keys(array_filter(self::SEGUIMIENTO, fn (array $s) => $this->areas->perteneceA($usuario, $s[4])));
+    }
+
+    /** Filtro de un seguimiento: los expedientes cuya revisión por su área quedó en ese estado. */
+    public function filtroSeguimiento(string $clave, Usuario $usuario): Closure
+    {
+        return $this->revisadosPorMiArea($usuario, self::SEGUIMIENTO[$clave][5]);
+    }
+
+    /** Expedientes cuya revisión por alguna de las áreas del usuario está en ese estado. */
+    public function revisadosPorMiArea(Usuario $usuario, EstadoEvaluacion $estado): Closure
+    {
+        $areas = $this->areas->evaluadoras($usuario);
+
+        return fn (Builder $q) => $q->whereHas('evaluaciones', fn (Builder $e) => $e
+            ->whereIn('id_tramite_area', $areas)
+            ->where('estado', $estado->value));
     }
 
     /** Los que están en la revisión de alguna de las áreas del usuario: es su turno en la ruta. */

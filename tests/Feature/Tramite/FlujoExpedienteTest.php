@@ -113,7 +113,7 @@ class FlujoExpedienteTest extends TestCase
         $this->assertSame('Recibió la solicitud y la envió a Coordinación Académica para la revisión académica.', $movimientos[1]->descripcion);
         $this->assertStringContainsString('Comentario: Adjunto el récord actualizado.', $movimientos[3]->descripcion);
         $this->assertSame('Aprobó la revisión académica. Pasó a Contabilidad para la revisión de pagos.', $movimientos[4]->descripcion);
-        $this->assertSame('Verificó los pagos: no tiene deuda. Pasó a Coordinación Académica para el informe.', $movimientos[5]->descripcion);
+        $this->assertMatchesRegularExpression('/^Verificó los pagos: no tiene deuda\. Generó el Informe de no adeudo Nº \d{3}-\d{4}-CONT-EPG y pasó a Coordinación Académica para el informe\.$/u', $movimientos[5]->descripcion);
         Event::assertDispatchedTimes(ExpedienteObservado::class, 1);
     }
 
@@ -152,7 +152,7 @@ class FlujoExpedienteTest extends TestCase
             ['registrar', 'recibir', 'aprobar', 'con_deuda', 'avisar_pago', 'sin_deuda'],
             $expediente->movimientos->map(fn ($m) => $m->accion->value)->all(),
         );
-        $this->assertSame('Verificó los pagos: tiene un saldo pendiente de S/ 450.00. Pensiones de enseñanza del ciclo 2025-II.', $expediente->movimientos[3]->descripcion);
+        $this->assertMatchesRegularExpression('/^Verificó los pagos: tiene un saldo pendiente de S\/ 450\.00\. Pensiones de enseñanza del ciclo 2025-II\. Generó el Informe de deuda Nº \d{3}-\d{4}-CONT-EPG\.$/u', $expediente->movimientos[3]->descripcion);
         $this->assertStringContainsString('Comentario: Pagué el 10/12 en el banco.', $expediente->movimientos[4]->descripcion);
     }
 

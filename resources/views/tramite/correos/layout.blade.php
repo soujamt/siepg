@@ -60,7 +60,7 @@
                             @hasSection('boton')
                                 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top: 28px;">
                                     <tr>
-                                        <td style="background-color: #1B84FF; border-radius: 8px;">
+                                        <td style="background-color: #1559B8; border-radius: 8px;">
                                             <a href="{{ $enlace }}" target="_blank"
                                                 style="display: inline-block; padding: 12px 24px; font-size: 15px; font-weight: 600; color: #FFFFFF; text-decoration: none;">
                                                 @yield('boton')
@@ -83,7 +83,7 @@
                         <td style="padding: 20px 32px; background-color: #F9FAFB; border-top: 1px solid #F1F1F4; font-size: 12px; line-height: 18px; color: #78829D;">
                             Este es un correo automático del trámite documentario: por favor, no lo respondas.
                             Para consultas, acércate a Secretaría Académica de la Escuela de Posgrado.<br>
-                            <a href="https://www.unu.edu.pe/posgrado/index.php" target="_blank" style="color: #1B84FF; text-decoration: none;">www.unu.edu.pe/posgrado</a>
+                            <a href="https://www.unu.edu.pe/posgrado/index.php" target="_blank" style="color: #1559B8; text-decoration: none;">www.unu.edu.pe/posgrado</a>
                         </td>
                     </tr>
                 </table>

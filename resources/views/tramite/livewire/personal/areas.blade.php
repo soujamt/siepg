@@ -2,7 +2,8 @@
     Personal por área (App\Http\Livewire\Tramite\Personal\Areas).
     Arriba, las reglas; luego una tarjeta por área con su color, lo que hace y quienes pertenecen a ella. Agregar a
     alguien es otra página (AgregarPersona); el cargo y el responsable se editan en el modal #modalPersonal.
-    La tarjeta de Dirección solo informa: el director no entra al módulo y firma a mano las constancias.
+    La tarjeta de Dirección muestra a quién van los informes y el nombre del año, que se editan en #modalDireccion:
+    el director no entra al módulo y firma a mano las constancias.
 --}}
 @php
     use App\Models\Tramite\Area;
@@ -220,15 +221,42 @@
                                 <h3 class="fw-bold fs-4 text-gray-900 mb-1">Dirección de la Escuela</h3>
                                 <span class="fs-7 tramite-sub fw-semibold">Firma a mano las constancias</span>
                             </div>
+                            <div class="card-toolbar m-0">
+                                <x-tramite.boton color="light" tamano="sm" icono="pencil" wire:click="editarDireccion"
+                                    data-bs-toggle="modal" data-bs-target="#modalDireccion">Editar</x-tramite.boton>
+                            </div>
                         </div>
                         <div class="card-body pt-3 d-flex flex-column">
-                            <p class="fs-6 text-gray-800 mb-3">
+                            <p class="fs-6 text-gray-800 mb-4">
                                 Secretaría le lleva las constancias impresas para que las firme a mano. Luego registra en el sistema que ya están
                                 firmadas y se avisa al estudiante para que la recoja.
                             </p>
+                            <dl class="tramite-datos mb-4">
+                                <dt>Director</dt>
+                                <dd>
+                                    @if ($direccion['nombre'])
+                                        <span class="fw-bold text-gray-900">{{ $direccion['nombre'] }}</span>
+                                    @else
+                                        <span class="text-gray-700">Sin registrar: los informes van solo al cargo</span>
+                                    @endif
+                                    <div class="tramite-sub fs-7">{{ $direccion['cargo'] }}</div>
+                                </dd>
+                                <dt>Nombre del año {{ $direccion['anio'] }}</dt>
+                                <dd>
+                                    @if ($direccion['nombreAnio'])
+                                        <span class="text-gray-900">“{{ $direccion['nombreAnio'] }}”</span>
+                                    @else
+                                        <span class="badge badge-light-warning fw-bold d-inline-flex align-items-center gap-1">
+                                            <x-tramite.icon name="alert-triangle" />Falta registrarlo
+                                        </span>
+                                        <div class="tramite-sub fs-7 mt-1">Sin él, los informes salen sin la línea del año.</div>
+                                    @endif
+                                </dd>
+                            </dl>
                             <div class="tramite-nota mt-auto">
                                 <x-tramite.icon name="info-circle" />
-                                <span>La constancia no lleva firma escaneada: la válida es la firmada a mano. El director no entra al módulo.</span>
+                                <span>Los informes de Contabilidad y Coordinación van dirigidos al director. La constancia no lleva firma escaneada:
+                                    la válida es la firmada a mano. El director no entra al módulo.</span>
                             </div>
                         </div>
                     </div>
@@ -274,6 +302,26 @@
         <x-slot name="pie">
             <x-tramite.boton color="light" data-bs-dismiss="modal" :livewire="false">Cancelar</x-tramite.boton>
             <x-tramite.boton icono="check" wire:click="guardar" cargando="Guardando...">Guardar</x-tramite.boton>
+        </x-slot>
+    </x-tramite.modal>
+
+    <x-tramite.modal id="modalDireccion" icono="certification" titulo="Dirección y nombre del año" cargando="editarDireccion" :estatico="true">
+        <p class="text-gray-700 fs-7 mb-6">Van en los informes que genera el sistema: el director en «Para» y el nombre del año en el encabezado.</p>
+        <x-tramite.campo label="Director" campo="directorNombre" para="direccion-nombre"
+            ayuda="Con su grado, como debe ir en los documentos. Si lo dejas vacío, los informes van solo al cargo.">
+            <x-tramite.input id="direccion-nombre" wire:model.defer="directorNombre" maxlength="150" placeholder="Ej.: Dr. Nombre Apellido Apellido" />
+        </x-tramite.campo>
+        <x-tramite.campo label="Cargo" campo="directorCargo" para="direccion-cargo" :requerido="true">
+            <x-tramite.input id="direccion-cargo" wire:model.defer="directorCargo" maxlength="150" />
+        </x-tramite.campo>
+        <x-tramite.campo :label="'Nombre del año ' . $direccion['anio']" campo="nombreAnio" para="direccion-anio" class="mb-0"
+            ayuda="El nombre oficial, sin comillas: las pone el sistema. Cada año hay que registrar el nuevo.">
+            <x-tramite.input tipo="textarea" id="direccion-anio" wire:model.defer="nombreAnio" rows="2" maxlength="250" placeholder="Ej.: Año de ..." />
+        </x-tramite.campo>
+
+        <x-slot name="pie">
+            <x-tramite.boton color="light" data-bs-dismiss="modal" :livewire="false">Cancelar</x-tramite.boton>
+            <x-tramite.boton icono="check" wire:click="guardarDireccion" cargando="Guardando...">Guardar</x-tramite.boton>
         </x-slot>
     </x-tramite.modal>
 </div>

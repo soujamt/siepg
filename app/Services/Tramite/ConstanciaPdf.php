@@ -109,7 +109,7 @@ class ConstanciaPdf
      *
      * @return array{nombre: string, de: string, en: string, a: string}
      */
-    private static function programa(?Programa $programa): array
+    public static function programa(?Programa $programa): array
     {
         if ($programa === null) {
             return ['nombre' => 'SU PROGRAMA DE POSGRADO', 'de' => 'de', 'en' => 'en', 'a' => 'a'];

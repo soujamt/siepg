@@ -1,108 +1,137 @@
+{{--
+    Expediente visto por el estudiante: la cabecera con la ruta, "Ahora" (qué pasa y si debe hacer algo, con el
+    formulario para corregir o avisar que pagó), y debajo su solicitud, sus documentos y el historial.
+    Los textos de cada estado están en App\Services\Tramite\AhoraEstudiante.
+--}}
 @php
     use App\Enums\Tramite\EstadoExpediente;
+    use Illuminate\Support\Carbon;
     $estado = $expediente->estado;
-    $queSigue = match ($estado) {
-        EstadoExpediente::Registrado => 'Secretaría revisará que esté completa y la enviará a Coordinación Académica.',
-        EstadoExpediente::RevisionAcademica => 'Coordinación Académica revisa tus documentos y tu situación académica. Si hay algo que corregir, te avisaremos por correo.',
-        EstadoExpediente::Observado => 'Corrige lo observado para que vuelvan a revisarlo.',
-        EstadoExpediente::RevisionPagos => 'Contabilidad revisa que no tengas deudas con la Escuela de Posgrado.',
-        EstadoExpediente::ConDeuda => 'Paga el saldo pendiente y avísalo aquí para que Contabilidad vuelva a revisar tus pagos.',
-        EstadoExpediente::EnInforme => 'Coordinación Académica prepara el informe para Dirección.',
-        EstadoExpediente::PorEmitir => 'Todo en orden. Secretaría generará tu constancia.',
-        EstadoExpediente::Emitido => 'Tu constancia está en firma del director.',
-        EstadoExpediente::Listo => 'Recógela en Secretaría Académica de la Escuela de Posgrado.',
-        EstadoExpediente::Entregado => "Trámite finalizado. Recibiste la constancia N° {$expediente->constancia?->numero} el {$expediente->entregado_at?->format('d/m/Y')}.",
-        EstadoExpediente::Anulado => "Este expediente fue anulado: {$expediente->motivo_anulacion} Tu pago quedó libre para una nueva solicitud. Si tienes dudas, comunícate con Secretaría Académica.",
-    };
+    $pago = $expediente->pago;
+    $areaObservo = $observaciones->first()?->area?->nombre ?? 'el área';
 @endphp
 <div>
     <x-tramite.expediente.cabecera :expediente="$expediente" />
 
-    <div class="row g-5">
-        <div class="col-xl-7">
-            @can('subsanar', $expediente)
-                <x-tramite.tarjeta titulo="Corrige tu solicitud" subtitulo="Reemplaza solo lo que te pidieron corregir"
-                    class="border border-danger border-dashed">
-                    <x-slot name="herramientas"><span class="badge badge-light-danger fw-bold">Observado</span></x-slot>
+    <x-tramite.ahora :etiqueta="$ahora->etiqueta" :titulo="$ahora->titulo" :tono="$ahora->tono" :icono="$ahora->icono" wire:key="ahora-{{ $estado->value }}">
+        @if ($estado === EstadoExpediente::ConDeuda && $deuda?->observacion)
+            <p class="tramite-ahora-texto">{{ Str::finish(rtrim($deuda->observacion), '.') }} {{ $ahora->texto }}</p>
+        @else
+            <p class="tramite-ahora-texto">{{ $ahora->texto }}</p>
+        @endif
 
-                    @foreach ($observaciones as $evaluacion)
-                        <div class="d-flex gap-2 bg-light-danger rounded p-3 mb-4 text-gray-800">
-                            <x-tramite.icon name="info-circle" class="fs-4 text-danger mt-1" />
-                            <span><span class="fw-bold">{{ $evaluacion->area->nombre }}:</span> {{ $evaluacion->observacion }}</span>
-                        </div>
-                    @endforeach
+        @if ($estado === EstadoExpediente::Observado)
+            @foreach ($observaciones as $evaluacion)
+                <div class="tramite-cita">
+                    «{{ $evaluacion->observacion }}»
+                    <div class="fs-7 tramite-sub mt-2">{{ $evaluacion->area?->nombre }} · {{ $evaluacion->evaluado_at?->format('d/m/Y H:i') }}</div>
+                </div>
+            @endforeach
+        @elseif ($estado === EstadoExpediente::Anulado && $expediente->motivo_anulacion)
+            <div class="tramite-cita">
+                «{{ $expediente->motivo_anulacion }}»
+                <div class="fs-7 tramite-sub mt-2">Secretaría Académica · {{ $expediente->anulado_at?->format('d/m/Y H:i') }}</div>
+            </div>
+        @elseif ($estado === EstadoExpediente::Listo && $expediente->constancia)
+            <div class="mt-4"><span class="tramite-chip {{ $expediente->tipo->tono }} fs-6"><x-tramite.icon name="certification" />Constancia N° {{ $expediente->constancia->numero }}</span></div>
+        @elseif ($estado === EstadoExpediente::ConDeuda)
+            <div class="tramite-cita">
+                <div class="fs-6 fw-bold text-gray-900 mb-2">Qué hacer</div>
+                <ol class="mb-0 ps-5 d-flex flex-column gap-1">
+                    <li>Paga el saldo pendiente en el banco.</li>
+                    <li>Registra el pago en <a href="{{ route('plataforma.pago') }}" class="fw-bold">Mis pagos</a> de la plataforma.</li>
+                    <li>Cuando Contabilidad lo valide, avísale con el botón de abajo y volverá a revisar tus pagos.</li>
+                </ol>
+                <div class="fs-7 tramite-sub mt-3">¿Ya pagaste y no figura? Envía tu comprobante a Contabilidad de la Escuela de Posgrado.</div>
+            </div>
+        @endif
 
-                    @foreach ($requisitos as $requisito)
-                        <div class="mb-4" wire:key="corregir-{{ $requisito->codigo }}">
-                            <div class="fw-bold text-gray-900 mb-2">{{ $requisito->nombre }}
-                                <span class="text-muted fw-semibold fs-7">(solo si lo reemplazas)</span></div>
-                            <div class="d-flex align-items-center gap-2">
-                                <div class="flex-grow-1 min-w-0">
-                                    <x-tramite.archivo wire:model="archivos.{{ $requisito->codigo }}" :archivo="$archivos[$requisito->codigo] ?? null"
-                                        :detalle="'PDF corregido de hasta ' . round(($requisito->tamano_max_kb ?: 5120) / 1024) . ' MB'" />
-                                </div>
-                                @if (isset($archivos[$requisito->codigo]))
-                                    <button type="button" wire:click="quitarArchivo('{{ $requisito->codigo }}')" wire:loading.attr="disabled" wire:target="quitarArchivo" title="Quitar"
-                                        class="btn btn-icon btn-sm btn-light-danger flex-none">
-                                        <x-tramite.icon name="trash" class="fs-4" />
-                                    </button>
-                                @endif
+        @can('subsanar', $expediente)
+            <div class="tramite-formulario">
+                <div class="fs-5 fw-bold text-gray-900 mb-1">Sube el documento corregido</div>
+                <div class="fs-7 tramite-sub mb-4">Solo lo que te pidieron corregir. Lo demás de tu solicitud se mantiene.</div>
+
+                @foreach ($requisitos as $requisito)
+                    <div class="mb-4" wire:key="corregir-{{ $requisito->codigo }}">
+                        <div class="fw-bold text-gray-900 mb-2">{{ $requisito->nombre }}
+                            <span class="tramite-sub fw-semibold fs-7">(solo si lo reemplazas)</span></div>
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="flex-grow-1 min-w-0">
+                                <x-tramite.archivo wire:model="archivos.{{ $requisito->codigo }}" :archivo="$archivos[$requisito->codigo] ?? null"
+                                    :detalle="'PDF corregido de hasta ' . round(($requisito->tamano_max_kb ?: 5120) / 1024) . ' MB'" />
                             </div>
-                            @error("archivos.{$requisito->codigo}")
-                                <div class="invalid-feedback d-flex align-items-center gap-1">
-                                    <x-tramite.icon name="info-circle" class="fs-6" />{{ $message }}
-                                </div>
-                            @enderror
+                            @if (isset($archivos[$requisito->codigo]))
+                                <button type="button" wire:click="quitarArchivo('{{ $requisito->codigo }}')" wire:loading.attr="disabled" wire:target="quitarArchivo"
+                                    title="Quitar" aria-label="Quitar {{ mb_strtolower($requisito->nombre) }}" class="btn btn-icon btn-sm btn-light-danger flex-none">
+                                    <x-tramite.icon name="trash" class="fs-4" />
+                                </button>
+                            @endif
                         </div>
-                    @endforeach
-                    @error('archivos')
-                        <div class="text-danger fs-7 fw-semibold mb-4 d-flex align-items-center gap-1">
-                            <x-tramite.icon name="info-circle" class="fs-6" />{{ $message }}
-                        </div>
-                    @enderror
-
-                    <x-tramite.campo label="Comentario para el área" campo="comentario" class="fv-row mb-5">
-                        <x-tramite.input tipo="textarea" wire:model.defer="comentario" rows="2" maxlength="500"
-                            placeholder="Opcional: qué corregiste" />
-                    </x-tramite.campo>
-
-                    <x-tramite.boton wire:click="subsanar" icono="send" cargando="Enviando...">Enviar corrección</x-tramite.boton>
-                </x-tramite.tarjeta>
-            @endcan
-
-            @can('avisarPago', $expediente)
-                <x-tramite.tarjeta titulo="Tienes un saldo pendiente" subtitulo="Tu constancia sigue cuando lo regularices"
-                    class="border border-danger border-dashed">
-                    <x-slot name="herramientas"><x-tramite.estado :estado="$estado" /></x-slot>
-
-                    <div class="d-flex gap-2 bg-light-danger rounded p-3 mb-5 text-gray-800">
-                        <x-tramite.icon name="wallet" class="fs-4 text-danger mt-1" />
-                        <span><span class="fw-bold">Contabilidad: S/ {{ number_format((float) $deuda?->monto_deuda, 2) }}.</span> {{ $deuda?->observacion }}</span>
+                        @error("archivos.{$requisito->codigo}")
+                            <div class="invalid-feedback d-flex align-items-center gap-1">
+                                <x-tramite.icon name="info-circle" class="fs-6" />{{ $message }}
+                            </div>
+                        @enderror
                     </div>
-                    <ol class="fs-6 text-gray-800 ps-5 mb-5 d-flex flex-column gap-1">
-                        <li>Paga el saldo pendiente en el banco.</li>
-                        <li>Registra el pago en <a href="{{ route('plataforma.pago') }}" class="fw-bold">Mis pagos</a> de la plataforma.</li>
-                        <li>Cuando Contabilidad lo valide, avísale con el botón de abajo y volverá a revisar tus pagos.</li>
-                    </ol>
+                @endforeach
+                @error('archivos')
+                    <div class="text-danger fs-7 fw-semibold mb-4 d-flex align-items-center gap-1">
+                        <x-tramite.icon name="info-circle" class="fs-6" />{{ $message }}
+                    </div>
+                @enderror
 
-                    <x-tramite.campo label="Comentario para Contabilidad" campo="comentario" class="fv-row mb-5">
-                        <x-tramite.input tipo="textarea" wire:model.defer="comentario" rows="2" maxlength="500"
-                            placeholder="Opcional: cuándo y cómo pagaste" />
-                    </x-tramite.campo>
+                <label class="form-label" for="subsanar-comentario">Comentario para {{ $areaObservo }} <span class="tramite-sub fw-semibold">(opcional)</span></label>
+                <x-tramite.input tipo="textarea" id="subsanar-comentario" wire:model.defer="comentario" rows="2" maxlength="500" placeholder="Qué corregiste" />
+                @error('comentario')
+                    <div class="invalid-feedback d-flex">{{ $message }}</div>
+                @enderror
 
-                    <x-tramite.boton wire:click="avisarPago" icono="paper-plane" color="danger" cargando="Enviando...">Ya pagué: avisar a Contabilidad</x-tramite.boton>
-                </x-tramite.tarjeta>
-            @endcan
+                <div class="tramite-formulario-botones mt-5">
+                    <x-tramite.boton icono="paper-plane" target="subsanar" cargando="Enviando..." x-data="{}"
+                        x-on:click="$confirmar({ titulo: '¿Enviar la corrección?', texto: {{ Js::from($areaObservo . ' revisará el documento corregido.') }}, confirmar: 'Sí, enviar', icono: 'question' }).then(ok => ok && $wire.subsanar())">
+                        Enviar corrección</x-tramite.boton>
+                </div>
+            </div>
+        @endcan
 
-            <x-tramite.expediente.evaluaciones :expediente="$expediente" />
-            <x-tramite.expediente.documentos :expediente="$expediente" ruta="tramite.estudiante.documento" />
-        </div>
+        @can('avisarPago', $expediente)
+            <div class="tramite-formulario">
+                <label class="form-label" for="pago-comentario">Comentario para Contabilidad <span class="tramite-sub fw-semibold">(opcional)</span></label>
+                <x-tramite.input tipo="textarea" id="pago-comentario" wire:model.defer="comentario" rows="2" maxlength="500" placeholder="Cuándo y cómo pagaste" />
+                @error('comentario')
+                    <div class="invalid-feedback d-flex">{{ $message }}</div>
+                @enderror
+                <div class="d-flex flex-wrap gap-3 mt-5">
+                    <a href="{{ route('plataforma.pago') }}" class="btn btn-danger fw-semibold d-inline-flex align-items-center gap-2"><x-tramite.icon name="wallet" />Ir a Mis pagos</a>
+                    <x-tramite.boton color="light-danger" icono="paper-plane" target="avisarPago" cargando="Enviando..." x-data="{}"
+                        x-on:click="$confirmar({ titulo: '¿Avisar a Contabilidad?', texto: 'Volverá a revisar tus pagos. Hazlo cuando tu pago ya figure validado en Mis pagos.', confirmar: 'Sí, avisar', icono: 'question' }).then(ok => ok && $wire.avisarPago())">
+                        Ya pagué: avisar a Contabilidad</x-tramite.boton>
+                </div>
+            </div>
+        @endcan
+    </x-tramite.ahora>
 
-        <div class="col-xl-5">
-            <x-tramite.tarjeta titulo="Qué sigue">
-                <x-slot name="herramientas"><x-tramite.estado :estado="$estado" /></x-slot>
-                <p class="fs-6 text-gray-700 mb-0">{{ $queSigue }}</p>
+    <div class="row g-5">
+        <div class="col-lg-7">
+            <x-tramite.tarjeta titulo="Tu solicitud" icono="file-detail" tono="tono-azul">
+                <dl class="tramite-datos">
+                    <dt>Pago</dt>
+                    <dd>
+                        Operación {{ $pago->pago_operacion }} · S/ {{ number_format((float) $pago->pago_monto, 2) }}
+                        <div class="tramite-sub fs-7 fw-semibold">Pagado el {{ Carbon::parse($pago->pago_fecha)->format('d/m/Y') }} · validado por Contabilidad</div>
+                    </dd>
+                    <dt>Programa</dt>
+                    <dd>{{ $expediente->nombrePrograma() }}</dd>
+                    @if ($expediente->comentario)
+                        <dt>Comentario</dt>
+                        <dd>{{ $expediente->comentario }}</dd>
+                    @endif
+                </dl>
             </x-tramite.tarjeta>
+            <x-tramite.expediente.documentos :expediente="$expediente" ruta="tramite.estudiante.documento" titulo="Tus documentos"
+                subtitulo="Los requisitos que adjuntaste · guardados en privado" />
+        </div>
+        <div class="col-lg-5">
             <x-tramite.expediente.historial :expediente="$expediente" />
         </div>
     </div>

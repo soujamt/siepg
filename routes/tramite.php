@@ -16,6 +16,7 @@ use App\Http\Controllers\Tramite\ConstanciaPdfController;
 use App\Http\Controllers\Tramite\DocumentoController;
 use App\Http\Controllers\Tramite\EstudianteController;
 use App\Http\Controllers\Tramite\FirmaController;
+use App\Http\Controllers\Tramite\InformePdfController;
 use App\Http\Controllers\Tramite\PersonalController;
 use App\Http\Controllers\Tramite\PreviewCorreoController;
 use App\Http\Middleware\Tramite\AccesoEstudiante;
@@ -32,6 +33,7 @@ Route::middleware(AccesoPersonal::class)->prefix('personal')->name('tramite.pers
     Route::get('/expedientes/{expediente}', [PersonalController::class, 'expediente'])->can('view', 'expediente')->name('expediente');
     Route::get('/constancias', [PersonalController::class, 'constancias'])->can('tramite.reportes')->name('constancias');
     Route::get('/constancias/{constancia}/pdf', ConstanciaPdfController::class)->can('imprimir', 'constancia')->name('constancia.pdf');
+    Route::get('/informes/{informe}/pdf', InformePdfController::class)->can('view', 'informe')->name('informe.pdf');
     Route::get('/reportes', [PersonalController::class, 'reportes'])->can('tramite.reportes')->name('reportes');
     Route::get('/tipos', [PersonalController::class, 'tipos'])->can('viewAny', Tipo::class)->name('tipos');
     Route::get('/tipos/nuevo', [PersonalController::class, 'nuevoTipo'])->can('create', Tipo::class)->name('tipos.nuevo');

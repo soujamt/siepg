@@ -5,11 +5,9 @@ namespace App\Http\Livewire\Tramite\Personal;
 use App\Enums\Tramite\EstadoEvaluacion;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Http\Livewire\Tramite\ConPaginacion;
-use App\Models\Tramite\Area;
 use App\Models\Tramite\Expediente;
 use App\Models\Tramite\Tipo;
 use App\Models\Usuario;
-use App\Services\Tramite\AreasDelUsuario;
 use App\Services\Tramite\Colas;
 use App\Services\Tramite\Paginacion;
 use Closure;
@@ -126,10 +124,11 @@ class Bandeja extends Component
 
         return view('tramite.livewire.personal.bandeja', [
             'expedientes' => $expedientes,
-            'pestanas' => collect($pestanas)->map(fn (array $p) => [$p[0], $this->consulta()->tap($p[1])->count()])->all(),
+            'pestanas' => collect($pestanas)->map(fn (array $p) => [$p[0], $this->consulta()->tap($p[1])->count(), $p[3]])->all(),
+            'ayuda' => $this->ayuda(),
             'colas' => array_keys(array_intersect_key($pestanas, Colas::COLAS)),
-            'conEspera' => ! in_array($this->pestana, ['entregados', 'anulados'], true),
-            'tipos' => Tipo::query()->orderBy('orden')->orderBy('nombre')->get(['id_tramite_tipo', 'nombre']),
+            'conEspera' => ! in_array($this->pestana, ['entregados', 'anulados', 'todos'], true),
+            'tipos' => Tipo::query()->orderBy('orden')->orderBy('nombre')->get(),
             'vacio' => $this->mensajeVacio(),
             'filtrando' => trim($this->buscar) !== '' || $this->tipo !== '' && $this->tipo !== null,
         ]);
@@ -158,16 +157,19 @@ class Bandeja extends Component
     }
 
     /**
-     * Pestañas de la sección: clave => [texto, filtro, orden]. Las colas de trabajo (App\Services\Tramite\Colas)
+     * Pestañas de la sección: clave => [texto, filtro, orden, tono]. Las colas de trabajo (App\Services\Tramite\Colas)
      * van de la más antigua a la más reciente.
      *
-     * @return array<string, array{0: string, 1: Closure(Builder): void, 2: 'asc'|'desc'}>
+     * @return array<string, array{0: string, 1: Closure(Builder): void, 2: 'asc'|'desc', 3: string}>
      */
     private function pestanas(): array
     {
         $estado = fn (EstadoExpediente ...$estados) => fn (Builder $q) => $q->enEstado($estados);
         $colas = app(Colas::class);
-        $cola = fn (string $clave) => [Colas::COLAS[$clave][0], $colas->filtro($clave, $this->usuario()), 'asc'];
+        $cola = fn (string $clave) => [Colas::COLAS[$clave][0], $colas->filtro($clave, $this->usuario()), 'asc', Colas::COLAS[$clave][3]];
+        $seguimiento = fn (string $clave) => in_array($clave, $colas->seguimientoDe($this->usuario()), true)
+            ? [Colas::SEGUIMIENTO[$clave][0], $colas->filtroSeguimiento($clave, $this->usuario()), 'desc', Colas::SEGUIMIENTO[$clave][2]]
+            : null;
 
         return match ($this->seccion) {
             'recepcion' => [
@@ -175,39 +177,43 @@ class Bandeja extends Component
                 'emitir' => $cola('emitir'),
                 'firma' => $cola('firma'),
                 'entregar' => $cola('entregar'),
-                'revision' => ['En revisión', $estado(...EstadoExpediente::enRevision()), 'asc'],
+                'revision' => ['En revisión', $estado(...EstadoExpediente::enRevision()), 'asc', 'tono-gris'],
             ],
             'evaluacion' => array_filter([
                 'revisar' => $cola('revisar'),
                 'informar' => in_array('informar', $colas->del($this->usuario()), true) ? $cola('informar') : null,
-                'observados' => $this->perteneceA(Area::COORDINACION)
-                    ? ['Observados', $this->revisadosPorMiArea(EstadoEvaluacion::Observado), 'desc'] : null,
-                'con_deuda' => $this->perteneceA(Area::CONTABILIDAD)
-                    ? ['Con deuda', $this->revisadosPorMiArea(EstadoEvaluacion::ConDeuda), 'desc'] : null,
-                'atendidos' => ['Atendidos', $this->revisadosPorMiArea(EstadoEvaluacion::Conforme), 'desc'],
+                'observados' => $seguimiento('observados'),
+                'con_deuda' => $seguimiento('con_deuda'),
+                'atendidos' => ['Atendidos', $colas->revisadosPorMiArea($this->usuario(), EstadoEvaluacion::Conforme), 'desc', 'tono-gris'],
             ]),
             default => [
-                'abiertos' => ['En trámite', fn (Builder $q) => $q->abiertos(), 'desc'],
-                'entregados' => ['Entregados', $estado(EstadoExpediente::Entregado), 'desc'],
-                'anulados' => ['Anulados', $estado(EstadoExpediente::Anulado), 'desc'],
-                'todos' => ['Todos', fn (Builder $q) => $q, 'desc'],
+                'abiertos' => ['En trámite', fn (Builder $q) => $q->abiertos(), 'desc', 'tono-azul'],
+                'entregados' => ['Entregados', $estado(EstadoExpediente::Entregado), 'desc', 'tono-verde'],
+                'anulados' => ['Anulados', $estado(EstadoExpediente::Anulado), 'desc', 'tono-gris'],
+                'todos' => ['Todos', fn (Builder $q) => $q, 'desc', 'tono-gris'],
             ],
         };
     }
 
-    private function perteneceA(string $codigo): bool
+    /** Qué hay en la pestaña y qué hacer con ellos, arriba de la tabla. */
+    private function ayuda(): string
     {
-        return app(AreasDelUsuario::class)->perteneceA($this->usuario(), $codigo);
-    }
-
-    /** Expedientes cuya revisión por alguna de las áreas del usuario está en ese estado. */
-    private function revisadosPorMiArea(EstadoEvaluacion $estado): Closure
-    {
-        $areas = app(AreasDelUsuario::class)->evaluadoras($this->usuario());
-
-        return fn (Builder $q) => $q->whereHas('evaluaciones', fn (Builder $e) => $e
-            ->whereIn('id_tramite_area', $areas)
-            ->where('estado', $estado->value));
+        return match ($this->pestana) {
+            'recibir' => 'Solicitudes nuevas de los estudiantes. Revisa que el pago y los documentos correspondan y recíbelas.',
+            'emitir' => 'Coordinación y Contabilidad ya hicieron sus informes. Genera la constancia y llévala a firma del director.',
+            'firma' => 'Constancias en firma del director. Cuando vuelvan firmadas, registra la firma: se avisa al estudiante.',
+            'entregar' => 'Constancias firmadas que esperan al estudiante. Registra quién la recibe cuando la recojan.',
+            'revision' => 'Están en Coordinación Académica o en Contabilidad. Volverán a ti cuando estén los dos informes.',
+            'revisar' => 'Es tu turno en la ruta: revisa cada expediente y apruébalo u obsérvalo.',
+            'informar' => 'Ya pasaron por Contabilidad sin deuda. Emite el informe para Dirección y pasan a Secretaría.',
+            'observados' => 'Los observaste y los tiene el estudiante para corregir. Volverán a «Por revisar» cuando suba la corrección.',
+            'con_deuda' => 'Tienen un saldo pendiente. Volverán a «Por revisar» cuando el estudiante pague y avise.',
+            'atendidos' => 'Los que ya revisaste, del más reciente al más antiguo.',
+            'abiertos' => 'Los que siguen en la ruta, con quién los tiene y cuánto llevan en su paso.',
+            'entregados' => 'Constancias ya entregadas: el expediente terminó.',
+            'anulados' => 'Expedientes anulados, con el motivo en su detalle.',
+            default => 'Todos los expedientes que puedes ver.',
+        };
     }
 
     private function mensajeVacio(): string

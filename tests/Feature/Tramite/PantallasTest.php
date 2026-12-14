@@ -43,6 +43,37 @@ class PantallasTest extends TestCase
         Event::fake([ExpedienteObservado::class, ExpedienteConDeuda::class, ConstanciaLista::class, ExpedienteAnulado::class]);
     }
 
+    public function test_el_recuadro_te_toca_dice_que_hacer_o_quien_lo_tiene(): void
+    {
+        $expediente = $this->flujo->recibir($this->registrar(), $this->secretaria);
+
+        // A Coordinación le toca; Secretaría solo ve quién lo tiene y qué sigue
+        $this->en($this->coordinador);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente])
+            ->assertSee('Te toca · Revisión académica')
+            ->assertDontSee('Nada pendiente para ti');
+        $this->en($this->secretaria);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente])
+            ->assertSee('Nada pendiente para ti')
+            ->assertSee('Está en Coordinación Académica')
+            ->assertSee('Anular expediente');
+
+        // Observado: Coordinación lo sigue en su inicio y en su bandeja, como "Esperan corrección"
+        $expediente = $this->flujo->observar($expediente, $this->coordinador, 'La solicitud no indica el semestre de egreso.');
+        $this->conSesion($this->coordinador, AccesoPersonal::GUARD)
+            ->get(route('tramite.personal.inicio'))
+            ->assertOk()
+            ->assertSeeInOrder(['Por revisar', 'Por informar', 'Esperan corrección'])
+            ->assertSee(route('tramite.personal.evaluacion', ['pestana' => 'observados']), false);
+
+        // Anulado: el motivo, citado
+        $expediente = $this->flujo->anular($expediente, $this->secretaria, 'El estudiante pidió anular la solicitud.');
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente])
+            ->assertSee('Expediente anulado')
+            ->assertSee('«El estudiante pidió anular la solicitud.»', false)
+            ->assertDontSee('Anular expediente');
+    }
+
     public function test_paginas_del_estudiante(): void
     {
         $expediente = $this->registrar();
@@ -50,7 +81,7 @@ class PantallasTest extends TestCase
         $this->conSesion($this->estudiante, AccesoEstudiante::GUARD);
         $this->get(route('tramite.estudiante.inicio'))->assertOk()->assertSee($expediente->codigo);
         $this->get(route('tramite.estudiante.nueva'))->assertOk()->assertSee('Constancia de egresado');
-        $this->get(route('tramite.estudiante.expediente', $expediente))->assertOk()->assertSee('Qué sigue');
+        $this->get(route('tramite.estudiante.expediente', $expediente))->assertOk()->assertSee('Secretaría Académica revisará tu solicitud');
 
         $this->conSesion($this->otroEstudiante, AccesoEstudiante::GUARD);
         $this->get(route('tramite.estudiante.expediente', $expediente))->assertNotFound();
@@ -84,6 +115,53 @@ class PantallasTest extends TestCase
             ->assertSet('idPago', null)
             ->call('enviar')
             ->assertHasErrors(['idPago' => 'required']);
+    }
+
+    public function test_el_asistente_pide_cada_paso_completo(): void
+    {
+        $pago = $this->pago();
+        $this->en($this->estudiante);
+
+        Livewire::test(NuevaSolicitud::class, ['tipo' => $this->egresado->id_tramite_tipo])
+            ->assertSet('paso', 1)
+            ->assertSee('Lo que necesitarás')
+            ->call('continuar')
+            ->assertSet('paso', 2)
+            ->assertSee('1 de 3 listos')
+            // Sin los documentos no avanza
+            ->call('continuar')
+            ->assertHasErrors(['archivos.solicitud' => 'required', 'archivos.record' => 'required'])
+            ->assertSet('paso', 2)
+            ->set('archivos.solicitud', $this->pdf('solicitud.pdf'))
+            ->set('archivos.record', $this->pdf('record.pdf'))
+            ->assertSee('Todo listo')
+            ->call('continuar')
+            ->assertSet('paso', 3)
+            ->assertSee('Revisa y envía')
+            ->assertSee('Operación '.$pago->pago_operacion)
+            ->assertSee('record.pdf')
+            ->call('atras')
+            ->assertSet('paso', 2)
+            ->assertSee('3 de 3 listos');
+    }
+
+    public function test_mis_tramites_muestra_el_avance_y_lo_que_espera_del_estudiante(): void
+    {
+        $expediente = $this->flujo->recibir($this->registrar(), $this->secretaria);
+
+        $this->conSesion($this->estudiante, AccesoEstudiante::GUARD)
+            ->get(route('tramite.estudiante.inicio'))
+            ->assertOk()
+            ->assertSee('Etapa 3 de 7 · Revisión académica')
+            ->assertSee('Coordinación Académica revisa tus documentos.')
+            ->assertDontSee('Corrige tu solicitud');
+
+        $this->flujo->observar($expediente, $this->coordinador, 'Falta la firma en el récord académico.');
+        $this->get(route('tramite.estudiante.inicio'))
+            ->assertOk()
+            ->assertSee('Corrige tu solicitud '.$expediente->codigo)
+            ->assertSee('«Falta la firma en el récord académico.»', false)
+            ->assertSee('¿Necesitas otra constancia?');
     }
 
     public function test_cada_uno_ve_en_su_inicio_lo_que_le_toca(): void
@@ -145,7 +223,7 @@ class PantallasTest extends TestCase
             ->assertSet('pestana', 'revisar')
             ->assertSee($codigo)
             ->assertSee('Revisar')
-            ->assertSeeInOrder(['Por revisar', 'Por informar', 'Observados', 'Atendidos'])
+            ->assertSeeInOrder(['Por revisar', 'Por informar', 'Esperan corrección', 'Atendidos'])
             ->assertDontSee('Con deuda')
             ->set('buscar', 'no-existe-'.$codigo)
             ->assertDontSee($codigo)
@@ -235,7 +313,7 @@ class PantallasTest extends TestCase
         // Coordinación observa: la observación es obligatoria
         $this->en($this->coordinador);
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
-            ->assertSee('Revisión académica.')
+            ->assertSee('Revisa los documentos y aprueba u observa')
             ->call('abrir', 'observar')
             ->set('texto', 'Corto')
             ->call('enviar')
@@ -262,6 +340,7 @@ class PantallasTest extends TestCase
         $this->en($this->coordinador);
         $porRevisar = app(Colas::class)->porBandeja($this->coordinador)['evaluacion'];
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+            ->assertSee('Revisa la corrección y aprueba u observa')
             ->call('aprobar')
             ->assertDispatchedBrowserEvent('tramite-pendientes', fn ($evento, $datos) => $datos['bandejas']['evaluacion'] === $porRevisar - 1);
         $this->assertEstado(EstadoExpediente::RevisionPagos, $expediente);
@@ -269,7 +348,7 @@ class PantallasTest extends TestCase
         // Contabilidad registra una deuda: saldo y detalle obligatorios
         $this->en($this->contable);
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
-            ->assertSee('Revisión de pagos.')
+            ->assertSee('Verifica sus pagos y genera el informe')
             ->call('abrir', 'con-deuda')
             ->set('monto', 'abc')
             ->set('texto', 'Corto')
@@ -279,7 +358,8 @@ class PantallasTest extends TestCase
             ->set('texto', 'Pensiones de enseñanza del ciclo 2025-II.')
             ->call('enviar')
             ->assertHasNoErrors()
-            ->assertSet('formulario', null);
+            ->assertSet('formulario', null)
+            ->assertSee('Informe de deuda');
         $this->assertEstado(EstadoExpediente::ConDeuda, $expediente);
         $this->assertSame('450.50', $expediente->fresh()->evaluaciones->firstWhere('estado.value', 'con_deuda')->monto_deuda);
         Event::assertDispatched(ExpedienteConDeuda::class);
@@ -287,8 +367,8 @@ class PantallasTest extends TestCase
         // El estudiante ve su deuda y avisa que pagó
         $this->en($this->estudiante);
         Livewire::test(DetalleDelEstudiante::class, ['expediente' => $expediente->fresh()])
-            ->assertSee('Tienes un saldo pendiente')
-            ->assertSee('S/ 450.50')
+            ->assertSee('Contabilidad encontró un saldo pendiente de S/ 450.50')
+            ->assertSee('Ya pagué: avisar a Contabilidad')
             ->set('comentario', 'Pagué en el banco.')
             ->call('avisarPago')
             ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['tipo'] === 'success');
@@ -297,14 +377,35 @@ class PantallasTest extends TestCase
         $this->en($this->contable);
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
             ->assertSee('avisó que ya pagó su deuda')
-            ->call('sinDeuda');
+            ->call('abrir', 'sin-deuda')
+            ->assertSee('Número del informe')
+            ->assertSet('informe.fecha', now()->toDateString())
+            ->set('informe.conclusion', '')
+            ->set('informe.fecha', now()->addDay()->toDateString())
+            ->call('enviar')
+            ->assertHasErrors(['informe.conclusion' => 'required', 'informe.fecha' => 'before_or_equal'])
+            ->set('informe.conclusion', 'No mantiene deuda con la Escuela de Posgrado.')
+            ->set('informe.fecha', now()->toDateString())
+            ->call('vistaPrevia')
+            ->assertDispatchedBrowserEvent('tramite-vista-previa', fn ($evento, $datos) => $datos['titulo'] === 'Informe de no adeudo'
+                && str_contains($datos['html'], 'VISTA PREVIA') && str_contains($datos['html'], 'No mantiene deuda con la Escuela de Posgrado.'))
+            ->call('enviar')
+            ->assertHasNoErrors()
+            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => str_starts_with($datos['mensaje'], 'Se generó el Informe de no adeudo Nº'));
         $this->assertEstado(EstadoExpediente::EnInforme, $expediente);
+        $this->assertSame('No mantiene deuda con la Escuela de Posgrado.', $expediente->fresh()->informes->last()->conclusion);
 
         $this->en($this->coordinador);
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
-            ->assertSee('Informe para Dirección.')
-            ->call('informar');
+            ->assertSee('Emite el informe para la constancia')
+            ->call('abrir', 'informe')
+            ->call('enviar')
+            ->assertHasErrors(['informe.confirmado' => 'accepted'])
+            ->set('informe.confirmado', true)
+            ->call('enviar')
+            ->assertHasNoErrors();
         $this->assertEstado(EstadoExpediente::PorEmitir, $expediente);
+        $this->assertSame(['deuda', 'no_adeudo', 'direccion'], $expediente->fresh()->informes->pluck('clase.value')->all());
 
         $this->en($this->secretaria);
         $nombre = mb_convert_case(mb_strtolower($expediente->persona->nombre_completo), MB_CASE_TITLE);
@@ -339,12 +440,12 @@ class PantallasTest extends TestCase
         $this->en($this->contable);
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
             ->assertDontSee('No tiene deuda')
-            ->call('sinDeuda')
-            ->assertDispatchedBrowserEvent('toast', $aviso);
+            ->call('abrir', 'sin-deuda')
+            ->assertSet('formulario', null);
         $this->en($this->coordinador);
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
-            ->call('informar')
-            ->assertDispatchedBrowserEvent('toast', $aviso);
+            ->call('abrir', 'informe')
+            ->assertSet('formulario', null);
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
             ->assertDontSee('Anular expediente')
             ->call('abrir', 'anular')
@@ -405,8 +506,10 @@ class PantallasTest extends TestCase
 
         $this->get(route('tramite.estudiante.inicio'))
             ->assertOk()
-            ->assertSee('Hacer mi primera solicitud')
+            ->assertSee('¿Qué constancia necesitas?')
             ->assertSee('Constancias que puedes pedir')
+            ->assertSee('Cómo funciona')
+            ->assertSee(route('tramite.estudiante.nueva', ['tipo' => $this->egresado->id_tramite_tipo]), false)
             ->assertSee($this->egresado->nombre)
             ->assertSee('S/ 70.00');
     }

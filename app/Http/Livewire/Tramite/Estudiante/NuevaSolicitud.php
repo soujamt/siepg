@@ -12,17 +12,21 @@ use App\Models\UsuarioEstudiante;
 use App\Services\Tramite\FlujoExpediente;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 
 /**
- * Nueva solicitud del estudiante: elige la constancia, el pago ya validado por Contabilidad y adjunta
- * el PDF de cada requisito. FlujoExpediente::registrar hace las validaciones de fondo.
+ * Nueva solicitud del estudiante, en tres pasos: 1) elige la constancia; 2) el pago ya validado por Contabilidad
+ * y el PDF de cada requisito; 3) revisa sus datos y la envía. FlujoExpediente::registrar hace las validaciones de fondo.
  */
 class NuevaSolicitud extends Component
 {
     use AuthorizesRequests;
     use WithFileUploads;
+
+    /** Paso del asistente: 1 constancia, 2 requisitos, 3 revisar y enviar. */
+    public int $paso = 1;
 
     public ?int $idTipo = null;
 
@@ -40,13 +44,16 @@ class NuevaSolicitud extends Component
 
     private ?Collection $programas = null;
 
-    public function mount(FlujoExpediente $flujo): void
+    /** Llega elegida la constancia de ?tipo= (desde Mis trámites), o la única que hay. */
+    public function mount(FlujoExpediente $flujo, ?int $tipo = null): void
     {
         $this->authorize('create', Expediente::class);
 
-        $this->idTipo = $this->tipos()->first()?->id_tramite_tipo;
+        $tipos = $this->tipos();
+        $this->idTipo = $tipos->firstWhere('id_tramite_tipo', $tipo)?->id_tramite_tipo
+            ?? ($tipos->count() === 1 ? $tipos->first()->id_tramite_tipo : null);
         $this->idAdmitido = $this->admitidos()->first()?->id_admitido;
-        $this->elegirPago($flujo);
+        $this->pagoMasReciente($flujo);
     }
 
     public function elegirTipo(int $idTipo, FlujoExpediente $flujo): void
@@ -58,8 +65,43 @@ class NuevaSolicitud extends Component
         $this->idTipo = $idTipo;
         // Se quitan los archivos de requisitos que esta constancia no pide
         $this->archivos = array_intersect_key($this->archivos, array_flip($this->requisitos()->pluck('codigo')->all()));
-        $this->elegirPago($flujo);
+        $this->pagoMasReciente($flujo);
         $this->resetErrorBag();
+    }
+
+    public function elegirPago(int $idPago, FlujoExpediente $flujo): void
+    {
+        $tipo = $this->tipo();
+
+        if ($tipo && $flujo->pagosDisponibles($this->estudiante(), $tipo)->contains('id_pago', $idPago)) {
+            $this->idPago = $idPago;
+            $this->resetErrorBag('idPago');
+        }
+    }
+
+    /** Pasa al paso siguiente si el actual está completo. */
+    public function continuar(): void
+    {
+        if ($this->paso === 1) {
+            if ($this->tipo() === null) {
+                $this->addError('idTipo', 'Elige la constancia que necesitas.');
+
+                return;
+            }
+            $this->paso = 2;
+        } elseif ($this->paso === 2) {
+            $this->validarRequisitos();
+            $this->paso = 3;
+        }
+
+        $this->dispatchBrowserEvent('tramite-arriba');
+    }
+
+    public function atras(): void
+    {
+        $this->paso = max(1, $this->paso - 1);
+        $this->resetErrorBag();
+        $this->dispatchBrowserEvent('tramite-arriba');
     }
 
     /** Revisa cada PDF apenas termina de subir. */
@@ -92,13 +134,16 @@ class NuevaSolicitud extends Component
             return $this->avisar('error', 'Elige el tipo de constancia.');
         }
 
-        $reglas = ['idPago' => ['required'], 'comentario' => ['nullable', 'string', 'max:500']];
-        $nombres = ['idPago' => 'pago', 'comentario' => 'comentario'];
-        foreach ($this->requisitos() as $requisito) {
-            $reglas["archivos.{$requisito->codigo}"] = ['required', ...$this->reglaArchivo($requisito)["archivos.{$requisito->codigo}"]];
-            $nombres["archivos.{$requisito->codigo}"] = mb_strtolower($requisito->nombre);
+        $this->validate(['comentario' => ['nullable', 'string', 'max:500']]);
+
+        try {
+            $this->validarRequisitos();
+        } catch (ValidationException $e) {
+            // Lo que falta está en el paso 2: se vuelve ahí para corregirlo
+            $this->paso = 2;
+
+            throw $e;
         }
-        $this->validate($reglas, ['idPago.required' => 'Elige el pago con el que pagaste esta constancia.'], $nombres);
 
         $estudiante = $this->estudiante();
         $admitido = $this->admitidos()->firstWhere('id_admitido', $this->idAdmitido);
@@ -128,15 +173,20 @@ class NuevaSolicitud extends Component
         $tipo = $this->tipo();
         $requisitos = $this->requisitos();
         $pagos = $tipo ? $flujo->pagosDisponibles($this->estudiante(), $tipo) : collect();
-        $faltan = $requisitos->reject(fn (Requisito $r) => isset($this->archivos[$r->codigo]))->pluck('nombre');
+        $listos = $requisitos->filter(fn (Requisito $r) => isset($this->archivos[$r->codigo]))->count();
 
         return view('tramite.livewire.estudiante.nueva-solicitud', [
             'tipos' => $this->tipos(),
             'tipo' => $tipo,
             'requisitos' => $requisitos,
             'admitidos' => $this->admitidos(),
+            'admitido' => $this->admitidos()->firstWhere('id_admitido', $this->idAdmitido),
+            'persona' => $this->estudiante()->persona,
             'pagos' => $pagos,
-            'faltan' => $faltan,
+            'pago' => $pagos->firstWhere('id_pago', $this->idPago),
+            // El pago cuenta como un requisito más
+            'listos' => $listos + ($pagos->contains('id_pago', $this->idPago) ? 1 : 0),
+            'total' => $requisitos->count() + 1,
         ]);
     }
 
@@ -174,8 +224,24 @@ class NuevaSolicitud extends Component
             ->get();
     }
 
+    /** Pago y PDF de cada requisito; con el programa si tiene más de uno. */
+    private function validarRequisitos(): void
+    {
+        $reglas = ['idPago' => ['required'], 'idAdmitido' => ['required']];
+        $nombres = ['idPago' => 'pago', 'idAdmitido' => 'programa'];
+        foreach ($this->requisitos() as $requisito) {
+            $reglas["archivos.{$requisito->codigo}"] = ['required', ...$this->reglaArchivo($requisito)["archivos.{$requisito->codigo}"]];
+            $nombres["archivos.{$requisito->codigo}"] = mb_strtolower($requisito->nombre);
+        }
+
+        $this->validate($reglas, [
+            'idPago.required' => 'Elige el pago con el que pagaste esta constancia.',
+            'archivos.*.required' => 'Adjunta este documento en PDF.',
+        ], $nombres);
+    }
+
     /** Elige el pago más reciente que sirve para la constancia elegida. */
-    private function elegirPago(FlujoExpediente $flujo): void
+    private function pagoMasReciente(FlujoExpediente $flujo): void
     {
         $tipo = $this->tipo();
         $this->idPago = $tipo ? $flujo->pagosDisponibles($this->estudiante(), $tipo)->first()?->id_pago : null;

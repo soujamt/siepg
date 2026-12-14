@@ -22,7 +22,8 @@
     </table>
 
     <p style="margin: 16px 0 0;">
-        Puedes recogerla en Secretaría Académica de la Escuela de Posgrado.
+        Puedes recogerla en Secretaría Académica de la Escuela de Posgrado. Lleva tu documento de identidad;
+        si va otra persona, Secretaría anotará su nombre y documento.
     </p>
 @endsection
 

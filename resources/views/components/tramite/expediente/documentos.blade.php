@@ -3,14 +3,14 @@
     Uso: <x-tramite.expediente.documentos :expediente="$expediente" ruta="tramite.personal.documento" />
     (usa documentos.requisito y tipo.requisitos; la ruta abre el PDF con su política de acceso)
 --}}
-@props(['expediente', 'ruta'])
+@props(['expediente', 'ruta', 'titulo' => 'Documentos', 'subtitulo' => 'Guardados en privado'])
 @php
     // En el orden en que el tipo pide sus requisitos
     $orden = $expediente->tipo->requisitos->pluck('id_tramite_requisito')->flip();
     $porRequisito = $expediente->documentos->sortByDesc('version')->groupBy('id_tramite_requisito')
         ->sortBy(fn ($versiones, $idRequisito) => $orden[$idRequisito] ?? PHP_INT_MAX);
 @endphp
-<x-tramite.tarjeta titulo="Documentos" subtitulo="Guardados en privado">
+<x-tramite.tarjeta :titulo="$titulo" :subtitulo="$subtitulo" icono="file-detail" tono="tono-rojo">
     <div class="d-flex flex-column gap-3">
         @foreach ($porRequisito as $versiones)
             @php($documento = $versiones->firstWhere('vigente', true) ?? $versiones->first())

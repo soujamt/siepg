@@ -13,7 +13,6 @@
         'credit-card' => 'Tarjeta',
     ];
     $nombreVista = trim($nombre) !== '' ? trim($nombre) : 'Nombre de la constancia';
-    $documentos = $elegidos->count() === 1 ? '1 documento' : $elegidos->count().' documentos';
 @endphp
 <div>
     <div class="tramite-nota mb-6">
@@ -223,29 +222,14 @@
                     <div class="fs-7 fw-bold text-uppercase text-gray-700 mb-3">Así la ve el estudiante</div>
                     <div class="row g-4" aria-hidden="true">
                         <div class="col-sm-6">
-                            <div class="fs-8 fw-semibold tramite-sub mb-2">En su inicio</div>
-                            <div class="card card-flush h-100 tramite-tipo-disponible">
-                                <div class="card-body d-flex flex-column gap-2 p-5">
-                                    <x-tramite.icon :name="$icono" class="fs-2x {{ $tono }} tramite-texto mb-1 align-self-start" />
-                                    <span class="fs-6 fw-bold text-gray-900">{{ $nombreVista }}</span>
-                                    @if ($concepto)
-                                        <span class="fs-4 fw-bold text-gray-800">{{ $soles($concepto->concepto_pago_monto) }}</span>
-                                    @endif
-                                    @if (trim($descripcion) !== '')
-                                        <span class="fs-7 fw-semibold text-gray-700">{{ trim($descripcion) }}</span>
-                                    @endif
-                                </div>
-                            </div>
+                            <div class="fs-8 fw-semibold tramite-sub mb-2">En Mis trámites</div>
+                            <x-tramite.tipo-opcion mini :nombre="$nombreVista" :texto="trim($descripcion)" :icono="$icono" :tono="$tono"
+                                :costo="$concepto?->concepto_pago_monto" :documentos="$elegidos->count()" />
                         </div>
                         <div class="col-sm-6">
-                            <div class="fs-8 fw-semibold tramite-sub mb-2">Al pedirla</div>
-                            <div class="btn btn-outline btn-outline-dashed tramite-tipo d-flex flex-column align-items-start text-start w-100 p-5 pe-none">
-                                <span class="d-flex align-items-center gap-2 fs-6 fw-bold text-gray-900">
-                                    <x-tramite.icon :name="$icono" class="fs-3 {{ $tono }} tramite-texto" />{{ $nombreVista }}
-                                </span>
-                                <span class="fs-2 fw-bold text-gray-900 my-2">{{ $concepto ? $soles($concepto->concepto_pago_monto) : 'S/ —' }}</span>
-                                <span class="fs-7 fw-semibold text-gray-700">{{ $documentos }} y el pago</span>
-                            </div>
+                            <div class="fs-8 fw-semibold tramite-sub mb-2">Al pedirla, elegida</div>
+                            <x-tramite.tipo-opcion elegida :nombre="$nombreVista" :texto="trim($descripcion)" :icono="$icono" :tono="$tono"
+                                :costo="$concepto?->concepto_pago_monto" :documentos="$elegidos->count()" />
                         </div>
                     </div>
 

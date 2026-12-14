@@ -121,6 +121,14 @@ class Expediente extends Model
             ->orderBy('id_tramite_movimiento');
     }
 
+    /** Informes de Contabilidad y Coordinación, del más antiguo al más reciente. */
+    public function informes(): HasMany
+    {
+        return $this->hasMany(Informe::class, 'id_tramite_expediente', 'id_tramite_expediente')
+            ->orderBy('created_at')
+            ->orderBy('id_tramite_informe');
+    }
+
     public function constancia(): HasOne
     {
         return $this->hasOne(Constancia::class, 'id_tramite_expediente', 'id_tramite_expediente');
@@ -275,6 +283,7 @@ class Expediente extends Model
             'documentos.requisito',
             'movimientos',
             'constancia',
+            'informes',
         ]);
     }
 
@@ -312,6 +321,20 @@ class Expediente extends Model
             EstadoExpediente::Observado, EstadoExpediente::ConDeuda => 'Estudiante',
             EstadoExpediente::Emitido => 'Firma del director',
             EstadoExpediente::Entregado, EstadoExpediente::Anulado => '—',
+        };
+    }
+
+    /** Quién lo tiene, para el personal: "Secretaría Académica", "El estudiante, para corregir", "Finalizado". */
+    public function loTiene(): string
+    {
+        return match ($this->estado) {
+            EstadoExpediente::Registrado, EstadoExpediente::PorEmitir, EstadoExpediente::Listo => 'Secretaría Académica',
+            EstadoExpediente::RevisionAcademica, EstadoExpediente::EnInforme => 'Coordinación Académica',
+            EstadoExpediente::RevisionPagos => 'Contabilidad',
+            EstadoExpediente::Observado => 'El estudiante, para corregir',
+            EstadoExpediente::ConDeuda => 'El estudiante, para pagar',
+            EstadoExpediente::Emitido => 'Secretaría · en firma del director',
+            EstadoExpediente::Entregado, EstadoExpediente::Anulado => 'Finalizado',
         };
     }
 
