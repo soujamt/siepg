@@ -6,17 +6,19 @@ use App\Events\Tramite\ConstanciaLista;
 use App\Events\Tramite\ExpedienteAnulado;
 use App\Events\Tramite\ExpedienteObservado;
 use App\Http\Middleware\Tramite\AccesoPersonal;
+use App\Models\Tramite\Ajuste;
 use App\Models\Tramite\Constancia;
 use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
 use App\Services\Tramite\ConstanciaPdf;
+use App\Services\Tramite\PlantillaConstancia;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
-/** PDF provisional de la constancia, que Secretaría imprime para la firma del director. */
+/** PDF de la constancia, que Secretaría imprime para la firma del director, y el texto de cada tipo. */
 class ConstanciaPdfTest extends TestCase
 {
     use DatabaseTransactions;
@@ -72,21 +74,25 @@ class ConstanciaPdfTest extends TestCase
         $persona = $this->admitido->persona;
         $html = $this->texto($constancia);
 
+        $this->assertMatchesRegularExpression('/^C2031-\d{4}$/', $constancia->numero);
         $this->assertStringContainsString('CONSTANCIA DE EGRESADO', $html);
-        $this->assertStringContainsString("N° {$constancia->numero}", $html);
-        $this->assertStringContainsString(e(mb_strtoupper("{$persona->apellido_paterno} {$persona->apellido_materno}, {$persona->nombre}")), $html);
-        $this->assertStringContainsString("N° {$persona->numero_documento} y código de matrícula N° {$this->admitido->admitido_codigo}", $html);
+        $this->assertStringContainsString('HACE CONSTAR QUE:', $html);
+        $this->assertStringContainsString("<div class=\"codigo\">{$constancia->numero}</div>", $html);
+        $this->assertStringContainsString('<strong>'.e(mb_strtoupper("{$persona->apellido_paterno} {$persona->apellido_materno}, {$persona->nombre}")).'</strong>', $html);
+        $this->assertStringContainsString("con código de matrícula N°&nbsp;{$this->admitido->admitido_codigo}", $html);
         $this->assertStringContainsString('ha culminado satisfactoriamente su plan de estudios', $html);
-        $this->assertStringContainsString('Pucallpa, 14 de mayo de 2031', $html);
-        $this->assertStringContainsString("Expediente {$constancia->expediente->codigo}", $html);
+        $this->assertStringContainsString('Pucallpa, 14 de mayo del 2031', $html);
 
         $femenina = (int) $persona->id_genero === 2;
-        $this->assertStringContainsString($femenina ? 'identificada con' : 'identificado con', $html);
-        $this->assertStringContainsString($femenina ? 'EGRESADA' : 'EGRESADO</strong>', $html);
+        $this->assertStringContainsString($femenina ? '<strong class="subrayado">EGRESADA</strong>' : '<strong class="subrayado">EGRESADO</strong>', $html);
         $this->assertStringContainsString($femenina ? 'solicitud de la interesada' : 'solicitud del interesado', $html);
 
         $constancia->expediente->persona->id_genero = $femenina ? 1 : 2;
-        $this->assertStringContainsString($femenina ? 'identificado con' : 'identificada con', $this->texto($constancia));
+        $this->assertStringContainsString($femenina ? 'EGRESADO' : 'EGRESADA', $this->texto($constancia));
+
+        // Firma el director que registró Administración
+        Ajuste::guardar(Ajuste::DIRECTOR_NOMBRE, 'Director de Prueba', $this->administrador());
+        $this->assertStringContainsString('<div class="firma-linea">Director de Prueba</div>', $this->texto($constancia));
 
         // Un tipo creado en el mantenedor, sin texto propio, usa el general
         $constancia->expediente->tipo->forceFill(['codigo' => 'ordendemerito', 'nombre' => 'Constancia de orden de mérito']);
@@ -94,6 +100,36 @@ class ConstanciaPdfTest extends TestCase
         $this->assertStringContainsString('CONSTANCIA DE ORDEN DE MÉRITO', $html);
         $this->assertStringContainsString('es estudiante', $html);
         $this->assertStringNotContainsString('ha culminado', $html);
+
+        // Con el texto que escribió Administración
+        $constancia->expediente->tipo->forceFill(['plantilla' => '[ESTUDIANTE] tiene _primer puesto_ en [PROGRAMA].']);
+        $this->assertStringContainsString('tiene <strong class="subrayado">primer puesto</strong> en', $this->texto($constancia));
+    }
+
+    public function test_la_plantilla_pone_los_datos_con_sus_articulos(): void
+    {
+        $datos = [
+            'estudiante' => 'PÉREZ <SOTO>, ANA', 'codigo' => '123', 'femenino' => false, 'semestre' => null, 'admision' => '2025-I',
+            'programa' => ['nombre' => 'DOCTORADO EN EDUCACION', 'articulo' => 'el'],
+        ];
+        $texto = '[ESTUDIANTE], [EX ALUMNO/A] de [PROGRAMA], ingresó a [PROGRAMA] en [ADMISIÓN], es EGRESAD[O/A] y matriculad[O/A] en [SEMESTRE].';
+
+        $html = PlantillaConstancia::html($texto, $datos);
+        $this->assertStringContainsString('<strong>PÉREZ &lt;SOTO&gt;, ANA</strong>, ex alumno del <strong>DOCTORADO EN EDUCACION</strong>', $html);
+        $this->assertStringContainsString('ingresó al <strong>DOCTORADO EN EDUCACION</strong> en 2025-I', $html);
+        $this->assertStringContainsString('es EGRESADO y matriculado en <span class="falta">(semestre sin registrar)</span>', $html);
+
+        $datos['programa'] = ['nombre' => 'MAESTRÍA EN GESTIÓN PÚBLICA', 'articulo' => 'la'];
+        $datos['femenino'] = true;
+        $html = PlantillaConstancia::html($texto, $datos);
+        $this->assertStringContainsString('ex alumna de la <strong>MAESTRÍA EN GESTIÓN PÚBLICA</strong>, ingresó a la <strong>', $html);
+        $this->assertStringContainsString('es EGRESADA y matriculada', $html);
+
+        $this->assertSame(['[DNI]', '[Programa]'], PlantillaConstancia::desconocidos('[ESTUDIANTE] con [DNI] de [Programa] y [PROGRAMA]'));
+        $this->assertSame('2026-II', ConstanciaPdf::periodo('ADMISION 2026 - 2'));
+        $this->assertSame('2025-I', ConstanciaPdf::periodo('ADMISION 2025 - I'));
+        $this->assertSame('2024-I', ConstanciaPdf::periodo('2024 - 1'));
+        $this->assertNull(ConstanciaPdf::periodo(null));
     }
 
     /* ------------------------------------------------------------------ Apoyo */

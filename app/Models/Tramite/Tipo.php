@@ -3,6 +3,7 @@
 namespace App\Models\Tramite;
 
 use App\Models\ConceptoPago;
+use App\Services\Tramite\PlantillaConstancia;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
@@ -43,6 +44,7 @@ class Tipo extends Model
         'codigo',
         'nombre',
         'descripcion',
+        'plantilla',
         'icono',
         'color',
         'id_concepto_pago',
@@ -142,5 +144,11 @@ class Tipo extends Model
             },
             $this->requisitos()->exists() ? null : 'al menos un requisito',
         ]));
+    }
+
+    /** Texto de la constancia (después de «HACE CONSTAR QUE:»): el que editó Administración, o el predeterminado. */
+    public function textoConstancia(): string
+    {
+        return filled($this->plantilla) ? $this->plantilla : PlantillaConstancia::predeterminada($this->codigo);
     }
 }

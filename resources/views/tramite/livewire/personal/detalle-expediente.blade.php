@@ -267,7 +267,7 @@
         x-on:tramite-vista-previa.window="titulo = $event.detail.titulo; html = $event.detail.html; tramite.modal('modalVistaPrevia', 'abrir')">
         <x-tramite.modal id="modalVistaPrevia" icono="eye" titulo="Vista previa del informe" ancho="mw-900px">
             <p class="text-gray-700 fs-7 mb-4">Así quedará el <span x-text="titulo.toLowerCase()"></span> con lo que escribiste. Aún no se guarda ni se reserva el número.</p>
-            <iframe class="tramite-vista-previa" title="Vista previa del informe" sandbox="allow-same-origin" x-bind:srcdoc="html"></iframe>
+            <iframe class="tramite-informe-vista" title="Vista previa del informe" sandbox="allow-same-origin" x-bind:srcdoc="html"></iframe>
             <x-slot name="pie">
                 <x-tramite.boton color="light" data-bs-dismiss="modal" :livewire="false">Cerrar</x-tramite.boton>
             </x-slot>

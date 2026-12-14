@@ -6,6 +6,7 @@ use App\Models\ConceptoPago;
 use App\Models\Tramite\Requisito;
 use App\Models\Tramite\Tipo;
 use App\Services\Tramite\ConstanciaPdf;
+use App\Services\Tramite\PlantillaConstancia;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\DB;
@@ -15,13 +16,14 @@ use Livewire\Component;
 
 /**
  * Crear o editar un tipo de constancia, solo Administración (TipoPolicy). A la izquierda los datos (lo que ve el
- * estudiante, el costo, los requisitos en el orden en que se piden, las áreas que la evalúan y si está publicada);
+ * estudiante, el costo, los requisitos en el orden en que se piden, el texto de la constancia y si está publicada);
  * a la derecha, la vista previa de su tarjeta y de la constancia con datos de ejemplo.
  *
  * El color no se elige: a un tipo nuevo le toca el primero libre (Tipo::colorLibre) y es el mismo en su tarjeta, en
- * los filtros y en el gráfico de reportes. El texto de la constancia sigue en tramite/pdf/textos (provisional hasta
- * el nuevo formato). Los cambios valen para las solicitudes nuevas: las que ya están en trámite conservan sus
- * documentos (Expediente::requisitosPedidos).
+ * los filtros y en el gráfico de reportes. El texto de la constancia lleva los datos entre corchetes
+ * (PlantillaConstancia); si queda igual al predeterminado no se guarda, así sigue al predeterminado.
+ * Los cambios valen para las solicitudes nuevas: las que ya están en trámite conservan sus documentos
+ * (Expediente::requisitosPedidos); la constancia sí sale con el texto vigente al imprimirla.
  */
 class EditarTipo extends Component
 {
@@ -49,6 +51,9 @@ class EditarTipo extends Component
 
     public bool $activo = false;
 
+    /** Texto de la constancia, con los datos entre corchetes. */
+    public string $plantilla = '';
+
     public function mount(?Tipo $tipo = null): void
     {
         if ($tipo?->exists) {
@@ -62,12 +67,14 @@ class EditarTipo extends Component
             $this->idConceptoPago = $tipo->id_concepto_pago !== null ? (string) $tipo->id_concepto_pago : null;
             $this->requisitos = $tipo->requisitos->pluck('id_tramite_requisito')->map(fn ($id) => (int) $id)->all();
             $this->activo = $tipo->activo;
+            $this->plantilla = $tipo->textoConstancia();
 
             return;
         }
 
         $this->authorize('create', Tipo::class);
         $this->icono = Tipo::ICONOS[0];
+        $this->plantilla = PlantillaConstancia::GENERAL;
         $this->requisitos = Requisito::query()->activos()->whereIn('codigo', self::REQUISITOS_COMUNES)
             ->orderBy('id_tramite_requisito')->pluck('id_tramite_requisito')->map(fn ($id) => (int) $id)->all();
     }
@@ -81,6 +88,25 @@ class EditarTipo extends Component
     public function updatedIdConceptoPago(): void
     {
         $this->resetErrorBag('idConceptoPago');
+    }
+
+    /** Avisa al escribir si hay un dato entre corchetes que no existe. */
+    public function updatedPlantilla(): void
+    {
+        $this->resetErrorBag('plantilla');
+        $desconocidos = PlantillaConstancia::desconocidos($this->plantilla);
+
+        if ($desconocidos !== []) {
+            $this->addError('plantilla', $this->mensajeDesconocidos($desconocidos));
+        }
+    }
+
+    /** Vuelve al texto predeterminado del tipo. */
+    public function textoPredeterminado(): void
+    {
+        $codigo = $this->idTipo !== null ? Tipo::query()->whereKey($this->idTipo)->value('codigo') : null;
+        $this->plantilla = PlantillaConstancia::predeterminada($codigo);
+        $this->resetErrorBag('plantilla');
     }
 
     public function elegirIcono(string $icono): void
@@ -123,6 +149,7 @@ class EditarTipo extends Component
 
         $this->nombre = trim($this->nombre);
         $this->descripcion = trim($this->descripcion);
+        $this->plantilla = trim(preg_replace('/[ \t]*\R[ \t]*/u', ' ', $this->plantilla));
         $this->codigo = $tipo ? $tipo->codigo : trim($this->codigo);
         $this->requisitos = array_values(array_unique(array_map('intval', $this->requisitos)));
 
@@ -137,7 +164,14 @@ class EditarTipo extends Component
             'icono' => 'ícono',
             'idConceptoPago' => 'concepto de pago',
             'requisitos' => 'requisitos',
+            'plantilla' => 'texto de la constancia',
         ]);
+
+        if (($desconocidos = PlantillaConstancia::desconocidos($this->plantilla)) !== []) {
+            $this->addError('plantilla', $this->mensajeDesconocidos($desconocidos));
+
+            return null;
+        }
 
         $tipo = DB::transaction(function () use ($tipo) {
             $tipo ??= new Tipo([
@@ -151,6 +185,8 @@ class EditarTipo extends Component
                 'icono' => $this->icono,
                 'id_concepto_pago' => filled($this->idConceptoPago) ? (int) $this->idConceptoPago : null,
                 'activo' => $this->activo,
+                // Igual al predeterminado no se guarda: así sigue al predeterminado si cambia
+                'plantilla' => $this->plantilla !== PlantillaConstancia::predeterminada($tipo->codigo) ? $this->plantilla : null,
             ]);
             $tipo->color ??= Tipo::colorLibre($tipo->id_tramite_tipo);
             $tipo->save();
@@ -196,7 +232,10 @@ class EditarTipo extends Component
                     ->when($this->idTipo, fn (Builder $q, int $id) => $q->whereKeyNot($id))
                     ->pluck('nombre')->all()
                 : [],
-            'constancia' => $pdf->ejemplo(trim($this->nombre) !== '' ? trim($this->nombre) : 'Constancia', $tipo?->codigo ?? ''),
+            'constancia' => $pdf->ejemplo(trim($this->nombre) !== '' ? trim($this->nombre) : 'Constancia', $this->plantilla),
+            'datosPlantilla' => PlantillaConstancia::DATOS,
+            'parrafo' => PlantillaConstancia::html($this->plantilla, PlantillaConstancia::ejemplo()),
+            'esPredeterminado' => trim($this->plantilla) === PlantillaConstancia::predeterminada($tipo?->codigo),
         ]);
     }
 
@@ -219,6 +258,7 @@ class EditarTipo extends Component
             'requisitos' => ['required', 'array', 'min:1'],
             'requisitos.*' => [Rule::exists('tramite_requisito', 'id_tramite_requisito')->where('activo', true)],
             'activo' => ['boolean'],
+            'plantilla' => ['required', 'string', 'max:1500', 'regex:/\[ESTUDIANTE\]/u'],
         ];
     }
 
@@ -228,7 +268,15 @@ class EditarTipo extends Component
             'codigo.regex' => 'Usa solo letras minúsculas y números, sin espacios ni tildes.',
             'idConceptoPago.required' => 'Para publicarla, elige su concepto de pago.',
             'requisitos.required' => 'Agrega al menos un requisito.',
+            'plantilla.required' => 'Escribe el texto de la constancia.',
+            'plantilla.regex' => 'El texto debe llevar [ESTUDIANTE], para que salga el nombre de quien la pide.',
         ];
+    }
+
+    private function mensajeDesconocidos(array $desconocidos): string
+    {
+        return (count($desconocidos) === 1 ? 'Este dato no existe: ' : 'Estos datos no existen: ').implode(', ', $desconocidos)
+            .'. Usa los botones de «Insertar un dato».';
     }
 
     /** "Constancia de no adeudo" → "noadeudo"; si ya existe, le agrega un número. */

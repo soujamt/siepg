@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
- * Constancia emitida para un expediente, con su número por año (039-2026-EPG).
+ * Constancia emitida para un expediente, con su número por año (C2026-0039).
  * ruta_pdf es relativa al disco privado del módulo.
  *
  * Su situación es el estado del expediente: en firma, lista para recoger, entregada o anulada

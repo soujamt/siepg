@@ -173,6 +173,62 @@
                 </div>
             </div>
 
+            {{-- Texto de la constancia --}}
+            <div class="card card-flush">
+                <div class="card-header pt-6 align-items-start flex-nowrap gap-4">
+                    <span class="tramite-simbolo tramite-simbolo-sm tono-gris"><x-tramite.icon name="pen" /></span>
+                    <div class="card-title flex-column align-items-start flex-grow-1 min-w-0 m-0">
+                        <h2 class="fw-bold fs-4 text-gray-900 mb-1">Texto de la constancia</h2>
+                        <span class="fs-7 tramite-sub fw-semibold">A la derecha, con los datos de una estudiante ficticia</span>
+                    </div>
+                </div>
+                <div class="card-body pt-4">
+                    <p class="fs-7 tramite-sub mb-3">Va después de «HACE CONSTAR QUE:». Las cuatro constancias usan el formato de la de
+                        no adeudo; solo cambia este texto.</p>
+                    <label class="visually-hidden" for="tipo-plantilla">Texto de la constancia</label>
+                    <x-tramite.input id="tipo-plantilla" tipo="textarea" wire:model.debounce.600ms="plantilla" rows="6" maxlength="1500"
+                        class="tramite-plantilla" />
+                    @error('plantilla')
+                        <div class="invalid-feedback d-flex align-items-center gap-1">
+                            <x-tramite.icon name="info-circle" class="fs-6" />{{ $message }}
+                        </div>
+                    @enderror
+
+                    <div class="d-flex flex-wrap align-items-center gap-2 mt-3" x-data="{
+                        insertar(clave) {
+                            const campo = document.getElementById('tipo-plantilla');
+                            const desde = campo.selectionStart ?? campo.value.length;
+                            const hasta = campo.selectionEnd ?? desde;
+                            campo.value = campo.value.slice(0, desde) + clave + campo.value.slice(hasta);
+                            campo.dispatchEvent(new Event('input', { bubbles: true }));
+                            campo.focus();
+                            campo.setSelectionRange(desde + clave.length, desde + clave.length);
+                        }
+                    }">
+                        <span class="fs-7 fw-semibold text-gray-800 me-1">Insertar un dato:</span>
+                        @foreach ($datosPlantilla as $clave => [$descripcion, $ejemplo])
+                            <button type="button" class="tramite-chip tono-gris border-0 fs-8" x-on:click="insertar({{ Js::from($clave) }})"
+                                title="{{ $descripcion }}. Ejemplo: {{ $ejemplo }}">
+                                <x-tramite.icon name="plus" />{{ $clave }}
+                            </button>
+                        @endforeach
+                    </div>
+                    <div class="form-text mt-3">
+                        Lo que va entre corchetes se llena con los datos de cada estudiante; el nombre y el programa salen en negrita.
+                        Entre guiones bajos se subraya: _no adeuda_. [PROGRAMA] ya lleva su artículo: escribe «de [PROGRAMA]» y saldrá
+                        «de la MAESTRÍA…» o «del DOCTORADO…». [O/A] es la letra según el estudiante: EGRESAD[O/A].
+                    </div>
+                    <div class="fs-8 fw-bold text-uppercase text-gray-700 mt-5 mb-2">Así se lee, con una estudiante ficticia</div>
+                    <p class="tramite-plantilla-vista mb-0" wire:loading.class="opacity-50" wire:target="plantilla">{!! $parrafo !!}</p>
+                    @unless ($esPredeterminado)
+                        <button type="button" class="btn btn-sm btn-light fw-semibold d-inline-flex align-items-center gap-2 mt-4"
+                            wire:click="textoPredeterminado" wire:loading.attr="disabled" wire:target="textoPredeterminado">
+                            <x-tramite.icon name="undo" />Volver al texto predeterminado
+                        </button>
+                    @endunless
+                </div>
+            </div>
+
             {{-- Ruta --}}
             <div class="card card-flush">
                 <div class="card-header pt-6 align-items-start flex-nowrap gap-4">
@@ -244,7 +300,8 @@
                         <iframe srcdoc="{{ $constancia }}" sandbox="allow-same-origin" title="Vista previa de la constancia, con una estudiante ficticia" tabindex="-1"></iframe>
                     </div>
                     <p class="fs-7 tramite-sub mt-3 mb-0">
-                        Con una estudiante ficticia. El texto de cada constancia aún no se edita aquí: llegará con su nuevo formato.
+                        Con una estudiante ficticia y el director que registró Administración. Al imprimirla, el código de abajo es el
+                        número de la constancia y el espacio sobre la línea queda libre para la firma a mano.
                     </p>
                 </div>
             </div>

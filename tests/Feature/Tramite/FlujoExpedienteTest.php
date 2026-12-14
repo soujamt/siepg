@@ -89,7 +89,7 @@ class FlujoExpedienteTest extends TestCase
 
         $expediente = $this->flujo->emitir($expediente, $this->secretaria);
         $this->assertSame(EstadoExpediente::Emitido, $expediente->estado);
-        $this->assertMatchesRegularExpression('/^\d{3}-\d{4}-EPG$/', $expediente->constancia->numero);
+        $this->assertMatchesRegularExpression('/^C\d{4}-\d{4}$/', $expediente->constancia->numero);
 
         $expediente = $this->flujo->firmar($expediente, $this->secretaria);
         $this->assertSame(EstadoExpediente::Listo, $expediente->estado);

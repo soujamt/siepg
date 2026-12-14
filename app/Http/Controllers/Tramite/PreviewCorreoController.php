@@ -44,7 +44,7 @@ class PreviewCorreoController extends Controller
         $expediente = new Expediente(['codigo' => 'EXP-2026-0124']);
         $expediente->setRelation('tipo', new Tipo(['nombre' => 'Constancia de egresado']));
         $expediente->setRelation('persona', new Persona(['nombre' => 'ANA MARÍA', 'nombre_completo' => 'ANA MARÍA TORRES RÍOS']));
-        $expediente->setRelation('constancia', new Constancia(['numero' => '039-2026-EPG']));
+        $expediente->setRelation('constancia', new Constancia(['numero' => 'C2026-0039']));
 
         return $expediente;
     }

@@ -174,7 +174,7 @@ class CorreosTest extends TestCase
         $expediente = new Expediente(['codigo' => 'EXP-2026-0001']);
         $expediente->setRelation('tipo', new Tipo(['nombre' => 'Constancia de estudios']));
         $expediente->setRelation('persona', new Persona(['nombre' => 'JOSÉ ÁNGEL', 'nombre_completo' => 'JOSÉ ÁNGEL ÑAUPARI']));
-        $expediente->setRelation('constancia', new Constancia(['numero' => '001-2026-EPG']));
+        $expediente->setRelation('constancia', new Constancia(['numero' => 'C2026-0001']));
 
         (new ConstanciaListaMail($expediente))->assertSeeInHtml('Hola José Ángel:');
 

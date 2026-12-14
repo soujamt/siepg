@@ -1393,6 +1393,27 @@ details.tramite-datos-grafico > summary {
     pointer-events: none;
 }
 
+/* Editor de tipos: el párrafo de la constancia con datos de ejemplo, debajo del texto */
+.tramite-plantilla-vista {
+    padding: .9rem 1.1rem;
+    border: 1px dashed var(--bs-gray-300);
+    border-radius: .65rem;
+    background: var(--bs-gray-100);
+    color: var(--bs-gray-900);
+    font-size: .95rem;
+    line-height: 1.75;
+    text-align: justify;
+    overflow-wrap: anywhere;
+}
+
+.tramite-plantilla-vista .subrayado {
+    text-decoration: underline;
+}
+
+@media (max-width: 575.98px) {
+    .tramite-plantilla-vista { text-align: left; }
+}
+
 /* ---------- Reportes: filtros y gráfico por constancia ---------- */
 .tramite-filtros {
     display: flex;
@@ -1494,7 +1515,7 @@ details.tramite-datos-grafico > summary {
 }
 
 /* Vista previa de un informe (DetalleExpediente): la hoja en un iframe */
-.tramite-vista-previa {
+.tramite-informe-vista {
     display: block;
     width: 100%;
     height: min(72vh, 900px);

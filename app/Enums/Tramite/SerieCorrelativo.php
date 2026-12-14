@@ -15,12 +15,12 @@ enum SerieCorrelativo: string
     case InformeContabilidad = 'informe_contabilidad';
     case InformeCoordinacion = 'informe_coordinacion';
 
-    /** EXP-2026-0001 para expedientes, 039-2026-EPG para constancias y 012-2026-CONT-EPG para informes. */
+    /** EXP-2026-0001 para expedientes, C2026-0039 para constancias (como el ejemplo de la EPG) y 012-2026-CONT-EPG para informes. */
     public function formatear(int $anio, int $numero): string
     {
         return match ($this) {
             self::Expediente => sprintf('EXP-%d-%04d', $anio, $numero),
-            self::Constancia => sprintf('%03d-%d-EPG', $numero, $anio),
+            self::Constancia => sprintf('C%d-%04d', $anio, $numero),
             self::InformeContabilidad, self::InformeCoordinacion => sprintf('%03d-%d-%s-EPG', $numero, $anio, $this->sigla()),
         };
     }

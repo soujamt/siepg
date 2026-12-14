@@ -15,6 +15,7 @@ use App\Models\Tramite\Requisito;
 use App\Models\Tramite\Tipo;
 use App\Models\Usuario;
 use App\Models\UsuarioEstudiante;
+use App\Services\Tramite\PlantillaConstancia;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -198,6 +199,35 @@ class TiposTest extends TestCase
         // Un tipo nuevo, sin texto propio, usa el general
         $this->editor()->set('nombre', 'Constancia de orden de mérito')
             ->assertViewHas('constancia', fn (string $html) => str_contains($html, 'es estudiante de la'));
+    }
+
+    public function test_edita_el_texto_de_la_constancia(): void
+    {
+        $predeterminado = PlantillaConstancia::predeterminada('egresado');
+
+        $this->editor($this->egresado)
+            ->assertSet('plantilla', $predeterminado)
+            ->assertDontSee('Volver al texto predeterminado')
+            ->set('plantilla', '[ESTUDIANTE] con [DNI] de [PROGRAMA].')
+            ->assertHasErrors('plantilla')
+            ->assertSee('Este dato no existe: [DNI]')
+            ->set('plantilla', "[ESTUDIANTE], [EX ALUMNO/A] de [PROGRAMA],\n  tiene el _primer puesto_.")
+            ->assertHasNoErrors()
+            ->assertSee('Volver al texto predeterminado')
+            ->assertViewHas('constancia', fn (string $html) => str_contains($html, 'ex alumna de la <strong>MAESTRÍA EN GESTIÓN PÚBLICA</strong>')
+                && str_contains($html, '<strong class="subrayado">primer puesto</strong>'))
+            ->call('guardar')
+            ->assertHasNoErrors();
+        $this->assertSame('[ESTUDIANTE], [EX ALUMNO/A] de [PROGRAMA], tiene el _primer puesto_.', $this->egresado->fresh()->plantilla);
+
+        // Sin [ESTUDIANTE] no se guarda
+        $this->editor($this->egresado->fresh())->set('plantilla', 'Un texto sin nombre.')->call('guardar')
+            ->assertHasErrors(['plantilla' => 'regex']);
+
+        // Vuelve al predeterminado, que no se guarda: así lo sigue
+        $this->editor($this->egresado->fresh())->call('textoPredeterminado')->assertSet('plantilla', $predeterminado)
+            ->call('guardar')->assertHasNoErrors();
+        $this->assertNull($this->egresado->fresh()->plantilla);
     }
 
     public function test_publica_solo_lo_que_esta_completo(): void
