@@ -24,7 +24,6 @@
                             {{ $opcion->nombre }}
                         </span>
                         <span class="fs-2 fw-bold text-gray-900 my-2">S/ {{ number_format($opcion->costo, 2) }}</span>
-                        <span class="text-muted fs-7 fw-semibold">Revisa: {{ $opcion->areas->pluck('nombre')->join(', ', ' y ') }}</span>
                         <span class="text-muted fs-7 fw-semibold">
                             {{ $opcion->requisitos->count() === 1 ? '1 documento' : $opcion->requisitos->count() . ' documentos' }} y el pago
                         </span>

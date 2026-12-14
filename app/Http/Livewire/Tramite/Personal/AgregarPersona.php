@@ -31,11 +31,11 @@ class AgregarPersona extends Component
 
     /**
      * Lo que podrá hacer quien se agregue a cada área: lo que hoy permiten las políticas del módulo (SeccionPolicy,
-     * ExpedientePolicy). Las áreas que evalúan usan PODRA_EVALUADORA.
+     * ExpedientePolicy).
      */
     private const PODRA = [
         Area::SECRETARIA => [
-            'Recibir las solicitudes y derivarlas a las áreas que evalúan',
+            'Recibir las solicitudes y enviarlas a la revisión académica',
             'Generar las constancias y registrar su firma y entrega',
             'Ver todos los expedientes y anularlos',
             'Ver las constancias emitidas y los reportes',
@@ -46,11 +46,16 @@ class AgregarPersona extends Component
             'Cargar y cambiar las firmas de los responsables',
             'Ver todos los expedientes, las constancias emitidas y los reportes',
         ],
-    ];
-
-    private const PODRA_EVALUADORA = [
-        'Evaluar las solicitudes que le llegan: dar su conformidad u observar',
-        'Ver los expedientes que pasan por su área',
+        Area::COORDINACION => [
+            'Hacer la revisión académica: aprobar u observar para que el estudiante corrija',
+            'Hacer el informe para Dirección, después de la revisión de pagos',
+            'Ver los expedientes que pasan por su área',
+        ],
+        Area::CONTABILIDAD => [
+            'Revisar los pagos: sin deuda, o con deuda y el saldo que debe pagar el estudiante',
+            'Dar por pagada la deuda cuando el pago esté validado',
+            'Ver los expedientes que pasan por su área',
+        ],
     ];
 
     /** Código del área elegida. Llega en ?area= desde la tarjeta del área. */
@@ -193,7 +198,7 @@ class AgregarPersona extends Component
             'responsableActual' => $elegida?->id_usuario_responsable
                 ? $miembros[$elegida->codigo]->firstWhere('id', (int) $elegida->id_usuario_responsable)['nombre'] ?? null
                 : null,
-            'podra' => $elegida ? (self::PODRA[$elegida->codigo] ?? ($elegida->evalua ? self::PODRA_EVALUADORA : [])) : [],
+            'podra' => $elegida ? (self::PODRA[$elegida->codigo] ?? []) : [],
         ]);
     }
 

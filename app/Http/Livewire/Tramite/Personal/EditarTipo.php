@@ -3,7 +3,6 @@
 namespace App\Http\Livewire\Tramite\Personal;
 
 use App\Models\ConceptoPago;
-use App\Models\Tramite\Area;
 use App\Models\Tramite\Requisito;
 use App\Models\Tramite\Tipo;
 use App\Services\Tramite\ConstanciaPdf;
@@ -48,16 +47,13 @@ class EditarTipo extends Component
     /** @var list<int> ids de tramite_requisito, en el orden en que los adjunta el estudiante */
     public array $requisitos = [];
 
-    /** @var list<string> ids de tramite_area marcadas */
-    public array $areas = [];
-
     public bool $activo = false;
 
     public function mount(?Tipo $tipo = null): void
     {
         if ($tipo?->exists) {
             $this->authorize('update', $tipo);
-            $tipo->load('requisitos', 'areas');
+            $tipo->load('requisitos');
             $this->idTipo = $tipo->id_tramite_tipo;
             $this->nombre = $tipo->nombre;
             $this->codigo = $tipo->codigo;
@@ -65,7 +61,6 @@ class EditarTipo extends Component
             $this->icono = $tipo->simbolo;
             $this->idConceptoPago = $tipo->id_concepto_pago !== null ? (string) $tipo->id_concepto_pago : null;
             $this->requisitos = $tipo->requisitos->pluck('id_tramite_requisito')->map(fn ($id) => (int) $id)->all();
-            $this->areas = $tipo->areas->pluck('id_tramite_area')->map(fn ($id) => (string) $id)->all();
             $this->activo = $tipo->activo;
 
             return;
@@ -142,7 +137,6 @@ class EditarTipo extends Component
             'icono' => 'ícono',
             'idConceptoPago' => 'concepto de pago',
             'requisitos' => 'requisitos',
-            'areas' => 'áreas que la evalúan',
         ]);
 
         $tipo = DB::transaction(function () use ($tipo) {
@@ -164,7 +158,6 @@ class EditarTipo extends Component
             // Se piden en el orden de la lista
             $tipo->requisitos()->sync(collect($this->requisitos)->values()
                 ->mapWithKeys(fn (int $id, int $i) => [$id => ['orden' => $i + 1]])->all());
-            $tipo->areas()->sync(array_map('intval', $this->areas));
 
             return $tipo;
         });
@@ -188,7 +181,6 @@ class EditarTipo extends Component
             ->orderBy('concepto_pago')
             ->get();
         $concepto = filled($this->idConceptoPago) ? $conceptos->firstWhere('id_concepto_pago', (int) $this->idConceptoPago) : null;
-        $areas = Area::query()->evaluadoras()->activas()->orderBy('id_tramite_area')->get();
         $color = $tipo?->color ?: Tipo::colorLibre($this->idTipo);
 
         return view('tramite.livewire.personal.editar-tipo', [
@@ -199,8 +191,6 @@ class EditarTipo extends Component
             'concepto' => $concepto,
             'elegidos' => collect($this->requisitos)->map(fn ($id) => $catalogo->get((int) $id))->filter()->values(),
             'disponibles' => $catalogo->except(array_map('intval', $this->requisitos))->values(),
-            'catalogoAreas' => $areas,
-            'areasElegidas' => $areas->whereIn('id_tramite_area', array_map('intval', $this->areas))->values(),
             'compartenConcepto' => filled($this->idConceptoPago)
                 ? Tipo::query()->where('id_concepto_pago', (int) $this->idConceptoPago)
                     ->when($this->idTipo, fn (Builder $q, int $id) => $q->whereKeyNot($id))
@@ -228,8 +218,6 @@ class EditarTipo extends Component
             ],
             'requisitos' => ['required', 'array', 'min:1'],
             'requisitos.*' => [Rule::exists('tramite_requisito', 'id_tramite_requisito')->where('activo', true)],
-            'areas' => ['required', 'array', 'min:1'],
-            'areas.*' => [Rule::exists('tramite_area', 'id_tramite_area')->where('evalua', true)->where('activo', true)],
             'activo' => ['boolean'],
         ];
     }
@@ -240,7 +228,6 @@ class EditarTipo extends Component
             'codigo.regex' => 'Usa solo letras minúsculas y números, sin espacios ni tildes.',
             'idConceptoPago.required' => 'Para publicarla, elige su concepto de pago.',
             'requisitos.required' => 'Agrega al menos un requisito.',
-            'areas.required' => 'Marca al menos un área que la evalúe.',
         ];
     }
 

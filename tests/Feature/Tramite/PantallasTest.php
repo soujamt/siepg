@@ -5,6 +5,7 @@ namespace Tests\Feature\Tramite;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Events\Tramite\ConstanciaLista;
 use App\Events\Tramite\ExpedienteAnulado;
+use App\Events\Tramite\ExpedienteConDeuda;
 use App\Events\Tramite\ExpedienteObservado;
 use App\Http\Livewire\Tramite\Estudiante\DetalleExpediente as DetalleDelEstudiante;
 use App\Http\Livewire\Tramite\Estudiante\NuevaSolicitud;
@@ -39,7 +40,7 @@ class PantallasTest extends TestCase
         parent::setUp();
 
         $this->prepararTramite();
-        Event::fake([ExpedienteObservado::class, ConstanciaLista::class, ExpedienteAnulado::class]);
+        Event::fake([ExpedienteObservado::class, ExpedienteConDeuda::class, ConstanciaLista::class, ExpedienteAnulado::class]);
     }
 
     public function test_paginas_del_estudiante(): void
@@ -94,16 +95,17 @@ class PantallasTest extends TestCase
             ->get(route('tramite.personal.inicio'))
             ->assertOk()
             ->assertSeeInOrder(['Por recibir', 'Por emitir', 'En firma', 'Por entregar'])
-            ->assertDontSee('Por evaluar')
+            ->assertDontSee('Por revisar')
             ->assertSee(route('tramite.personal.recepcion', ['pestana' => 'recibir']), false)
             ->assertSee($expediente->codigo)
             ->assertSee('Actividad reciente');
 
-        // Contabilidad: solo su cola, y aún no ve el expediente porque no se lo derivaron
+        // Contabilidad: solo su cola, y aún no ve el expediente porque Secretaría no lo recibe
         $this->conSesion($this->contable, AccesoPersonal::GUARD)
             ->get(route('tramite.personal.inicio'))
             ->assertOk()
-            ->assertSee('Por evaluar')
+            ->assertSee('Por revisar')
+            ->assertDontSee('Por informar')
             ->assertDontSee('Por recibir')
             ->assertDontSee($expediente->codigo);
 
@@ -127,27 +129,58 @@ class PantallasTest extends TestCase
         $this->conSesion($this->secretaria, AccesoPersonal::GUARD)
             ->get(route('tramite.personal.recepcion'))->assertOk()->assertSee($codigo);
 
-        // Contabilidad no lo ve hasta que Secretaría lo recibe y se lo deriva
+        // Contabilidad no lo ve hasta que Secretaría lo recibe
         $this->en($this->contable);
         Livewire::test(Bandeja::class, ['seccion' => 'evaluacion'])->assertDontSee($codigo);
 
+        // Recibido: le toca a Coordinación; Contabilidad lo ve, pero aún no en su cola
         $this->flujo->recibir($expediente, $this->secretaria);
+        Livewire::withQueryParams(['buscar' => $codigo, 'pestana' => 'revisar'])
+            ->test(Bandeja::class, ['seccion' => 'evaluacion'])
+            ->assertDontSee($codigo);
+
+        $this->en($this->coordinador);
         Livewire::withQueryParams(['buscar' => $codigo])
             ->test(Bandeja::class, ['seccion' => 'evaluacion'])
-            ->assertSet('pestana', 'pendientes')
+            ->assertSet('pestana', 'revisar')
             ->assertSee($codigo)
-            ->assertSee('Evaluar')
+            ->assertSee('Revisar')
+            ->assertSeeInOrder(['Por revisar', 'Por informar', 'Observados', 'Atendidos'])
+            ->assertDontSee('Con deuda')
             ->set('buscar', 'no-existe-'.$codigo)
             ->assertDontSee($codigo)
             ->call('limpiar')
             ->assertSee($codigo)
-            ->call('pestana', 'conformes')
+            ->call('pestana', 'atendidos')
             ->assertDontSee($codigo);
 
-        // Con todas las conformidades, la bandeja de Secretaría abre en "Por emitir"
-        $this->flujo->darConformidad($expediente, $this->coordinacion, $this->coordinador);
-        $this->flujo->darConformidad($expediente, $this->contabilidad, $this->contable);
+        // Aprobado: pasa a la cola de Contabilidad, que no tiene informe ni observados
+        $this->flujo->aprobar($expediente, $this->coordinador);
+        $this->en($this->contable);
+        Livewire::withQueryParams(['buscar' => $codigo])
+            ->test(Bandeja::class, ['seccion' => 'evaluacion'])
+            ->assertSet('pestana', 'revisar')
+            ->assertSee($codigo)
+            ->assertSee('Revisar pagos')
+            ->assertSeeInOrder(['Por revisar', 'Con deuda', 'Atendidos'])
+            ->assertDontSee('Por informar')
+            ->assertDontSee('Observados');
 
+        $this->flujo->conDeuda($expediente, $this->contable, 200, 'Pensión de diciembre.');
+        Livewire::withQueryParams(['buscar' => $codigo, 'pestana' => 'con_deuda'])
+            ->test(Bandeja::class, ['seccion' => 'evaluacion'])
+            ->assertSee($codigo);
+
+        // Sin deuda: Coordinación lo tiene en "Por informar"
+        $this->flujo->sinDeuda($expediente, $this->contable);
+        $this->en($this->coordinador);
+        Livewire::withQueryParams(['buscar' => $codigo])
+            ->test(Bandeja::class, ['seccion' => 'evaluacion'])
+            ->assertSet('pestana', 'informar')
+            ->assertSee('Hacer informe');
+
+        // Con el informe, la bandeja de Secretaría abre en "Por emitir"
+        $this->flujo->informar($expediente, $this->coordinador);
         $this->en($this->secretaria);
         Livewire::withQueryParams(['buscar' => $codigo])
             ->test(Bandeja::class, ['seccion' => 'recepcion'])
@@ -156,7 +189,7 @@ class PantallasTest extends TestCase
             ->assertSee('Emitir');
 
         $this->en($this->contable);
-        Livewire::withQueryParams(['buscar' => $codigo, 'pestana' => 'conformes'])
+        Livewire::withQueryParams(['buscar' => $codigo, 'pestana' => 'atendidos'])
             ->test(Bandeja::class, ['seccion' => 'evaluacion'])
             ->assertSee($codigo);
     }
@@ -197,12 +230,13 @@ class PantallasTest extends TestCase
             ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['tipo'] === 'success')
             ->assertDispatchedBrowserEvent('tramite-pendientes', fn ($evento, $datos) => $datos['bandejas']['recepcion'] === $porRecibir - 1
                 && $datos['total'] === array_sum($datos['bandejas']));
-        $this->assertEstado(EstadoExpediente::EnEvaluacion, $expediente);
+        $this->assertEstado(EstadoExpediente::RevisionAcademica, $expediente);
 
         // Coordinación observa: la observación es obligatoria
         $this->en($this->coordinador);
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
-            ->call('abrir', 'observar', $this->coordinacion->id_tramite_area)
+            ->assertSee('Revisión académica.')
+            ->call('abrir', 'observar')
             ->set('texto', 'Corto')
             ->call('enviar')
             ->assertHasErrors(['texto' => 'min'])
@@ -223,15 +257,53 @@ class PantallasTest extends TestCase
             ->call('subsanar')
             ->assertHasNoErrors()
             ->assertDispatchedBrowserEvent('tramite-pendientes', fn ($evento, $datos) => $datos['total'] === $porAtender - 1);
-        $this->assertEstado(EstadoExpediente::EnEvaluacion, $expediente);
+        $this->assertEstado(EstadoExpediente::RevisionAcademica, $expediente);
 
-        foreach ([[$this->coordinador, $this->coordinacion], [$this->contable, $this->contabilidad]] as [$usuario, $area]) {
-            $this->en($usuario);
-            $porEvaluar = app(Colas::class)->porBandeja($usuario)['evaluacion'];
-            Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
-                ->call('darConformidad', $area->id_tramite_area)
-                ->assertDispatchedBrowserEvent('tramite-pendientes', fn ($evento, $datos) => $datos['bandejas']['evaluacion'] === $porEvaluar - 1);
-        }
+        $this->en($this->coordinador);
+        $porRevisar = app(Colas::class)->porBandeja($this->coordinador)['evaluacion'];
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+            ->call('aprobar')
+            ->assertDispatchedBrowserEvent('tramite-pendientes', fn ($evento, $datos) => $datos['bandejas']['evaluacion'] === $porRevisar - 1);
+        $this->assertEstado(EstadoExpediente::RevisionPagos, $expediente);
+
+        // Contabilidad registra una deuda: saldo y detalle obligatorios
+        $this->en($this->contable);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+            ->assertSee('Revisión de pagos.')
+            ->call('abrir', 'con-deuda')
+            ->set('monto', 'abc')
+            ->set('texto', 'Corto')
+            ->call('enviar')
+            ->assertHasErrors(['monto' => 'numeric', 'texto' => 'min'])
+            ->set('monto', '450,50')
+            ->set('texto', 'Pensiones de enseñanza del ciclo 2025-II.')
+            ->call('enviar')
+            ->assertHasNoErrors()
+            ->assertSet('formulario', null);
+        $this->assertEstado(EstadoExpediente::ConDeuda, $expediente);
+        $this->assertSame('450.50', $expediente->fresh()->evaluaciones->firstWhere('estado.value', 'con_deuda')->monto_deuda);
+        Event::assertDispatched(ExpedienteConDeuda::class);
+
+        // El estudiante ve su deuda y avisa que pagó
+        $this->en($this->estudiante);
+        Livewire::test(DetalleDelEstudiante::class, ['expediente' => $expediente->fresh()])
+            ->assertSee('Tienes un saldo pendiente')
+            ->assertSee('S/ 450.50')
+            ->set('comentario', 'Pagué en el banco.')
+            ->call('avisarPago')
+            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['tipo'] === 'success');
+        $this->assertEstado(EstadoExpediente::RevisionPagos, $expediente);
+
+        $this->en($this->contable);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+            ->assertSee('avisó que ya pagó su deuda')
+            ->call('sinDeuda');
+        $this->assertEstado(EstadoExpediente::EnInforme, $expediente);
+
+        $this->en($this->coordinador);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+            ->assertSee('Informe para Dirección.')
+            ->call('informar');
         $this->assertEstado(EstadoExpediente::PorEmitir, $expediente);
 
         $this->en($this->secretaria);
@@ -263,10 +335,15 @@ class PantallasTest extends TestCase
             ->call('recibir')
             ->assertDispatchedBrowserEvent('toast', $aviso);
 
-        // Coordinación no puede evaluar por Contabilidad ni anular
+        // Contabilidad no puede revisar antes de su turno; Coordinación no hace el informe antes de tiempo ni anula
+        $this->en($this->contable);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+            ->assertDontSee('No tiene deuda')
+            ->call('sinDeuda')
+            ->assertDispatchedBrowserEvent('toast', $aviso);
         $this->en($this->coordinador);
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
-            ->call('darConformidad', $this->contabilidad->id_tramite_area)
+            ->call('informar')
             ->assertDispatchedBrowserEvent('toast', $aviso);
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
             ->assertDontSee('Anular expediente')
@@ -275,7 +352,7 @@ class PantallasTest extends TestCase
             ->set('texto', 'Un motivo suficientemente largo.')
             ->call('enviar');
 
-        $this->assertEstado(EstadoExpediente::EnEvaluacion, $expediente);
+        $this->assertEstado(EstadoExpediente::RevisionAcademica, $expediente);
         $this->assertTrue($expediente->fresh()->evaluaciones->every(fn ($e) => $e->estado->value === 'pendiente'));
 
         // Secretaría sí anula, con motivo

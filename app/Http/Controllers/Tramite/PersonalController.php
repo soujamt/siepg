@@ -32,7 +32,7 @@ class PersonalController extends Controller
     public const SECCIONES = [
         'inicio' => ['Inicio', 'Lo que espera un paso tuyo, lo que lleva más tiempo y lo último que pasó.', null],
         'recepcion' => ['Bandeja de Secretaría', 'Recibe las solicitudes, genera las constancias y registra su firma y entrega.', 'tramite.recepcion'],
-        'evaluacion' => ['Por evaluar', 'Expedientes derivados a tu área: da tu conformidad u observa para que el estudiante corrija.', 'tramite.evaluacion'],
+        'evaluacion' => ['Por revisar', 'Los expedientes en tu etapa de la ruta: revísalos y, en Coordinación, haz el informe para Dirección.', 'tramite.evaluacion'],
         'expedientes' => ['Expedientes', 'Todos los expedientes que puedes ver, con su estado y quién los tiene ahora.', null],
         'constancias' => ['Constancias emitidas', 'Libro de constancias por año: en firma, por entregar, entregadas y anuladas.', 'tramite.reportes'],
     ];

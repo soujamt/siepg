@@ -4,10 +4,12 @@ namespace App\Listeners\Tramite;
 
 use App\Events\Tramite\ConstanciaLista;
 use App\Events\Tramite\ExpedienteAnulado;
+use App\Events\Tramite\ExpedienteConDeuda;
 use App\Events\Tramite\ExpedienteObservado;
 use App\Mail\Tramite\ConstanciaListaMail;
 use App\Mail\Tramite\CorreoTramite;
 use App\Mail\Tramite\ExpedienteAnuladoMail;
+use App\Mail\Tramite\ExpedienteConDeudaMail;
 use App\Mail\Tramite\ExpedienteObservadoMail;
 use App\Models\Tramite\Expediente;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -32,6 +34,7 @@ class AvisarAlEstudiante implements ShouldQueue
     {
         return [
             ExpedienteObservado::class => 'expedienteObservado',
+            ExpedienteConDeuda::class => 'expedienteConDeuda',
             ConstanciaLista::class => 'constanciaLista',
             ExpedienteAnulado::class => 'expedienteAnulado',
         ];
@@ -40,6 +43,11 @@ class AvisarAlEstudiante implements ShouldQueue
     public function expedienteObservado(ExpedienteObservado $evento): void
     {
         $this->enviar($evento->expediente, new ExpedienteObservadoMail($evento->expediente, $evento->area, $evento->observacion));
+    }
+
+    public function expedienteConDeuda(ExpedienteConDeuda $evento): void
+    {
+        $this->enviar($evento->expediente, new ExpedienteConDeudaMail($evento->expediente, $evento->monto, $evento->detalle));
     }
 
     public function constanciaLista(ConstanciaLista $evento): void

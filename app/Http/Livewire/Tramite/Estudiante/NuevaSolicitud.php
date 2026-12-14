@@ -150,7 +150,7 @@ class NuevaSolicitud extends Component
     /** @return Collection<int, Tipo> */
     private function tipos(): Collection
     {
-        return $this->tiposDisponibles ??= Tipo::disponibles()->with('requisitos', 'areas', 'conceptoPago')->get();
+        return $this->tiposDisponibles ??= Tipo::disponibles()->with('requisitos', 'conceptoPago')->get();
     }
 
     private function tipo(): ?Tipo

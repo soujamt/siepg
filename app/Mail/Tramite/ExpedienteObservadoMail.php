@@ -28,8 +28,6 @@ class ExpedienteObservadoMail extends CorreoTramite
         return [
             'area' => $this->area->nombre,
             'observacion' => $this->observacion,
-            // Si Secretaría lo observó antes de recibirlo, ninguna área lo evaluó todavía
-            'alRecibir' => $this->area->codigo === Area::SECRETARIA,
         ];
     }
 }

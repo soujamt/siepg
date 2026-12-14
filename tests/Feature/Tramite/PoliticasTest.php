@@ -4,6 +4,7 @@ namespace Tests\Feature\Tramite;
 
 use App\Events\Tramite\ConstanciaLista;
 use App\Events\Tramite\ExpedienteAnulado;
+use App\Events\Tramite\ExpedienteConDeuda;
 use App\Events\Tramite\ExpedienteObservado;
 use App\Http\Middleware\Tramite\AccesoEstudiante;
 use App\Http\Middleware\Tramite\AccesoPersonal;
@@ -37,7 +38,7 @@ class PoliticasTest extends TestCase
         parent::setUp();
 
         $this->prepararTramite();
-        Event::fake([ExpedienteObservado::class, ConstanciaLista::class, ExpedienteAnulado::class]);
+        Event::fake([ExpedienteObservado::class, ExpedienteConDeuda::class, ConstanciaLista::class, ExpedienteAnulado::class]);
 
         $this->usuarios = [
             'estudiante' => $this->estudiante,
@@ -52,54 +53,59 @@ class PoliticasTest extends TestCase
 
     public function test_quien_ve_un_expediente_segun_su_avance(): void
     {
-        // La constancia de egresado la evalúa solo Coordinación en esta prueba
-        $this->egresado->areas()->detach($this->contabilidad);
         $expediente = $this->registrar();
 
         $this->assertVen($expediente, ['estudiante', 'secretaria', 'administrador'], 'Por recibir: nadie más');
 
         $expediente = $this->flujo->recibir($expediente, $this->secretaria);
-        $this->assertVen($expediente, ['estudiante', 'secretaria', 'administrador', 'coordinador'], 'Derivado solo a Coordinación');
+        $this->assertVen($expediente, ['estudiante', 'secretaria', 'administrador', 'coordinador', 'contable'], 'Recibido: lo ven las áreas de la ruta');
 
-        $expediente = $this->flujo->darConformidad($expediente, $this->coordinacion, $this->coordinador);
-        $this->assertVen($expediente, ['estudiante', 'secretaria', 'administrador', 'coordinador'], 'Coordinación lo sigue viendo después de evaluarlo');
+        $expediente = $this->flujo->informar($this->flujo->sinDeuda($this->flujo->aprobar($expediente, $this->coordinador), $this->contable), $this->coordinador);
+        $this->assertVen($expediente, ['estudiante', 'secretaria', 'administrador', 'coordinador', 'contable'], 'Lo siguen viendo después de revisarlo');
 
         $documento = $expediente->documentos->first();
         $this->assertTrue(Gate::forUser($this->coordinador)->allows('view', $documento));
-        $this->assertFalse(Gate::forUser($this->contable)->allows('view', $documento));
+        $this->assertTrue(Gate::forUser($this->contable)->allows('view', $documento));
         $this->assertSame(404, Gate::forUser($this->otroEstudiante)->inspect('view', $documento)->status());
     }
 
     public function test_cada_paso_solo_para_quien_le_toca_y_en_su_momento(): void
     {
         $this->assertPueden('create', Expediente::class, ['estudiante', 'otro estudiante']);
+        $pasos = ['recibir', 'revisar', 'revisarPagos', 'informar', 'emitir', 'firmar', 'entregar', 'subsanar', 'avisarPago'];
+        $soloPuede = function (Expediente $expediente, array $quienes, string $caso) use ($pasos) {
+            foreach ($pasos as $paso) {
+                $this->assertPueden($paso, $expediente, $quienes[$paso] ?? [], $caso);
+            }
+        };
 
         $expediente = $this->registrar();
-        $this->assertPueden('recibir', $expediente, ['secretaria']);
+        $soloPuede($expediente, ['recibir' => ['secretaria']], 'Por recibir');
         $this->assertPueden('anular', $expediente, ['secretaria', 'administrador']);
-        $this->assertPueden('evaluar', $expediente, []);
-        $this->assertPueden('emitir', $expediente, []);
 
         $expediente = $this->flujo->recibir($expediente, $this->secretaria);
-        $this->assertPueden('recibir', $expediente, []);
-        $this->assertPueden('evaluar', $expediente, ['contable', 'coordinador']);
-        $this->assertTrue(Gate::forUser($this->contable)->allows('evaluar', [$expediente, $this->contabilidad]));
-        $this->assertFalse(Gate::forUser($this->contable)->allows('evaluar', [$expediente, $this->coordinacion]), 'No evalúa por otra área');
+        $soloPuede($expediente, ['revisar' => ['coordinador']], 'Revisión académica');
 
-        $expediente = $this->flujo->darConformidad($expediente, $this->contabilidad, $this->contable);
-        $this->assertPueden('evaluar', $expediente, ['coordinador']);
-
-        $expediente = $this->flujo->observar($expediente, $this->coordinacion, $this->coordinador, 'Falta el récord actualizado.');
-        $this->assertPueden('evaluar', $expediente, [], 'Espera la corrección del estudiante');
-        $this->assertPueden('subsanar', $expediente, ['estudiante']);
+        $expediente = $this->flujo->observar($expediente, $this->coordinador, 'Falta el récord actualizado.');
+        $soloPuede($expediente, ['subsanar' => ['estudiante']], 'Espera la corrección del estudiante');
 
         $expediente = $this->flujo->subsanar($expediente, $this->estudiante, ['record' => $this->pdf()]);
-        $this->assertPueden('subsanar', $expediente, []);
-        $this->assertPueden('evaluar', $expediente, ['coordinador']);
+        $soloPuede($expediente, ['revisar' => ['coordinador']], 'Vuelve a Coordinación');
 
-        $expediente = $this->flujo->darConformidad($expediente, $this->coordinacion, $this->coordinador);
-        $this->assertPueden('emitir', $expediente, ['secretaria']);
-        $this->assertPueden('firmar', $expediente, []);
+        $expediente = $this->flujo->aprobar($expediente, $this->coordinador);
+        $soloPuede($expediente, ['revisarPagos' => ['contable']], 'Revisión de pagos');
+
+        $expediente = $this->flujo->conDeuda($expediente, $this->contable, 80, 'Matrícula del ciclo 2026-I.');
+        $soloPuede($expediente, ['revisarPagos' => ['contable'], 'avisarPago' => ['estudiante']], 'Con deuda: Contabilidad puede darla por pagada');
+
+        $expediente = $this->flujo->avisarPago($expediente, $this->estudiante);
+        $soloPuede($expediente, ['revisarPagos' => ['contable']], 'Contabilidad vuelve a revisar');
+
+        $expediente = $this->flujo->sinDeuda($expediente, $this->contable);
+        $soloPuede($expediente, ['informar' => ['coordinador']], 'Informe');
+
+        $expediente = $this->flujo->informar($expediente, $this->coordinador);
+        $soloPuede($expediente, ['emitir' => ['secretaria']], 'Por emitir');
 
         $expediente = $this->flujo->emitir($expediente, $this->secretaria);
         $this->assertPueden('firmar', $expediente, ['secretaria']);

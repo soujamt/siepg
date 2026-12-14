@@ -18,9 +18,7 @@
 
     <p style="margin: 16px 0 0;">
         <strong>Qué hacer:</strong> ingresa a la plataforma, abre tu expediente y adjunta el documento corregido.
-        @unless ($alRecibir)
-            Las áreas que ya dieron su conformidad no vuelven a revisarlo.
-        @endunless
+        {{ $area }} lo revisará otra vez y tu trámite seguirá su curso.
     </p>
 @endsection
 

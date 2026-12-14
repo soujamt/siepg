@@ -100,7 +100,7 @@ class Tipos extends Component
         return view('tramite.livewire.personal.tipos', [
             'anio' => $anio,
             'tipos' => Tipo::query()
-                ->with('conceptoPago', 'requisitos', 'areas')
+                ->with('conceptoPago', 'requisitos')
                 ->withCount([
                     'expedientes as en_tramite_count' => fn (Builder $q) => $q->abiertos(),
                     // Las de este año que siguen vigentes: una anulada después de emitida no cuenta

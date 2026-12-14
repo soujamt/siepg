@@ -101,11 +101,7 @@ class ConstanciaPdfTest extends TestCase
     /** Expediente con su constancia en firma del director. */
     private function emitida(): Expediente
     {
-        $expediente = $this->flujo->recibir($this->registrar(), $this->secretaria);
-        $expediente = $this->flujo->darConformidad($expediente, $this->coordinacion, $this->coordinador);
-        $expediente = $this->flujo->darConformidad($expediente, $this->contabilidad, $this->contable);
-
-        return $this->flujo->emitir($expediente, $this->secretaria)->load('constancia');
+        return $this->flujo->emitir($this->revisado(), $this->secretaria)->load('constancia');
     }
 
     private function texto(Constancia $constancia): string

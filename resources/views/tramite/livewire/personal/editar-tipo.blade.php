@@ -174,29 +174,21 @@
                 </div>
             </div>
 
-            {{-- Áreas --}}
+            {{-- Ruta --}}
             <div class="card card-flush">
                 <div class="card-header pt-6 align-items-start flex-nowrap gap-4">
-                    <span class="tramite-simbolo tramite-simbolo-sm tono-gris"><x-tramite.icon name="group" /></span>
+                    <span class="tramite-simbolo tramite-simbolo-sm tono-gris"><x-tramite.icon name="git-branch" /></span>
                     <div class="card-title flex-column align-items-start flex-grow-1 min-w-0 m-0">
-                        <h2 class="fw-bold fs-4 text-gray-900 mb-1">Áreas que la evalúan</h2>
-                        <span class="fs-7 tramite-sub fw-semibold">Revisan en paralelo cuando Secretaría recibe la solicitud</span>
+                        <h2 class="fw-bold fs-4 text-gray-900 mb-1">Ruta</h2>
+                        <span class="fs-7 tramite-sub fw-semibold">La misma para todas las constancias, una etapa tras otra</span>
                     </div>
                 </div>
                 <div class="card-body pt-4">
-                    <div class="d-flex flex-wrap gap-6" role="group" aria-label="Áreas que la evalúan">
-                        @foreach ($catalogoAreas as $area)
-                            <label class="form-check form-check-custom form-check-solid align-items-center gap-3" wire:key="area-{{ $area->id_tramite_area }}">
-                                <input class="form-check-input" type="checkbox" value="{{ $area->id_tramite_area }}" wire:model="areas" />
-                                <span class="tramite-simbolo tramite-simbolo-sm {{ $area->tono() }}"><x-tramite.icon :name="$area->icono()" /></span>
-                                <span class="form-check-label fw-semibold text-gray-800 m-0">{{ $area->nombre }}</span>
-                            </label>
+                    <ol class="tramite-ruta">
+                        @foreach (\App\Services\Tramite\Ruta::ETAPAS as [$etapa, $quien, $simbolo])
+                            <li><x-tramite.icon :name="$simbolo" /><span><span class="fw-semibold text-gray-900">{{ $etapa }}</span> · {{ $quien }}</span></li>
                         @endforeach
-                    </div>
-                    {{-- is-invalid: para que tramite.js lleve la página hasta aquí si es el primer error --}}
-                    @error('areas')
-                        <div class="is-invalid text-danger fs-7 fw-semibold d-flex align-items-center gap-1 mt-3"><x-tramite.icon name="info-circle" />{{ $message }}</div>
-                    @enderror
+                    </ol>
                 </div>
             </div>
 
@@ -207,7 +199,7 @@
                         <input class="form-check-input mt-1" type="checkbox" wire:model="activo" />
                         <span class="form-check-label">
                             <span class="fw-semibold text-gray-900 d-block">Publicada: los estudiantes pueden pedirla</span>
-                            <span class="fs-7 tramite-sub">Para publicarla necesita su concepto de pago, un requisito y un área. Si la despublicas, las solicitudes en trámite siguen su curso.</span>
+                            <span class="fs-7 tramite-sub">Para publicarla necesita su concepto de pago y un requisito. Si la despublicas, las solicitudes en trámite siguen su curso.</span>
                         </span>
                     </label>
                     <div class="d-flex flex-wrap justify-content-end gap-3 mt-6">
@@ -252,7 +244,6 @@
                                     <x-tramite.icon :name="$icono" class="fs-3 {{ $tono }} tramite-texto" />{{ $nombreVista }}
                                 </span>
                                 <span class="fs-2 fw-bold text-gray-900 my-2">{{ $concepto ? $soles($concepto->concepto_pago_monto) : 'S/ —' }}</span>
-                                <span class="fs-7 fw-semibold text-gray-700">Revisa: {{ $areasElegidas->isNotEmpty() ? $areasElegidas->pluck('nombre')->join(', ', ' y ') : '—' }}</span>
                                 <span class="fs-7 fw-semibold text-gray-700">{{ $documentos }} y el pago</span>
                             </div>
                         </div>

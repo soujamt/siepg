@@ -2,7 +2,6 @@
 
 namespace App\Models\Tramite;
 
-use App\Enums\Tramite\EstadoEvaluacion;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Models\Admitido;
 use App\Models\Pago;
@@ -45,6 +44,8 @@ class Expediente extends Model
         'recibido_at',
         'recibido_por',
         'conforme_at',
+        'informado_at',
+        'informado_por',
         'emitido_at',
         'firmado_at',
         'firmado_por',
@@ -67,6 +68,7 @@ class Expediente extends Model
         'estado' => EstadoExpediente::class,
         'recibido_at' => 'datetime',
         'conforme_at' => 'datetime',
+        'informado_at' => 'datetime',
         'emitido_at' => 'datetime',
         'firmado_at' => 'datetime',
         'entregado_at' => 'datetime',
@@ -139,6 +141,11 @@ class Expediente extends Model
         return $this->belongsTo(Usuario::class, 'entregado_por', 'id_usuario');
     }
 
+    public function informadoPor(): BelongsTo
+    {
+        return $this->belongsTo(Usuario::class, 'informado_por', 'id_usuario');
+    }
+
     public function anuladoPor(): BelongsTo
     {
         return $this->belongsTo(Usuario::class, 'anulado_por', 'id_usuario');
@@ -149,10 +156,10 @@ class Expediente extends Model
         $query->where('id_persona', $idPersona);
     }
 
-    /** Los del estudiante que esperan algo de él: corregir una observación o recoger la constancia. */
+    /** Los del estudiante que esperan algo de él: corregir una observación, pagar su deuda o recoger la constancia. */
     public function scopeEsperanAlEstudiante(Builder $query, int $idPersona): void
     {
-        $query->delEstudiante($idPersona)->enEstado([EstadoExpediente::Observado, EstadoExpediente::Listo]);
+        $query->delEstudiante($idPersona)->enEstado([EstadoExpediente::Observado, EstadoExpediente::ConDeuda, EstadoExpediente::Listo]);
     }
 
     /**
@@ -199,20 +206,6 @@ class Expediente extends Model
     }
 
     /**
-     * Expedientes que el área aún debe revisar. Incluye los observados por otra área:
-     * las áreas evalúan en paralelo y una observación no detiene a las demás.
-     */
-    public function scopePendientesDeArea(Builder $query, Area|int $area): void
-    {
-        $idArea = $area instanceof Area ? $area->getKey() : $area;
-
-        $query->enEstado([EstadoExpediente::EnEvaluacion, EstadoExpediente::Observado])
-            ->whereHas('evaluaciones', fn (Builder $q) => $q
-                ->where('id_tramite_area', $idArea)
-                ->where('estado', EstadoEvaluacion::Pendiente->value));
-    }
-
-    /**
      * Agrega espera_desde: cuándo entró a su estado actual, según el último movimiento que lo cambió
      * (una conformidad que no cierra la evaluación no cambia el estado y no cuenta). Ver espera().
      */
@@ -252,18 +245,6 @@ class Expediente extends Model
     }
 
     /**
-     * Áreas que observaron el expediente y esperan la corrección del estudiante.
-     *
-     * @return Collection<int, Area>
-     */
-    public function areasQueObservaron(): Collection
-    {
-        return $this->evaluaciones
-            ->where('estado', EstadoEvaluacion::Observado)
-            ->map->area;
-    }
-
-    /**
      * Requisitos que se le pidieron al registrar (los de sus documentos), en el orden del tipo.
      * Si después Administración cambia los requisitos del tipo, el expediente sigue con los suyos al subsanar.
      *
@@ -286,7 +267,6 @@ class Expediente extends Model
     public function cargarDetalle(): static
     {
         return $this->load([
-            'tipo.areas',
             'tipo.requisitos',
             'persona',
             'admitido.programa_proceso.programa_plan.programa',
@@ -322,25 +302,17 @@ class Expediente extends Model
         return $programa->mencion ? "{$nombre}, mención {$titulo($programa->mencion)}" : $nombre;
     }
 
-    /**
-     * Quién tiene el expediente ahora, para las bandejas. Usa evaluaciones.area.
-     * Observado: el estudiante corrige y las áreas que no observaron siguen evaluando.
-     */
+    /** Quién tiene el expediente ahora, para las bandejas: cada estado lo tiene una sola área o el estudiante. */
     public function enManosDe(): string
     {
-        $evaluando = $this->evaluaciones
-            ->where('estado', EstadoEvaluacion::Pendiente)
-            ->map(fn (Evaluacion $evaluacion) => $evaluacion->area->nombre);
-
-        $nombres = match ($this->estado) {
-            EstadoExpediente::Registrado, EstadoExpediente::PorEmitir, EstadoExpediente::Listo => ['Secretaría'],
-            EstadoExpediente::Emitido => ['Firma del director'],
-            EstadoExpediente::EnEvaluacion => $evaluando->all(),
-            EstadoExpediente::Observado => ['Estudiante', ...$evaluando->all()],
-            EstadoExpediente::Entregado, EstadoExpediente::Anulado => ['—'],
+        return match ($this->estado) {
+            EstadoExpediente::Registrado, EstadoExpediente::PorEmitir, EstadoExpediente::Listo => 'Secretaría',
+            EstadoExpediente::RevisionAcademica, EstadoExpediente::EnInforme => 'Coordinación Académica',
+            EstadoExpediente::RevisionPagos => 'Contabilidad',
+            EstadoExpediente::Observado, EstadoExpediente::ConDeuda => 'Estudiante',
+            EstadoExpediente::Emitido => 'Firma del director',
+            EstadoExpediente::Entregado, EstadoExpediente::Anulado => '—',
         };
-
-        return collect($nombres)->join(', ', ' y ');
     }
 
     /**
@@ -371,12 +343,9 @@ class Expediente extends Model
         return $fin ? (int) $this->created_at->copy()->startOfDay()->diffInWeekdays($fin->copy()->startOfDay()) : null;
     }
 
-    /** true si todas las áreas que lo evalúan ya dieron conformidad. */
-    public function todasConformes(): bool
+    /** Revisión del área en este expediente, si se le derivó. Usa evaluaciones.area. */
+    public function revisionDe(string $codigoArea): ?Evaluacion
     {
-        $evaluadoras = $this->evaluaciones->filter(fn (Evaluacion $e) => $e->area->evalua);
-
-        return $evaluadoras->isNotEmpty()
-            && $evaluadoras->every(fn (Evaluacion $e) => $e->estado === EstadoEvaluacion::Conforme);
+        return $this->evaluaciones->first(fn (Evaluacion $evaluacion) => $evaluacion->area->codigo === $codigoArea);
     }
 }

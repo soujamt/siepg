@@ -2,7 +2,6 @@
 
 namespace App\Policies\Tramite;
 
-use App\Enums\Tramite\EstadoEvaluacion;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Models\Tramite\Area;
 use App\Models\Tramite\Evaluacion;
@@ -10,13 +9,14 @@ use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
 use App\Models\UsuarioEstudiante;
 use App\Services\Tramite\AreasDelUsuario;
+use App\Services\Tramite\Ruta;
 use Illuminate\Auth\Access\Response;
 
 /**
  * Quién ve un expediente y qué paso puede dar sobre él.
  *
  * Ver: el estudiante, los suyos; Secretaría y Administración, todos; Coordinación y Contabilidad,
- * los que se derivaron a su área (también después de evaluarlos). Los listados aplican la misma regla
+ * los que Secretaría ya recibió y derivó a su área (también después de revisarlos). Los listados aplican la misma regla
  * con Expediente::visiblesPara.
  *
  * Los pasos incluyen el estado, para mostrar solo los botones que sirven en ese momento.
@@ -81,22 +81,31 @@ class ExpedientePolicy
             && ! $expediente->estado->esFinal();
     }
 
-    /**
-     * Dar conformidad u observar: el usuario pertenece a un área que aún debe evaluarlo.
-     * Con $area, pregunta por esa área en particular.
-     */
-    public function evaluar(Usuario|UsuarioEstudiante $usuario, Expediente $expediente, ?Area $area = null): bool
+    /** Revisión académica: Coordinación aprueba u observa cuando el expediente está en su etapa. */
+    public function revisar(Usuario|UsuarioEstudiante $usuario, Expediente $expediente): bool
     {
-        if (! $usuario instanceof Usuario
-            || ! in_array($expediente->estado, [EstadoExpediente::EnEvaluacion, EstadoExpediente::Observado], true)) {
-            return false;
-        }
+        return $this->deArea($usuario, Area::COORDINACION) && $expediente->estado === EstadoExpediente::RevisionAcademica;
+    }
 
-        $evaluadoras = $this->areas->evaluadoras($usuario);
+    /** Revisión de pagos: Contabilidad marca sin deuda o con deuda; con deuda, puede darla por pagada. */
+    public function revisarPagos(Usuario|UsuarioEstudiante $usuario, Expediente $expediente): bool
+    {
+        return $this->deArea($usuario, Area::CONTABILIDAD)
+            && in_array($expediente->estado, [EstadoExpediente::RevisionPagos, EstadoExpediente::ConDeuda], true);
+    }
 
-        return $expediente->evaluaciones->contains(fn (Evaluacion $evaluacion) => $evaluacion->estado === EstadoEvaluacion::Pendiente
-            && in_array((int) $evaluacion->id_tramite_area, $evaluadoras, true)
-            && ($area === null || (int) $evaluacion->id_tramite_area === (int) $area->getKey()));
+    /** Informe para Dirección, después de las revisiones. */
+    public function informar(Usuario|UsuarioEstudiante $usuario, Expediente $expediente): bool
+    {
+        return $this->deArea($usuario, Ruta::INFORME) && $expediente->estado === EstadoExpediente::EnInforme;
+    }
+
+    /** El estudiante con deuda avisa que ya pagó. */
+    public function avisarPago(Usuario|UsuarioEstudiante $usuario, Expediente $expediente): bool
+    {
+        return $usuario instanceof UsuarioEstudiante
+            && $this->esDelEstudiante($usuario, $expediente)
+            && $expediente->estado === EstadoExpediente::ConDeuda;
     }
 
     private function puedeVer(Usuario|UsuarioEstudiante $usuario, Expediente $expediente): bool
@@ -121,8 +130,11 @@ class ExpedientePolicy
 
     private function deSecretaria(Usuario|UsuarioEstudiante $usuario, Expediente $expediente, EstadoExpediente $estado): bool
     {
-        return $usuario instanceof Usuario
-            && $this->areas->perteneceA($usuario, Area::SECRETARIA)
-            && $expediente->estado === $estado;
+        return $this->deArea($usuario, Area::SECRETARIA) && $expediente->estado === $estado;
+    }
+
+    private function deArea(Usuario|UsuarioEstudiante $usuario, string $codigo): bool
+    {
+        return $usuario instanceof Usuario && $this->areas->perteneceA($usuario, $codigo);
     }
 }

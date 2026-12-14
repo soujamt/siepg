@@ -8,6 +8,7 @@ use App\Enums\Tramite\EstadoExpediente;
 use App\Enums\Tramite\SerieCorrelativo;
 use App\Events\Tramite\ConstanciaLista;
 use App\Events\Tramite\ExpedienteAnulado;
+use App\Events\Tramite\ExpedienteConDeuda;
 use App\Events\Tramite\ExpedienteObservado;
 use App\Exceptions\Tramite\TramiteException;
 use App\Models\Admitido;
@@ -33,11 +34,16 @@ use Throwable;
  * bloquea la fila del expediente, vuelve a comprobar el estado y el permiso, guarda el cambio y deja
  * el paso en el historial. Si una regla no se cumple lanza TramiteException con un mensaje para el usuario.
  *
- *   Estudiante:    registrar → (observado) → subsanar
- *   Secretaría:    recibir u observarRecepcion → emitir → firmar → entregar; anular
- *   Áreas:         darConformidad u observar, en paralelo
+ * Sigue la ruta de Ruta, una etapa tras otra:
  *
- * Los avisos al estudiante son eventos (ExpedienteObservado, ConstanciaLista, ExpedienteAnulado)
+ *   Estudiante:    registrar → (observado) subsanar → (con deuda) avisarPago
+ *   Secretaría:    recibir u observarRecepcion
+ *   Coordinación:  aprobar u observar (revisión académica)
+ *   Contabilidad:  sinDeuda o conDeuda (revisión de pagos)
+ *   Coordinación:  informar (informe para Dirección)
+ *   Secretaría:    emitir → firmar → entregar; anular, también Administración
+ *
+ * Los avisos al estudiante son eventos (ExpedienteObservado, ExpedienteConDeuda, ConstanciaLista, ExpedienteAnulado)
  * que se despachan justo después de confirmar la transacción del paso. Por eso cada paso maneja su propia
  * transacción y no debe llamarse dentro de otra.
  */
@@ -148,8 +154,8 @@ class FlujoExpediente
     }
 
     /**
-     * El estudiante corrige lo observado con nuevas versiones de los documentos. Las áreas que observaron
-     * vuelven a evaluar; las que ya dieron conformidad no repiten su revisión.
+     * El estudiante corrige lo observado con nuevas versiones de los documentos. Vuelve al área que observó:
+     * Secretaría, si lo observó al recibirlo, o Coordinación en la revisión académica.
      *
      * @param  array<string, UploadedFile|null>  $archivos  código del requisito => archivo corregido
      */
@@ -186,7 +192,7 @@ class FlujoExpediente
                     ->where('estado', EstadoEvaluacion::Observado->value)
                     ->update(['estado' => EstadoEvaluacion::Pendiente->value]);
 
-                $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunEvaluaciones($expediente));
+                $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunRevisiones($expediente));
                 $descripcion = 'Subsanó la observación: adjuntó '.$this->enumerar(array_column($guardados, 'nombre_original')).'.';
 
                 $this->movimiento($expediente, $actor, AccionMovimiento::Subsanar, EstadoExpediente::Observado, $nuevo,
@@ -199,9 +205,33 @@ class FlujoExpediente
         }
     }
 
+    /**
+     * El estudiante con deuda avisa que ya pagó: vuelve a Contabilidad, que revisa otra vez sus pagos.
+     * El pago debe estar registrado en SIEPG; Contabilidad lo valida en su módulo, como cualquier pago.
+     */
+    public function avisarPago(Expediente $expediente, UsuarioEstudiante $estudiante, ?string $comentario = null): Expediente
+    {
+        $actor = Actor::estudiante($estudiante);
+        $this->exigirDueno($expediente, $estudiante);
+        $comentario = $this->texto($comentario, 500, 'el comentario');
+
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($actor, $comentario) {
+            $this->exigirEstado($expediente, EstadoExpediente::ConDeuda, 'avisar el pago de');
+
+            $expediente->evaluaciones()
+                ->where('estado', EstadoEvaluacion::ConDeuda->value)
+                ->update(['estado' => EstadoEvaluacion::Pendiente->value]);
+            $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunRevisiones($expediente));
+
+            $descripcion = 'Avisó que ya pagó su deuda. Contabilidad volverá a revisar sus pagos.';
+            $this->movimiento($expediente, $actor, AccionMovimiento::AvisarPago, EstadoExpediente::ConDeuda, $nuevo,
+                $comentario ? "{$descripcion} Comentario: {$comentario}" : $descripcion);
+        });
+    }
+
     /* ------------------------------------------------------------------ Secretaría */
 
-    /** Secretaría recibe el expediente y el sistema lo deriva a las áreas que evalúan su tipo. */
+    /** Secretaría recibe el expediente y el sistema lo envía a la primera revisión de la ruta. */
     public function recibir(Expediente $expediente, Usuario $usuario): Expediente
     {
         $secretaria = $this->exigirArea($usuario, Area::SECRETARIA);
@@ -210,7 +240,7 @@ class FlujoExpediente
         return $this->enTransaccion($expediente, function (Expediente $expediente) use ($secretaria, $usuario, $actor) {
             $this->exigirEstado($expediente, EstadoExpediente::Registrado, 'recibir');
 
-            $areas = $expediente->tipo->areas()->evaluadoras()->activas()->get();
+            $areas = $this->areasDeLaRuta();
             foreach ($areas as $area) {
                 $expediente->evaluaciones()->firstOrCreate(['id_tramite_area' => $area->id_tramite_area]);
             }
@@ -222,12 +252,10 @@ class FlujoExpediente
 
             $expediente->recibido_at = now();
             $expediente->recibido_por = $usuario->id_usuario;
-            $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunEvaluaciones($expediente));
+            $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunRevisiones($expediente));
 
             $this->movimiento($expediente, $actor, AccionMovimiento::Recibir, EstadoExpediente::Registrado, $nuevo,
-                $areas->isEmpty()
-                    ? 'Recibió el expediente. Este tipo no requiere la evaluación de otras áreas.'
-                    : 'Recibió el expediente. El sistema lo derivó a '.$this->enumerar($areas->pluck('nombre')->all()).'.',
+                'Recibió la solicitud y la envió a '.$expediente->enManosDe().' para la '.$this->siguiente($nuevo).'.',
                 $secretaria);
         });
     }
@@ -343,41 +371,111 @@ class FlujoExpediente
         });
     }
 
-    /* ------------------------------------------------------------------ Áreas que evalúan */
+    /* ------------------------------------------------------------------ Coordinación y Contabilidad */
 
-    /** El área revisó el expediente y está conforme. Si era la última pendiente, pasa a emisión. */
-    public function darConformidad(Expediente $expediente, Area $area, Usuario $usuario): Expediente
+    /** Coordinación aprueba la revisión académica: pasa a Contabilidad para la revisión de pagos. */
+    public function aprobar(Expediente $expediente, Usuario $usuario): Expediente
     {
-        $this->exigirEvaluadora($usuario, $area);
+        $area = $this->exigirArea($usuario, Area::COORDINACION);
         $actor = Actor::personal($usuario);
 
         return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor) {
-            $evaluacion = $this->evaluacionPendiente($expediente, $area);
+            $revision = $this->revisionEnTurno($expediente, $area, EstadoExpediente::RevisionAcademica, 'aprobar');
 
-            $anterior = $expediente->estado;
-            $evaluacion->update($this->columnasEvaluacion(EstadoEvaluacion::Conforme, $area, $usuario));
-            $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunEvaluaciones($expediente));
+            $revision->update($this->columnasEvaluacion(EstadoEvaluacion::Conforme, $area, $usuario));
+            $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunRevisiones($expediente));
 
-            $this->movimiento($expediente, $actor, AccionMovimiento::Conformidad, $anterior, $nuevo, "{$area->nombre} dio su conformidad.", $area);
+            $this->movimiento($expediente, $actor, AccionMovimiento::Aprobar, EstadoExpediente::RevisionAcademica, $nuevo,
+                'Aprobó la revisión académica. Pasó a '.$expediente->enManosDe().' para la '.$this->siguiente($nuevo).'.', $area);
         });
     }
 
-    /** El área observa el expediente; el estudiante debe corregir. Las demás áreas siguen evaluando. */
-    public function observar(Expediente $expediente, Area $area, Usuario $usuario, string $observacion): Expediente
+    /** Coordinación observa en la revisión académica: el estudiante corrige y vuelve a Coordinación. */
+    public function observar(Expediente $expediente, Usuario $usuario, string $observacion): Expediente
     {
-        $this->exigirEvaluadora($usuario, $area);
+        $area = $this->exigirArea($usuario, Area::COORDINACION);
         $actor = Actor::personal($usuario);
         $observacion = $this->texto($observacion, 1000, 'la observación', requerido: true);
 
         return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor, $observacion) {
-            $this->evaluacionPendiente($expediente, $area);
+            $this->revisionEnTurno($expediente, $area, EstadoExpediente::RevisionAcademica, 'observar');
 
-            $anterior = $expediente->estado;
             $this->registrarObservacion($expediente, $area, $usuario, $observacion);
             $nuevo = $this->cambiarEstado($expediente, EstadoExpediente::Observado);
 
-            $this->movimiento($expediente, $actor, AccionMovimiento::Observar, $anterior, $nuevo, "{$area->nombre} observó: {$observacion}", $area);
+            $this->movimiento($expediente, $actor, AccionMovimiento::Observar, EstadoExpediente::RevisionAcademica, $nuevo,
+                "Observó en la revisión académica: {$observacion}", $area);
             $this->alConfirmar(fn () => ExpedienteObservado::dispatch($expediente, $area, $observacion));
+        });
+    }
+
+    /**
+     * Contabilidad revisó los pagos y el estudiante no tiene deuda: pasa a Coordinación para el informe.
+     * También sirve cuando tenía deuda y Contabilidad ya validó su pago.
+     */
+    public function sinDeuda(Expediente $expediente, Usuario $usuario): Expediente
+    {
+        $area = $this->exigirArea($usuario, Area::CONTABILIDAD);
+        $actor = Actor::personal($usuario);
+
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor) {
+            $anterior = $expediente->estado;
+            $revision = $this->revisionEnTurno($expediente, $area, [EstadoExpediente::RevisionPagos, EstadoExpediente::ConDeuda], 'revisar los pagos de');
+
+            $revision->update($this->columnasEvaluacion(EstadoEvaluacion::Conforme, $area, $usuario) + ['monto_deuda' => null]);
+            $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunRevisiones($expediente));
+
+            $this->movimiento($expediente, $actor, AccionMovimiento::SinDeuda, $anterior, $nuevo,
+                ($anterior === EstadoExpediente::ConDeuda ? 'Verificó que el estudiante regularizó su deuda.' : 'Verificó los pagos: no tiene deuda.')
+                .' Pasó a '.$expediente->enManosDe().' para el informe.', $area);
+        });
+    }
+
+    /**
+     * Contabilidad encontró un saldo pendiente: el expediente espera a que el estudiante pague y avise.
+     * El detalle dice de qué es la deuda; el estudiante lo ve en su trámite y por correo.
+     */
+    public function conDeuda(Expediente $expediente, Usuario $usuario, float $monto, string $detalle): Expediente
+    {
+        $area = $this->exigirArea($usuario, Area::CONTABILIDAD);
+        $actor = Actor::personal($usuario);
+        $detalle = $this->texto($detalle, 1000, 'el detalle de la deuda', requerido: true);
+
+        if ($monto <= 0 || $monto >= 100000) {
+            throw new TramiteException('Escribe el saldo pendiente, mayor que cero.');
+        }
+
+        $monto = round($monto, 2);
+
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor, $monto, $detalle) {
+            $revision = $this->revisionEnTurno($expediente, $area, EstadoExpediente::RevisionPagos, 'registrar la deuda de');
+
+            $revision->fill($this->columnasEvaluacion(EstadoEvaluacion::ConDeuda, $area, $usuario) + ['observacion' => $detalle, 'monto_deuda' => $monto]);
+            $revision->veces_observado = (int) $revision->veces_observado + 1;
+            $revision->save();
+            $nuevo = $this->cambiarEstado($expediente, EstadoExpediente::ConDeuda);
+
+            $this->movimiento($expediente, $actor, AccionMovimiento::ConDeuda, EstadoExpediente::RevisionPagos, $nuevo,
+                sprintf('Verificó los pagos: tiene un saldo pendiente de S/ %s. %s', number_format($monto, 2), $detalle), $area);
+            $this->alConfirmar(fn () => ExpedienteConDeuda::dispatch($expediente, $monto, $detalle));
+        });
+    }
+
+    /** Coordinación hace el informe para Dirección: pasa a Secretaría para emitir la constancia. */
+    public function informar(Expediente $expediente, Usuario $usuario): Expediente
+    {
+        $area = $this->exigirArea($usuario, Ruta::INFORME);
+        $actor = Actor::personal($usuario);
+
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor) {
+            $this->exigirEstado($expediente, EstadoExpediente::EnInforme, 'hacer el informe de');
+
+            $expediente->informado_at = now();
+            $expediente->informado_por = $usuario->id_usuario;
+            $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunRevisiones($expediente));
+
+            $this->movimiento($expediente, $actor, AccionMovimiento::Informar, EstadoExpediente::EnInforme, $nuevo,
+                'Hizo el informe para Dirección y lo envió a Secretaría para emitir la constancia.', $area);
         });
     }
 
@@ -471,17 +569,6 @@ class FlujoExpediente
         return $area;
     }
 
-    private function exigirEvaluadora(Usuario $usuario, Area $area): void
-    {
-        if (! $area->evalua || ! $area->activo) {
-            throw new TramiteException("{$area->nombre} no evalúa expedientes.");
-        }
-
-        if (! $area->tieneUsuario($usuario)) {
-            throw new TramiteException("No perteneces a {$area->nombre}.");
-        }
-    }
-
     private function exigirDueno(Expediente $expediente, UsuarioEstudiante $estudiante): void
     {
         if ((int) $expediente->id_persona !== (int) $estudiante->id_persona) {
@@ -500,22 +587,22 @@ class FlujoExpediente
         }
     }
 
-    /** Evaluación del área que aún falta, en un expediente que se está evaluando. */
-    private function evaluacionPendiente(Expediente $expediente, Area $area): Evaluacion
+    /**
+     * Revisión del área cuando le toca: el expediente está en su etapa y su revisión, derivada al recibirlo.
+     *
+     * @param  EstadoExpediente|list<EstadoExpediente>  $estados
+     */
+    private function revisionEnTurno(Expediente $expediente, Area $area, EstadoExpediente|array $estados, string $accion): Evaluacion
     {
-        $this->exigirEstado($expediente, [EstadoExpediente::EnEvaluacion, EstadoExpediente::Observado], 'evaluar');
+        $this->exigirEstado($expediente, $estados, $accion);
 
-        $evaluacion = $expediente->evaluaciones()->where('id_tramite_area', $area->id_tramite_area)->first();
+        $revision = $expediente->evaluaciones()->where('id_tramite_area', $area->id_tramite_area)->first();
 
-        if ($evaluacion === null) {
+        if ($revision === null) {
             throw new TramiteException("El expediente {$expediente->codigo} no está derivado a {$area->nombre}.");
         }
 
-        if ($evaluacion->estado !== EstadoEvaluacion::Pendiente) {
-            throw new TramiteException("{$area->nombre} ya evaluó el expediente {$expediente->codigo}.");
-        }
-
-        return $evaluacion;
+        return $revision;
     }
 
     /* ------------------------------------------------------------------ Apoyo */
@@ -540,27 +627,30 @@ class FlujoExpediente
         return $expediente->refresh();
     }
 
-    /**
-     * Estado que corresponde según las evaluaciones: observado si alguna lo está, registrado si aún no se
-     * recibe, por emitir si todas las áreas que evalúan están conformes, y en evaluación en otro caso.
-     */
-    private function estadoSegunEvaluaciones(Expediente $expediente): EstadoExpediente
+    private function estadoSegunRevisiones(Expediente $expediente): EstadoExpediente
     {
-        $evaluaciones = $expediente->evaluaciones()->with('area')->get();
+        return Ruta::estadoSegunRevisiones($expediente->load('evaluaciones.area'));
+    }
 
-        if ($evaluaciones->contains(fn (Evaluacion $e) => $e->estado === EstadoEvaluacion::Observado)) {
-            return EstadoExpediente::Observado;
-        }
+    /** Áreas activas que revisan, en el orden de la ruta. */
+    private function areasDeLaRuta(): Collection
+    {
+        $orden = array_keys(Ruta::REVISIONES);
 
-        if ($expediente->recibido_at === null) {
-            return EstadoExpediente::Registrado;
-        }
+        return Area::query()->whereIn('codigo', $orden)->activas()->get()
+            ->sortBy(fn (Area $area) => array_search($area->codigo, $orden, true))
+            ->values();
+    }
 
-        $evaluadoras = $evaluaciones->filter(fn (Evaluacion $e) => $e->area->evalua);
-
-        return $evaluadoras->every(fn (Evaluacion $e) => $e->estado === EstadoEvaluacion::Conforme)
-            ? EstadoExpediente::PorEmitir
-            : EstadoExpediente::EnEvaluacion;
+    /** "revisión académica", "revisión de pagos" o "el informe", según el estado al que pasa. */
+    private function siguiente(EstadoExpediente $estado): string
+    {
+        return match ($estado) {
+            EstadoExpediente::RevisionAcademica => 'revisión académica',
+            EstadoExpediente::RevisionPagos => 'revisión de pagos',
+            EstadoExpediente::EnInforme => 'elaboración del informe',
+            default => 'emisión de la constancia',
+        };
     }
 
     private function cambiarEstado(Expediente $expediente, EstadoExpediente $nuevo): EstadoExpediente

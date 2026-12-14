@@ -3,17 +3,22 @@
 namespace App\Enums\Tramite;
 
 /**
- * Estado de un expediente (tramite_expediente.estado).
+ * Estado de un expediente (tramite_expediente.estado). Sigue la ruta de App\Services\Tramite\Ruta:
  *
- * registrado → en_evaluacion → por_emitir → emitido → listo → entregado
- * observado sale de registrado (Secretaría al recibir) o de en_evaluacion (un área), y vuelve al subsanar.
+ * registrado → revision_academica → revision_pagos → en_informe → por_emitir → emitido → listo → entregado
+ *
+ * observado sale de registrado (Secretaría al recibir) o de revision_academica (Coordinación), y vuelve al
+ * subsanar. con_deuda sale de revision_pagos (Contabilidad) y vuelve cuando el estudiante avisa que pagó.
  * anulado puede ocurrir en cualquier estado abierto.
  */
 enum EstadoExpediente: string
 {
     case Registrado = 'registrado';
-    case EnEvaluacion = 'en_evaluacion';
+    case RevisionAcademica = 'revision_academica';
     case Observado = 'observado';
+    case RevisionPagos = 'revision_pagos';
+    case ConDeuda = 'con_deuda';
+    case EnInforme = 'en_informe';
     case PorEmitir = 'por_emitir';
     case Emitido = 'emitido';
     case Listo = 'listo';
@@ -24,9 +29,12 @@ enum EstadoExpediente: string
     {
         return match ($this) {
             self::Registrado => 'Por recibir',
-            self::EnEvaluacion => 'En evaluación',
+            self::RevisionAcademica => 'En revisión académica',
             self::Observado => 'Observado',
-            self::PorEmitir => 'Conforme, por emitir',
+            self::RevisionPagos => 'En revisión de pagos',
+            self::ConDeuda => 'Con deuda',
+            self::EnInforme => 'En informe',
+            self::PorEmitir => 'Por emitir',
             self::Emitido => 'En firma',
             self::Listo => 'Lista para recoger',
             self::Entregado => 'Entregada',
@@ -39,8 +47,8 @@ enum EstadoExpediente: string
     {
         return match ($this) {
             self::Registrado => 'info',
-            self::EnEvaluacion => 'primary',
-            self::Observado => 'danger',
+            self::RevisionAcademica, self::RevisionPagos, self::EnInforme => 'primary',
+            self::Observado, self::ConDeuda => 'danger',
             self::PorEmitir, self::Listo, self::Entregado => 'success',
             self::Emitido => 'warning',
             self::Anulado => 'secondary',
@@ -52,8 +60,11 @@ enum EstadoExpediente: string
     {
         return match ($this) {
             self::Registrado => 'hourglass',
-            self::EnEvaluacion => 'clipboard-detail',
+            self::RevisionAcademica => 'file-search',
             self::Observado => 'x-circle',
+            self::RevisionPagos => 'calculator',
+            self::ConDeuda => 'wallet',
+            self::EnInforme => 'file-detail',
             self::PorEmitir => 'check-circle',
             self::Emitido => 'pencil',
             self::Listo => 'package',
@@ -68,9 +79,25 @@ enum EstadoExpediente: string
         return in_array($this, [self::Entregado, self::Anulado], true);
     }
 
+    /** Esperan algo del estudiante: corregir lo observado o pagar su deuda. */
+    public function esperaAlEstudiante(): bool
+    {
+        return in_array($this, [self::Observado, self::ConDeuda], true);
+    }
+
     /** @return list<self> */
     public static function abiertos(): array
     {
         return array_values(array_filter(self::cases(), fn (self $estado) => ! $estado->esFinal()));
+    }
+
+    /**
+     * Entre la recepción y el informe: lo tienen Coordinación, Contabilidad o el estudiante.
+     *
+     * @return list<self>
+     */
+    public static function enRevision(): array
+    {
+        return [self::RevisionAcademica, self::Observado, self::RevisionPagos, self::ConDeuda, self::EnInforme];
     }
 }

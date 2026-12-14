@@ -11,7 +11,6 @@ use App\Http\Livewire\Tramite\Personal\Tipos;
 use App\Http\Middleware\Tramite\AccesoEstudiante;
 use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\ConceptoPago;
-use App\Models\Tramite\Area;
 use App\Models\Tramite\Requisito;
 use App\Models\Tramite\Tipo;
 use App\Models\Usuario;
@@ -49,7 +48,8 @@ class TiposTest extends TestCase
             ->assertSee(route('tramite.personal.tipos.editar', $this->egresado));
         $this->conSesion($this->administrador())->get(route('tramite.personal.tipos.nuevo'))->assertOk()->assertSee('Nueva constancia');
         $this->conSesion($this->administrador())->get(route('tramite.personal.tipos.editar', $this->egresado))
-            ->assertOk()->assertSee('Vista previa')->assertSee('Datos de ejemplo');
+            ->assertOk()->assertSee('Vista previa')->assertSee('Datos de ejemplo')
+            ->assertSeeInOrder(['Ruta', 'Recepción', 'Revisión académica', 'Revisión de pagos', 'Informe', 'Constancia y firma', 'Entrega']);
 
         foreach ([$this->secretaria, $this->contable, $this->coordinador] as $usuario) {
             $this->conSesion($usuario)->get(route('tramite.personal.tipos'))->assertForbidden();
@@ -77,7 +77,6 @@ class TiposTest extends TestCase
             ->assertSet('requisitos', [$solicitud, $record])
             ->set('nombre', '  Constancia de Orden de Mérito ')
             ->call('moverRequisito', $record, -1)
-            ->set('areas', [(string) $this->coordinacion->id_tramite_area])
             ->call('elegirIcono', 'badge-check')
             ->call('guardar')
             ->assertHasNoErrors()
@@ -93,12 +92,11 @@ class TiposTest extends TestCase
         $this->assertSame(Tipo::colorLibre($tipo->id_tramite_tipo), $tipo->color, 'Le toca el primer color libre');
         $this->assertSame(['record', 'solicitud'], $tipo->requisitos->pluck('codigo')->all(), 'En el orden que se eligió');
         $this->assertSame([1, 2], $tipo->requisitos->pluck('pivot.orden')->all());
-        $this->assertSame([Area::COORDINACION], $tipo->areas->pluck('codigo')->all());
+        $this->assertSame([], $tipo->areas->pluck('codigo')->all(), 'La ruta ya no depende del tipo');
 
         // Si el código ya existe ("noadeudo"), le agrega un número
         $this->editor()
             ->set('nombre', 'Constancia de no-adeudo')
-            ->set('areas', [(string) $this->contabilidad->id_tramite_area])
             ->call('guardar')->assertHasNoErrors();
         $this->assertSame('noadeudo2', Tipo::query()->where('nombre', 'Constancia de no-adeudo')->value('codigo'));
     }
@@ -106,7 +104,6 @@ class TiposTest extends TestCase
     public function test_valida_el_formulario(): void
     {
         $inactivo = ConceptoPago::create(['concepto_pago' => 'Concepto dado de baja (prueba)', 'concepto_pago_monto' => 10, 'concepto_pago_estado' => 0]);
-        $secretaria = Area::query()->where('codigo', Area::SECRETARIA)->firstOrFail();
         [$solicitud, $record] = $this->ids('solicitud', 'record');
 
         $this->editor()
@@ -116,7 +113,6 @@ class TiposTest extends TestCase
             ->call('quitarRequisito', $solicitud)
             ->call('quitarRequisito', $record)
             ->assertSet('requisitos', [])
-            ->set('areas', [(string) $secretaria->id_tramite_area])
             ->set('activo', true)
             ->call('guardar')
             ->assertHasErrors([
@@ -125,14 +121,12 @@ class TiposTest extends TestCase
                 'icono' => 'in',
                 'idConceptoPago' => 'required',
                 'requisitos' => 'required',
-                'areas.0' => 'exists',
             ])
             ->assertNoRedirect()
             ->set('idConceptoPago', (string) $inactivo->id_concepto_pago)
             ->assertHasNoErrors('idConceptoPago')
-            ->set('areas', [])
             ->call('guardar')
-            ->assertHasErrors(['idConceptoPago' => 'exists', 'areas' => 'required']);
+            ->assertHasErrors(['idConceptoPago' => 'exists']);
 
         $this->assertFalse(Tipo::query()->where('codigo', 'conespacios')->exists());
     }
@@ -151,20 +145,18 @@ class TiposTest extends TestCase
             ->set('codigo', 'otro')
             ->set('descripcion', '  Acredita que culminaste tu programa.  ')
             ->call('agregarRequisito', $dni)
-            ->set('areas', [(string) $this->coordinacion->id_tramite_area])
             ->call('elegirIcono', 'certification')
             ->call('guardar')
             ->assertHasNoErrors()
             ->assertRedirect(route('tramite.personal.tipos'));
         $this->assertSame('Se guardó la Constancia de egresado.', session('toast')['mensaje']);
 
-        $tipo = $this->egresado->fresh(['requisitos', 'areas']);
+        $tipo = $this->egresado->fresh(['requisitos']);
         $this->assertSame('egresado', $tipo->codigo, 'El código identifica la plantilla: no se cambia');
         $this->assertSame($color, $tipo->color, 'El color es propio de la constancia: no se cambia');
         $this->assertSame('certification', $tipo->icono);
         $this->assertSame('Acredita que culminaste tu programa.', $tipo->descripcion);
         $this->assertSame(['solicitud', 'record', 'dni'], $tipo->requisitos->pluck('codigo')->all());
-        $this->assertSame([Area::COORDINACION], $tipo->areas->pluck('codigo')->all());
 
         // Un concepto que SIEPG dio de baja se puede conservar, pero no elegir de nuevo
         $this->egresado->conceptoPago->update(['concepto_pago_estado' => 0]);
@@ -215,12 +207,11 @@ class TiposTest extends TestCase
         $this->mantenedor()
             ->call('cambiarEstado', $tipo->id_tramite_tipo)
             ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['tipo'] === 'warning'
-                && $datos['mensaje'] === 'Para que los estudiantes puedan pedir la Constancia de prueba falta el concepto de pago, al menos un requisito y un área que la evalúe.');
+                && $datos['mensaje'] === 'Para que los estudiantes puedan pedir la Constancia de prueba falta el concepto de pago y al menos un requisito.');
         $this->assertFalse($tipo->fresh()->activo);
 
         $tipo->update(['id_concepto_pago' => $this->egresado->id_concepto_pago]);
         $tipo->requisitos()->attach($this->ids('solicitud')[0], ['orden' => 1]);
-        $tipo->areas()->attach($this->contabilidad->id_tramite_area);
 
         $this->mantenedor()
             ->call('cambiarEstado', $tipo->id_tramite_tipo)

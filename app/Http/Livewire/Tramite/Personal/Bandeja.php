@@ -5,6 +5,7 @@ namespace App\Http\Livewire\Tramite\Personal;
 use App\Enums\Tramite\EstadoEvaluacion;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Http\Livewire\Tramite\ConPaginacion;
+use App\Models\Tramite\Area;
 use App\Models\Tramite\Expediente;
 use App\Models\Tramite\Tipo;
 use App\Models\Usuario;
@@ -19,8 +20,8 @@ use Livewire\Component;
 /**
  * Bandeja del personal: pestañas con contador, buscador y filtro por constancia. Sirve a las tres secciones:
  *
- *   recepcion    Secretaría: lo que espera un paso suyo (recibir, emitir, firma, entrega) y lo que está en evaluación
- *   evaluacion   Coordinación y Contabilidad: lo que su área debe evaluar y lo que ya evaluó
+ *   recepcion    Secretaría: lo que espera un paso suyo (recibir, emitir, firma, entrega) y lo que está en revisión
+ *   evaluacion   Coordinación y Contabilidad: lo que les toca revisar (y a Coordinación, informar) y lo que ya revisaron
  *   expedientes  todos los que el usuario puede ver
  *
  * Siempre parte de Expediente::visiblesPara, la misma regla de ExpedientePolicy::view.
@@ -165,7 +166,8 @@ class Bandeja extends Component
     private function pestanas(): array
     {
         $estado = fn (EstadoExpediente ...$estados) => fn (Builder $q) => $q->enEstado($estados);
-        $cola = fn (string $clave) => [Colas::COLAS[$clave][0], app(Colas::class)->filtro($clave, $this->usuario()), 'asc'];
+        $colas = app(Colas::class);
+        $cola = fn (string $clave) => [Colas::COLAS[$clave][0], $colas->filtro($clave, $this->usuario()), 'asc'];
 
         return match ($this->seccion) {
             'recepcion' => [
@@ -173,13 +175,17 @@ class Bandeja extends Component
                 'emitir' => $cola('emitir'),
                 'firma' => $cola('firma'),
                 'entregar' => $cola('entregar'),
-                'evaluacion' => ['En evaluación', $estado(EstadoExpediente::EnEvaluacion, EstadoExpediente::Observado), 'asc'],
+                'revision' => ['En revisión', $estado(...EstadoExpediente::enRevision()), 'asc'],
             ],
-            'evaluacion' => [
-                'pendientes' => $cola('pendientes'),
-                'observados' => ['Observados', $this->evaluadosPorMiArea(EstadoEvaluacion::Observado), 'desc'],
-                'conformes' => ['Conformes', $this->evaluadosPorMiArea(EstadoEvaluacion::Conforme), 'desc'],
-            ],
+            'evaluacion' => array_filter([
+                'revisar' => $cola('revisar'),
+                'informar' => in_array('informar', $colas->del($this->usuario()), true) ? $cola('informar') : null,
+                'observados' => $this->perteneceA(Area::COORDINACION)
+                    ? ['Observados', $this->revisadosPorMiArea(EstadoEvaluacion::Observado), 'desc'] : null,
+                'con_deuda' => $this->perteneceA(Area::CONTABILIDAD)
+                    ? ['Con deuda', $this->revisadosPorMiArea(EstadoEvaluacion::ConDeuda), 'desc'] : null,
+                'atendidos' => ['Atendidos', $this->revisadosPorMiArea(EstadoEvaluacion::Conforme), 'desc'],
+            ]),
             default => [
                 'abiertos' => ['En trámite', fn (Builder $q) => $q->abiertos(), 'desc'],
                 'entregados' => ['Entregados', $estado(EstadoExpediente::Entregado), 'desc'],
@@ -189,8 +195,13 @@ class Bandeja extends Component
         };
     }
 
-    /** Expedientes cuya evaluación de alguna de las áreas del usuario está en ese estado. */
-    private function evaluadosPorMiArea(EstadoEvaluacion $estado): Closure
+    private function perteneceA(string $codigo): bool
+    {
+        return app(AreasDelUsuario::class)->perteneceA($this->usuario(), $codigo);
+    }
+
+    /** Expedientes cuya revisión por alguna de las áreas del usuario está en ese estado. */
+    private function revisadosPorMiArea(EstadoEvaluacion $estado): Closure
     {
         $areas = app(AreasDelUsuario::class)->evaluadoras($this->usuario());
 
@@ -206,10 +217,12 @@ class Bandeja extends Component
             'emitir' => 'No hay expedientes conformes esperando su constancia.',
             'firma' => 'No hay constancias en firma del director.',
             'entregar' => 'No hay constancias por entregar.',
-            'evaluacion' => 'No hay expedientes en evaluación de las áreas.',
-            'pendientes' => 'Tu área no tiene expedientes por evaluar.',
-            'observados' => 'Tu área no tiene expedientes observados esperando la corrección del estudiante.',
-            'conformes' => 'Tu área aún no dio conformidad a ningún expediente.',
+            'revision' => 'No hay expedientes en revisión de Coordinación o Contabilidad.',
+            'revisar' => 'No tienes expedientes por revisar.',
+            'informar' => 'No hay expedientes esperando el informe para Dirección.',
+            'observados' => 'No hay expedientes observados esperando la corrección del estudiante.',
+            'con_deuda' => 'No hay expedientes esperando el pago de una deuda.',
+            'atendidos' => 'Aún no revisaste ningún expediente.',
             default => 'No hay expedientes.',
         };
     }

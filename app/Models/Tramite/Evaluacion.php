@@ -23,6 +23,7 @@ class Evaluacion extends Model
         'id_tramite_area',
         'estado',
         'observacion',
+        'monto_deuda',
         'veces_observado',
         'id_usuario',
         'cargo',
@@ -37,6 +38,7 @@ class Evaluacion extends Model
     protected $casts = [
         'estado' => EstadoEvaluacion::class,
         'veces_observado' => 'integer',
+        'monto_deuda' => 'decimal:2',
         'evaluado_at' => 'datetime',
     ];
 

@@ -12,8 +12,8 @@ use Livewire\Component;
 use Livewire\WithFileUploads;
 
 /**
- * Expediente visto por el estudiante: avance, evaluaciones, documentos, historial y, si está observado,
- * el formulario para reemplazar los documentos que el área pidió corregir.
+ * Expediente visto por el estudiante: avance, revisiones, documentos, historial y lo que le toca hacer:
+ * si está observado, reemplazar los documentos que se pidió corregir; si tiene deuda, avisar que ya pagó.
  */
 class DetalleExpediente extends Component
 {
@@ -77,10 +77,29 @@ class DetalleExpediente extends Component
             'titulo' => 'Corrección enviada',
             'mensaje' => 'El área que observó tu expediente lo volverá a revisar.',
         ]);
-        // La campana es del layout, que Livewire no vuelve a pintar (tramite.js la actualiza)
-        $this->dispatchBrowserEvent('tramite-pendientes', [
-            'total' => Expediente::esperanAlEstudiante((int) $this->expediente->id_persona)->count(),
+        $this->avisarPendientes();
+    }
+
+    public function avisarPago(FlujoExpediente $flujo): void
+    {
+        $this->authorize('avisarPago', $this->expediente);
+        $this->validate(['comentario' => ['nullable', 'string', 'max:500']]);
+
+        try {
+            $this->expediente = $flujo->avisarPago($this->expediente, auth()->user(), $this->comentario);
+        } catch (TramiteException $e) {
+            $this->dispatchBrowserEvent('toast', ['tipo' => 'error', 'mensaje' => $e->getMessage()]);
+
+            return;
+        }
+
+        $this->reset('comentario');
+        $this->dispatchBrowserEvent('toast', [
+            'tipo' => 'success',
+            'titulo' => 'Aviso enviado',
+            'mensaje' => 'Contabilidad volverá a revisar tus pagos. Te avisaremos por correo si falta algo.',
         ]);
+        $this->avisarPendientes();
     }
 
     public function render()
@@ -89,6 +108,7 @@ class DetalleExpediente extends Component
 
         return view('tramite.livewire.estudiante.detalle-expediente', [
             'observaciones' => $this->expediente->evaluaciones->where('estado', EstadoEvaluacion::Observado),
+            'deuda' => $this->expediente->evaluaciones->firstWhere('estado', EstadoEvaluacion::ConDeuda),
             'requisitos' => $this->expediente->requisitosPedidos(),
         ]);
     }
@@ -96,5 +116,13 @@ class DetalleExpediente extends Component
     private function requisito(string $codigo): ?Requisito
     {
         return $this->expediente->requisitosPedidos()->firstWhere('codigo', $codigo);
+    }
+
+    /** La campana es del layout, que Livewire no vuelve a pintar (tramite.js la actualiza). */
+    private function avisarPendientes(): void
+    {
+        $this->dispatchBrowserEvent('tramite-pendientes', [
+            'total' => Expediente::esperanAlEstudiante((int) $this->expediente->id_persona)->count(),
+        ]);
     }
 }

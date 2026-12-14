@@ -8,11 +8,12 @@
     use App\Enums\Tramite\EstadoExpediente;
     $menuActivo = 'tramites';
     $observados = $avisos->where('estado', EstadoExpediente::Observado);
+    $conDeuda = $avisos->where('estado', EstadoExpediente::ConDeuda);
     $listos = $avisos->where('estado', EstadoExpediente::Listo);
     $pasos = [
         ['wallet', 'Registra tu pago', 'Paga el derecho de la constancia y regístralo en Mis pagos de la plataforma. Contabilidad lo valida.'],
         ['file-plus', 'Envía tu solicitud', 'Elige la constancia, tu pago validado y adjunta los documentos en PDF.'],
-        ['bell', 'Sigue su avance', 'Te avisamos por correo si hay algo que corregir y cuando la constancia esté lista para recoger.'],
+        ['bell', 'Sigue su avance', 'Te avisamos por correo si hay algo que corregir o pagar, y cuando la constancia esté lista para recoger.'],
     ];
 @endphp
 
@@ -94,7 +95,7 @@
             </div>
         @endif
     @else
-        @if ($observados->isNotEmpty() || $listos->isNotEmpty())
+        @if ($avisos->isNotEmpty())
             <div class="notice d-flex gap-4 bg-light-primary rounded border-primary border border-dashed p-5 mb-5">
                 <x-tramite.icon name="bell" class="fs-2tx text-primary" />
                 <div class="d-flex flex-column gap-1 fs-6 text-gray-700">
@@ -102,6 +103,12 @@
                         <div>
                             Tu expediente <span class="fw-bold">{{ $expediente->codigo }}</span> tiene una observación por corregir.
                             <a href="{{ route('tramite.estudiante.expediente', $expediente) }}" class="fw-bold">Corregir</a>
+                        </div>
+                    @endforeach
+                    @foreach ($conDeuda as $expediente)
+                        <div>
+                            Tu expediente <span class="fw-bold">{{ $expediente->codigo }}</span> tiene un saldo pendiente con Contabilidad.
+                            <a href="{{ route('tramite.estudiante.expediente', $expediente) }}" class="fw-bold">Ver qué hacer</a>
                         </div>
                     @endforeach
                     @foreach ($listos as $expediente)
@@ -130,7 +137,7 @@
                         </thead>
                         <tbody class="fw-semibold text-gray-600">
                             @foreach ($expedientes as $expediente)
-                                @php($corregir = $expediente->estado === EstadoExpediente::Observado)
+                                @php($corregir = $expediente->estado->esperaAlEstudiante())
                                 <tr>
                                     <td data-label="Expediente"><span class="text-gray-900 fw-bold">{{ $expediente->codigo }}</span></td>
                                     <td data-label="Constancia">
@@ -144,7 +151,7 @@
                                     <td class="acciones text-end">
                                         <a href="{{ route('tramite.estudiante.expediente', $expediente) }}"
                                             class="btn btn-sm {{ $corregir ? 'btn-light-danger' : 'btn-light btn-active-light-primary' }} fw-semibold d-inline-flex align-items-center gap-2">
-                                            <x-tramite.icon :name="$corregir ? 'arrow-to-top' : 'eye'" />{{ $corregir ? 'Corregir' : 'Ver' }}
+                                            <x-tramite.icon :name="$corregir ? 'arrow-to-top' : 'eye'" />{{ $corregir ? ($expediente->estado === EstadoExpediente::ConDeuda ? 'Ver deuda' : 'Corregir') : 'Ver' }}
                                         </a>
                                     </td>
                                 </tr>

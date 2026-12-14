@@ -68,7 +68,10 @@ class Tipo extends Model
             ->orderByPivot('orden');
     }
 
-    /** Áreas que evalúan el tipo, en paralelo. */
+    /**
+     * Áreas que evaluaban el tipo en el flujo anterior, en paralelo. Desde el flujo secuencial la ruta es la misma
+     * para todos (App\Services\Tramite\Ruta) y esta relación ya no decide nada; queda por los datos guardados.
+     */
     public function areas(): BelongsToMany
     {
         return $this->belongsToMany(Area::class, 'tramite_tipo_area', 'id_tramite_tipo', 'id_tramite_area');
@@ -118,7 +121,7 @@ class Tipo extends Model
         return collect(self::COLORES)->first(fn (string $color) => ! in_array($color, $usados, true)) ?? self::COLOR_DE_SOBRA;
     }
 
-    /** Un tipo solo se activa si tiene concepto de pago activo, al menos un requisito y al menos un área que lo evalúe. */
+    /** Un tipo solo se activa si tiene concepto de pago activo y al menos un requisito. */
     public function puedeActivarse(): bool
     {
         return $this->faltaParaActivar() === [];
@@ -138,7 +141,6 @@ class Tipo extends Model
                 default => null,
             },
             $this->requisitos()->exists() ? null : 'al menos un requisito',
-            $this->areas()->evaluadoras()->activas()->exists() ? null : 'un área que la evalúe',
         ]));
     }
 }

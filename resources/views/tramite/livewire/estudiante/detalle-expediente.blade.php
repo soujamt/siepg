@@ -2,10 +2,13 @@
     use App\Enums\Tramite\EstadoExpediente;
     $estado = $expediente->estado;
     $queSigue = match ($estado) {
-        EstadoExpediente::Registrado => 'Secretaría revisará que esté completo y lo enviará a las áreas que lo evalúan.',
-        EstadoExpediente::EnEvaluacion => 'Las áreas están revisando tu solicitud. Si hay algo que corregir, te avisaremos por correo.',
-        EstadoExpediente::Observado => 'Corrige lo observado para que el área vuelva a revisarlo.',
-        EstadoExpediente::PorEmitir => 'Todo conforme. Secretaría generará tu constancia.',
+        EstadoExpediente::Registrado => 'Secretaría revisará que esté completa y la enviará a Coordinación Académica.',
+        EstadoExpediente::RevisionAcademica => 'Coordinación Académica revisa tus documentos y tu situación académica. Si hay algo que corregir, te avisaremos por correo.',
+        EstadoExpediente::Observado => 'Corrige lo observado para que vuelvan a revisarlo.',
+        EstadoExpediente::RevisionPagos => 'Contabilidad revisa que no tengas deudas con la Escuela de Posgrado.',
+        EstadoExpediente::ConDeuda => 'Paga el saldo pendiente y avísalo aquí para que Contabilidad vuelva a revisar tus pagos.',
+        EstadoExpediente::EnInforme => 'Coordinación Académica prepara el informe para Dirección.',
+        EstadoExpediente::PorEmitir => 'Todo en orden. Secretaría generará tu constancia.',
         EstadoExpediente::Emitido => 'Tu constancia está en firma del director.',
         EstadoExpediente::Listo => 'Recógela en Secretaría Académica de la Escuela de Posgrado.',
         EstadoExpediente::Entregado => "Trámite finalizado. Recibiste la constancia N° {$expediente->constancia?->numero} el {$expediente->entregado_at?->format('d/m/Y')}.",
@@ -64,6 +67,30 @@
                     </x-tramite.campo>
 
                     <x-tramite.boton wire:click="subsanar" icono="send" cargando="Enviando...">Enviar corrección</x-tramite.boton>
+                </x-tramite.tarjeta>
+            @endcan
+
+            @can('avisarPago', $expediente)
+                <x-tramite.tarjeta titulo="Tienes un saldo pendiente" subtitulo="Tu constancia sigue cuando lo regularices"
+                    class="border border-danger border-dashed">
+                    <x-slot name="herramientas"><x-tramite.estado :estado="$estado" /></x-slot>
+
+                    <div class="d-flex gap-2 bg-light-danger rounded p-3 mb-5 text-gray-800">
+                        <x-tramite.icon name="wallet" class="fs-4 text-danger mt-1" />
+                        <span><span class="fw-bold">Contabilidad: S/ {{ number_format((float) $deuda?->monto_deuda, 2) }}.</span> {{ $deuda?->observacion }}</span>
+                    </div>
+                    <ol class="fs-6 text-gray-800 ps-5 mb-5 d-flex flex-column gap-1">
+                        <li>Paga el saldo pendiente en el banco.</li>
+                        <li>Registra el pago en <a href="{{ route('plataforma.pago') }}" class="fw-bold">Mis pagos</a> de la plataforma.</li>
+                        <li>Cuando Contabilidad lo valide, avísale con el botón de abajo y volverá a revisar tus pagos.</li>
+                    </ol>
+
+                    <x-tramite.campo label="Comentario para Contabilidad" campo="comentario" class="fv-row mb-5">
+                        <x-tramite.input tipo="textarea" wire:model.defer="comentario" rows="2" maxlength="500"
+                            placeholder="Opcional: cuándo y cómo pagaste" />
+                    </x-tramite.campo>
+
+                    <x-tramite.boton wire:click="avisarPago" icono="paper-plane" color="danger" cargando="Enviando...">Ya pagué: avisar a Contabilidad</x-tramite.boton>
                 </x-tramite.tarjeta>
             @endcan
 

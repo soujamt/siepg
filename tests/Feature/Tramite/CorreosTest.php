@@ -6,6 +6,7 @@ use App\Exceptions\Tramite\TramiteException;
 use App\Listeners\Tramite\AvisarAlEstudiante;
 use App\Mail\Tramite\ConstanciaListaMail;
 use App\Mail\Tramite\ExpedienteAnuladoMail;
+use App\Mail\Tramite\ExpedienteConDeudaMail;
 use App\Mail\Tramite\ExpedienteObservadoMail;
 use App\Models\Persona;
 use App\Models\Tramite\Constancia;
@@ -40,10 +41,9 @@ class CorreosTest extends TestCase
     {
         Mail::fake();
         $expediente = $this->flujo->recibir($this->registrar(), $this->secretaria);
-        $this->flujo->darConformidad($expediente, $this->contabilidad, $this->contable);
         Mail::assertNothingSent();
 
-        $this->flujo->observar($expediente, $this->coordinacion, $this->coordinador, 'El récord no corresponde al semestre 2026-I.');
+        $this->flujo->observar($expediente, $this->coordinador, 'El récord no corresponde al semestre 2026-I.');
 
         $correo = Mail::sent(ExpedienteObservadoMail::class)->sole();
         $correo->assertTo($this->correoDelEstudiante());
@@ -53,8 +53,24 @@ class CorreosTest extends TestCase
             $expediente->codigo,
             'Constancia de egresado',
             'El récord no corresponde al semestre 2026-I.',
-            'Las áreas que ya dieron su conformidad no vuelven a revisarlo.',
+            'Coordinación Académica lo revisará otra vez',
         ]);
+    }
+
+    public function test_avisa_cuando_contabilidad_encuentra_deuda(): void
+    {
+        Mail::fake();
+        $expediente = $this->flujo->aprobar($this->flujo->recibir($this->registrar(), $this->secretaria), $this->coordinador);
+        $this->flujo->sinDeuda($expediente, $this->contable);
+        Mail::assertNothingSent();
+
+        $expediente = $this->flujo->aprobar($this->flujo->recibir($this->registrar(), $this->secretaria), $this->coordinador);
+        $this->flujo->conDeuda($expediente, $this->contable, 450, 'Pensiones de enseñanza del ciclo 2025-II.');
+
+        $correo = Mail::sent(ExpedienteConDeudaMail::class)->sole();
+        $correo->assertTo($this->correoDelEstudiante());
+        $correo->assertHasSubject("Tu expediente {$expediente->codigo} tiene un saldo pendiente");
+        $correo->assertSeeInOrderInHtml(['saldo pendiente de', 'S/ 450.00', 'Pensiones de enseñanza del ciclo 2025-II.', 'Ya pagué: avisar a Contabilidad']);
     }
 
     public function test_avisa_cuando_secretaria_observa_al_recibir(): void
@@ -66,17 +82,14 @@ class CorreosTest extends TestCase
         $correo->assertTo($this->correoDelEstudiante());
         $correo->assertSeeInHtml('Secretaría Académica revisó tu expediente');
         $correo->assertSeeInHtml('La solicitud no tiene tu firma.');
-        $correo->assertDontSeeInHtml('Las áreas que ya dieron su conformidad', 'Ninguna área lo evaluó todavía');
+        $correo->assertSeeInHtml('Secretaría Académica lo revisará otra vez');
         $this->assertSame($expediente->codigo, $correo->expediente->codigo);
     }
 
     public function test_avisa_solo_cuando_la_constancia_esta_lista(): void
     {
         Mail::fake();
-        $expediente = $this->flujo->recibir($this->registrar(), $this->secretaria);
-        $expediente = $this->flujo->darConformidad($expediente, $this->contabilidad, $this->contable);
-        $expediente = $this->flujo->darConformidad($expediente, $this->coordinacion, $this->coordinador);
-        $expediente = $this->flujo->emitir($expediente, $this->secretaria);
+        $expediente = $this->flujo->emitir($this->revisado(), $this->secretaria);
         Mail::assertNothingSent();
 
         $expediente = $this->flujo->firmar($expediente, $this->secretaria);
@@ -132,7 +145,7 @@ class CorreosTest extends TestCase
     {
         Queue::fake();
         $expediente = $this->flujo->recibir($this->registrar(), $this->secretaria);
-        $this->flujo->observar($expediente, $this->coordinacion, $this->coordinador, 'Falta el récord.');
+        $this->flujo->observar($expediente, $this->coordinador, 'Falta el récord.');
 
         Queue::assertPushed(CallQueuedListener::class, 1);
         Queue::assertPushed(CallQueuedListener::class, fn (CallQueuedListener $job) => $job->class === AvisarAlEstudiante::class

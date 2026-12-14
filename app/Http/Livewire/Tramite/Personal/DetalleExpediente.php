@@ -2,11 +2,8 @@
 
 namespace App\Http\Livewire\Tramite\Personal;
 
-use App\Enums\Tramite\EstadoEvaluacion;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Exceptions\Tramite\TramiteException;
-use App\Models\Tramite\Area;
-use App\Models\Tramite\Evaluacion;
 use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
 use App\Services\Tramite\Colas;
@@ -14,33 +11,33 @@ use App\Services\Tramite\FlujoExpediente;
 use App\Services\Tramite\Texto;
 use Closure;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
 
 /**
- * Expediente visto por el personal, con los pasos que el usuario puede dar según su área y el estado:
- * Secretaría recibe u observa, emite, registra la firma y entrega; Coordinación y Contabilidad dan conformidad
- * u observan; Secretaría y Administración anulan. Cada paso pasa por ExpedientePolicy y FlujoExpediente.
+ * Expediente visto por el personal, con los pasos que el usuario puede dar según su área y la etapa:
+ * Secretaría recibe u observa, emite, registra la firma y entrega; Coordinación aprueba u observa y hace
+ * el informe; Contabilidad marca sin deuda o con deuda; Secretaría y Administración anulan.
+ * Cada paso pasa por ExpedientePolicy y FlujoExpediente.
  *
- * Los pasos que piden un texto (observar, entregar, anular) abren un formulario en la tarjeta de acciones.
+ * Los pasos que piden datos (observar, con deuda, entregar, anular) abren un formulario en la tarjeta de acciones.
  */
 class DetalleExpediente extends Component
 {
     use AuthorizesRequests;
 
-    public const FORMULARIOS = ['observar-recepcion', 'observar', 'entregar', 'anular'];
+    public const FORMULARIOS = ['observar-recepcion', 'observar', 'con-deuda', 'entregar', 'anular'];
 
     public Expediente $expediente;
 
     /** Formulario abierto: uno de FORMULARIOS, o null. */
     public ?string $formulario = null;
 
-    /** Área con la que se observa, cuando el usuario evalúa por más de una. */
-    public ?int $idArea = null;
-
-    /** Observación, a quién se entrega o motivo de anulación, según el formulario. */
+    /** Observación, detalle de la deuda, a quién se entrega o motivo de anulación, según el formulario. */
     public string $texto = '';
+
+    /** Saldo pendiente, en el formulario de deuda. Texto: llega tal como se escribe. */
+    public string $monto = '';
 
     public function mount(): void
     {
@@ -54,9 +51,7 @@ class DetalleExpediente extends Component
         }
 
         $this->ejecutar(fn () => $flujo->recibir($this->expediente, $this->usuario()),
-            fn (Expediente $e) => $e->estado === EstadoExpediente::EnEvaluacion
-                ? 'Expediente recibido y derivado a '.$e->enManosDe().'.'
-                : 'Expediente recibido. No requiere la evaluación de otras áreas: ya puedes emitir la constancia.');
+            fn (Expediente $e) => 'Expediente recibido y enviado a '.$e->enManosDe().'.');
     }
 
     /** No se llama "emitir": en Livewire 2, $wire.emit* se reserva para los eventos. */
@@ -80,19 +75,37 @@ class DetalleExpediente extends Component
             fn () => 'Firma registrada. Se avisó al estudiante por correo que puede recogerla.');
     }
 
-    public function darConformidad(int $idArea, FlujoExpediente $flujo): void
+    public function aprobar(FlujoExpediente $flujo): void
     {
-        $area = $this->areaQueEvalua($idArea);
-
-        if ($area === null) {
+        if (! $this->puede('revisar')) {
             return;
         }
 
-        $this->ejecutar(fn () => $flujo->darConformidad($this->expediente, $area, $this->usuario()),
-            fn (Expediente $e) => "{$area->nombre} dio su conformidad.".($e->todasConformes() ? ' Todas las áreas están conformes: pasa a Secretaría para emitir la constancia.' : ''));
+        $this->ejecutar(fn () => $flujo->aprobar($this->expediente, $this->usuario()),
+            fn (Expediente $e) => 'Revisión académica aprobada. Pasó a '.$e->enManosDe().' para la revisión de pagos.');
     }
 
-    public function abrir(string $formulario, ?int $idArea = null): void
+    public function sinDeuda(FlujoExpediente $flujo): void
+    {
+        if (! $this->puede('revisarPagos')) {
+            return;
+        }
+
+        $this->ejecutar(fn () => $flujo->sinDeuda($this->expediente, $this->usuario()),
+            fn (Expediente $e) => 'Revisión de pagos: sin deuda. Pasó a '.$e->enManosDe().' para el informe.');
+    }
+
+    public function informar(FlujoExpediente $flujo): void
+    {
+        if (! $this->puede('informar')) {
+            return;
+        }
+
+        $this->ejecutar(fn () => $flujo->informar($this->expediente, $this->usuario()),
+            fn () => 'Informe hecho. Pasó a Secretaría para emitir la constancia.');
+    }
+
+    public function abrir(string $formulario): void
     {
         if (! in_array($formulario, self::FORMULARIOS, true)) {
             return;
@@ -100,7 +113,7 @@ class DetalleExpediente extends Component
 
         $this->resetErrorBag();
         $this->formulario = $formulario;
-        $this->idArea = $idArea;
+        $this->monto = '';
         $this->texto = $formulario === 'entregar'
             ? Texto::titulo($this->expediente->persona?->nombre_completo)
             : '';
@@ -108,7 +121,7 @@ class DetalleExpediente extends Component
 
     public function cerrar(): void
     {
-        $this->reset('formulario', 'idArea', 'texto');
+        $this->reset('formulario', 'texto', 'monto');
         $this->resetErrorBag();
     }
 
@@ -128,13 +141,25 @@ class DetalleExpediente extends Component
                 break;
 
             case 'observar':
-                $area = $this->areaQueEvalua((int) $this->idArea);
-                if ($area === null) {
+                if (! $this->puede('revisar')) {
                     return;
                 }
                 $this->validarTexto('observación', 10, 1000);
-                $this->ejecutar(fn () => $flujo->observar($this->expediente, $area, $usuario, $this->texto),
+                $this->ejecutar(fn () => $flujo->observar($this->expediente, $usuario, $this->texto),
                     fn () => 'Observación enviada. Se avisó al estudiante por correo para que corrija.', 'warning');
+                break;
+
+            case 'con-deuda':
+                if (! $this->puede('revisarPagos')) {
+                    return;
+                }
+                $this->monto = str_replace(',', '.', trim($this->monto));
+                $this->validate([
+                    'monto' => ['required', 'numeric', 'gt:0', 'lt:100000'],
+                    'texto' => ['required', 'string', 'min:10', 'max:1000'],
+                ], [], ['monto' => 'saldo pendiente', 'texto' => 'detalle de la deuda']);
+                $this->ejecutar(fn () => $flujo->conDeuda($this->expediente, $usuario, (float) $this->monto, $this->texto),
+                    fn () => 'Deuda registrada. Se avisó al estudiante por correo; el expediente espera su pago.', 'warning');
                 break;
 
             case 'entregar':
@@ -163,12 +188,10 @@ class DetalleExpediente extends Component
 
         // Si el formulario abierto ya no aplica (otro usuario avanzó el expediente), se cierra
         if ($this->formulario !== null && ! $this->formularioDisponible()) {
-            $this->reset('formulario', 'idArea', 'texto');
+            $this->reset('formulario', 'texto', 'monto');
         }
 
-        return view('tramite.livewire.personal.detalle-expediente', [
-            'porEvaluar' => $this->areasPorEvaluar(),
-        ]);
+        return view('tramite.livewire.personal.detalle-expediente');
     }
 
     /* ------------------------------------------------------------------ Apoyo */
@@ -176,27 +199,6 @@ class DetalleExpediente extends Component
     private function usuario(): Usuario
     {
         return auth()->user();
-    }
-
-    /**
-     * Áreas del usuario cuya evaluación de este expediente está pendiente.
-     *
-     * @return Collection<int, Area>
-     */
-    private function areasPorEvaluar(): Collection
-    {
-        return $this->expediente->evaluaciones
-            ->filter(fn (Evaluacion $e) => $e->estado === EstadoEvaluacion::Pendiente && Gate::allows('evaluar', [$this->expediente, $e->area]))
-            ->map->area
-            ->values();
-    }
-
-    /** El área con la que el usuario evalúa, o null si ya no le toca (ver puede()). */
-    private function areaQueEvalua(int $idArea): ?Area
-    {
-        $area = Area::query()->find($idArea);
-
-        return $area && $this->puede('evaluar', $area) ? $area : null;
     }
 
     /**
@@ -210,7 +212,7 @@ class DetalleExpediente extends Component
         }
 
         $this->expediente->refresh();
-        $this->reset('formulario', 'idArea', 'texto');
+        $this->reset('formulario', 'texto', 'monto');
         $this->dispatchBrowserEvent('toast', [
             'tipo' => 'warning',
             'mensaje' => 'Ya no puedes dar ese paso: el expediente cambió mientras lo veías. Revisa su estado actual.',
@@ -224,7 +226,8 @@ class DetalleExpediente extends Component
     {
         return match ($this->formulario) {
             'observar-recepcion' => Gate::allows('recibir', $this->expediente),
-            'observar' => $this->areasPorEvaluar()->contains('id_tramite_area', $this->idArea),
+            'observar' => Gate::allows('revisar', $this->expediente),
+            'con-deuda' => Gate::allows('revisarPagos', $this->expediente) && $this->expediente->estado === EstadoExpediente::RevisionPagos,
             'entregar' => Gate::allows('entregar', $this->expediente),
             'anular' => Gate::allows('anular', $this->expediente),
             default => false,
@@ -255,7 +258,7 @@ class DetalleExpediente extends Component
             return;
         }
 
-        $this->reset('formulario', 'idArea', 'texto');
+        $this->reset('formulario', 'texto', 'monto');
         $this->dispatchBrowserEvent('toast', ['tipo' => $tipo, 'mensaje' => $mensaje($this->expediente)]);
         $this->avisarPendientes();
     }

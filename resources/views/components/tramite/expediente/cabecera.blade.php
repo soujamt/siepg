@@ -15,7 +15,7 @@
 
     if ($espera) {
         // El estudiante ya ve qué corregir en su tarjeta: "En manos de" solo cuando lo tiene Posgrado
-        if ($personal || $estado !== EstadoExpediente::Observado) {
+        if ($personal || ! $estado->esperaAlEstudiante()) {
             $datos['En manos de'] = $enManosDe;
         }
         if (! $personal) {

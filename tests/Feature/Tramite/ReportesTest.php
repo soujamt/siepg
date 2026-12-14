@@ -126,10 +126,10 @@ class ReportesTest extends TestCase
 
         $areas = collect($reporte->porArea())->keyBy('area');
         $this->assertEquals(
-            ['area' => $this->coordinacion->nombre, 'revisiones' => 2, 'conformes' => 1, 'observaciones' => 0, 'pendientes' => 1, 'dias_conformidad' => 1.0],
+            ['area' => $this->coordinacion->nombre, 'revisiones' => 2, 'conformes' => 1, 'observaciones' => 1, 'pendientes' => 1, 'dias_conformidad' => 1.0],
             $areas[$this->coordinacion->nombre]);
         $this->assertEquals(
-            ['area' => $this->contabilidad->nombre, 'revisiones' => 2, 'conformes' => 1, 'observaciones' => 1, 'pendientes' => 1, 'dias_conformidad' => 1.0],
+            ['area' => $this->contabilidad->nombre, 'revisiones' => 2, 'conformes' => 1, 'observaciones' => 0, 'pendientes' => 1, 'dias_conformidad' => 1.0],
             $areas[$this->contabilidad->nombre]);
 
         // Con otro tipo, o fuera del periodo, no cuenta nada
@@ -143,7 +143,6 @@ class ReportesTest extends TestCase
         $matricula = Tipo::query()->where('codigo', 'matricula')->firstOrFail();
         $matricula->update(['id_concepto_pago' => $this->egresado->id_concepto_pago, 'activo' => true]);
         $matricula->requisitos()->syncWithoutDetaching($this->egresado->requisitos->pluck('id_tramite_requisito'));
-        $matricula->areas()->syncWithoutDetaching($this->egresado->areas->pluck('id_tramite_area'));
 
         // Registrada en marzo y emitida en abril: cuenta en abril
         $this->travelTo(CarbonImmutable::parse('2031-03-30 09:00'));
@@ -246,8 +245,8 @@ class ReportesTest extends TestCase
 
     /**
      * Tres solicitudes de 2031:
-     *   enero: registrada el 15, recibida el 16, conforme el 17, firmada el 18 (3 días) y entregada el 20
-     *   10 de febrero: Contabilidad la observa; Coordinación aún no la revisa
+     *   enero: registrada el 15, recibida el 16, revisada e informada el 17, firmada el 18 (3 días) y entregada el 20
+     *   10 de febrero: Coordinación la observa; Contabilidad aún no la revisa
      *   20 de febrero: anulada sin recibir
      */
     private function escenario(): void
@@ -257,8 +256,9 @@ class ReportesTest extends TestCase
         $this->travelTo(CarbonImmutable::parse('2031-01-16 09:00'));
         $this->flujo->recibir($entregada, $this->secretaria);
         $this->travelTo(CarbonImmutable::parse('2031-01-17 09:00'));
-        $this->flujo->darConformidad($entregada->fresh(), $this->coordinacion, $this->coordinador);
-        $this->flujo->darConformidad($entregada->fresh(), $this->contabilidad, $this->contable);
+        $this->flujo->aprobar($entregada->fresh(), $this->coordinador);
+        $this->flujo->sinDeuda($entregada->fresh(), $this->contable);
+        $this->flujo->informar($entregada->fresh(), $this->coordinador);
         $this->travelTo(CarbonImmutable::parse('2031-01-18 09:00'));
         $this->flujo->emitir($entregada->fresh(), $this->secretaria);
         $this->flujo->firmar($entregada->fresh(), $this->secretaria);
@@ -267,7 +267,7 @@ class ReportesTest extends TestCase
 
         $this->travelTo(CarbonImmutable::parse('2031-02-10 09:00'));
         $observada = $this->flujo->recibir($this->registrar(), $this->secretaria);
-        $this->flujo->observar($observada, $this->contabilidad, $this->contable, 'El pago no corresponde a este trámite.');
+        $this->flujo->observar($observada, $this->coordinador, 'El récord no corresponde a este trámite.');
 
         $this->travelTo(CarbonImmutable::parse('2031-02-20 09:00'));
         $this->flujo->anular($this->registrar(), $this->secretaria, 'Registrada por error del estudiante.');
@@ -276,10 +276,7 @@ class ReportesTest extends TestCase
     /** Lleva el expediente hasta "emitido" (en firma) o "entregado", el mismo día. */
     private function avanzar(Expediente $expediente, string $hasta): Expediente
     {
-        $expediente = $this->flujo->recibir($expediente, $this->secretaria);
-        $expediente = $this->flujo->darConformidad($expediente, $this->coordinacion, $this->coordinador);
-        $expediente = $this->flujo->darConformidad($expediente, $this->contabilidad, $this->contable);
-        $expediente = $this->flujo->emitir($expediente, $this->secretaria);
+        $expediente = $this->flujo->emitir($this->revisado($expediente), $this->secretaria);
 
         if ($hasta === 'entregado') {
             $expediente = $this->flujo->firmar($expediente, $this->secretaria);

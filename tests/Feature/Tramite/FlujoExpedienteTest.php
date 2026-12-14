@@ -7,6 +7,7 @@ use App\Enums\Tramite\EstadoExpediente;
 use App\Enums\Tramite\SerieCorrelativo;
 use App\Events\Tramite\ConstanciaLista;
 use App\Events\Tramite\ExpedienteAnulado;
+use App\Events\Tramite\ExpedienteConDeuda;
 use App\Events\Tramite\ExpedienteObservado;
 use App\Exceptions\Tramite\TramiteException;
 use App\Models\Admitido;
@@ -36,7 +37,7 @@ class FlujoExpedienteTest extends TestCase
         parent::setUp();
 
         $this->prepararTramite();
-        Event::fake([ExpedienteObservado::class, ConstanciaLista::class, ExpedienteAnulado::class]);
+        Event::fake([ExpedienteObservado::class, ExpedienteConDeuda::class, ConstanciaLista::class, ExpedienteAnulado::class]);
     }
 
     public function test_flujo_completo_de_una_constancia_de_egresado(): void
@@ -51,32 +52,39 @@ class FlujoExpedienteTest extends TestCase
             Storage::disk(AlmacenDocumentos::DISCO)->assertExists($documento->ruta);
         }
 
+        // Secretaría recibe: pasa a la revisión académica; Contabilidad espera su turno
         $expediente = $this->flujo->recibir($expediente, $this->secretaria);
-        $this->assertSame(EstadoExpediente::EnEvaluacion, $expediente->estado);
-        $this->assertEqualsCanonicalizing(['coordinacion', 'contabilidad'], $expediente->evaluaciones->map->area->pluck('codigo')->all());
-        $this->assertTrue(Expediente::pendientesDeArea($this->coordinacion)->whereKey($expediente->getKey())->exists());
-        $this->assertTrue(Expediente::pendientesDeArea($this->contabilidad)->whereKey($expediente->getKey())->exists());
+        $this->assertSame(EstadoExpediente::RevisionAcademica, $expediente->estado);
+        $this->assertSame(['coordinacion', 'contabilidad'], $expediente->evaluaciones->map->area->pluck('codigo')->all());
+        $this->assertRechaza('porque está en revisión académica', fn () => $this->flujo->sinDeuda($expediente, $this->contable));
 
-        $expediente = $this->flujo->darConformidad($expediente, $this->contabilidad, $this->contable);
-        $this->assertSame(EstadoExpediente::EnEvaluacion, $expediente->estado);
-        $this->assertSame('Contador', $this->evaluacionDe($expediente, $this->contabilidad)->cargo);
-
-        $expediente = $this->flujo->observar($expediente, $this->coordinacion, $this->coordinador, 'El récord no corresponde al semestre 2026-I.');
+        // Coordinación observa, el estudiante corrige y vuelve a Coordinación
+        $expediente = $this->flujo->observar($expediente, $this->coordinador, 'El récord no corresponde al semestre 2026-I.');
         $this->assertSame(EstadoExpediente::Observado, $expediente->estado);
         Event::assertDispatched(ExpedienteObservado::class, fn (ExpedienteObservado $e) => $e->area->is($this->coordinacion) && $e->expediente->is($expediente));
 
         $expediente = $this->flujo->subsanar($expediente, $this->estudiante, ['record' => $this->pdf('record-2026-II.pdf')], 'Adjunto el récord actualizado.');
-        $this->assertSame(EstadoExpediente::EnEvaluacion, $expediente->estado);
+        $this->assertSame(EstadoExpediente::RevisionAcademica, $expediente->estado);
         $record = $expediente->documentos->where('id_tramite_requisito', $this->requisito('record'))->sortBy('version')->values();
         $this->assertSame([1, 2], $record->pluck('version')->all());
         $this->assertSame([false, true], $record->pluck('vigente')->all());
-        $this->assertSame(EstadoEvaluacion::Conforme, $this->evaluacionDe($expediente, $this->contabilidad)->estado, 'Contabilidad no repite su revisión');
-        $this->assertSame(EstadoEvaluacion::Pendiente, $this->evaluacionDe($expediente, $this->coordinacion)->estado);
         $this->assertSame(1, $this->evaluacionDe($expediente, $this->coordinacion)->veces_observado);
-        $this->assertFalse(Expediente::pendientesDeArea($this->contabilidad)->whereKey($expediente->getKey())->exists());
 
-        $expediente = $this->flujo->darConformidad($expediente, $this->coordinacion, $this->coordinador);
+        // Coordinación aprueba: pasa a Contabilidad
+        $expediente = $this->flujo->aprobar($expediente, $this->coordinador);
+        $this->assertSame(EstadoExpediente::RevisionPagos, $expediente->estado);
+        $this->assertSame('Coordinadora académica', $this->evaluacionDe($expediente, $this->coordinacion)->cargo);
+        $this->assertRechaza('porque está en revisión de pagos', fn () => $this->flujo->informar($expediente, $this->coordinador));
+
+        // Contabilidad: sin deuda, pasa al informe de Coordinación
+        $expediente = $this->flujo->sinDeuda($expediente, $this->contable);
+        $this->assertSame(EstadoExpediente::EnInforme, $expediente->estado);
+        $this->assertSame('Contador', $this->evaluacionDe($expediente, $this->contabilidad)->cargo);
+
+        $expediente = $this->flujo->informar($expediente, $this->coordinador);
         $this->assertSame(EstadoExpediente::PorEmitir, $expediente->estado);
+        $this->assertNotNull($expediente->informado_at);
+        $this->assertSame($this->coordinador->id_usuario, $expediente->informado_por);
         $this->assertNotNull($expediente->conforme_at);
 
         $expediente = $this->flujo->emitir($expediente, $this->secretaria);
@@ -93,18 +101,70 @@ class FlujoExpedienteTest extends TestCase
 
         $movimientos = $expediente->movimientos;
         $this->assertSame(
-            ['registrar', 'recibir', 'conformidad', 'observar', 'subsanar', 'conformidad', 'emitir', 'firmar', 'entregar'],
+            ['registrar', 'recibir', 'observar', 'subsanar', 'aprobar', 'sin_deuda', 'informar', 'emitir', 'firmar', 'entregar'],
             $movimientos->map(fn ($m) => $m->accion->value)->all(),
         );
         $this->assertSame(
-            ['registrado', 'en_evaluacion', 'en_evaluacion', 'observado', 'en_evaluacion', 'por_emitir', 'emitido', 'listo', 'entregado'],
+            ['registrado', 'revision_academica', 'observado', 'revision_academica', 'revision_pagos', 'en_informe', 'por_emitir', 'emitido', 'listo', 'entregado'],
             $movimientos->map(fn ($m) => $m->estado_nuevo->value)->all(),
         );
         $this->assertSame($this->estudiante->id_usuario_estudiante, $movimientos[0]->id_usuario_estudiante);
         $this->assertSame('Sara Prueba Secretaría', $movimientos[1]->actor);
-        $this->assertStringContainsString('Coordinación Académica y Contabilidad', $movimientos[1]->descripcion);
-        $this->assertStringContainsString('Comentario: Adjunto el récord actualizado.', $movimientos[4]->descripcion);
+        $this->assertSame('Recibió la solicitud y la envió a Coordinación Académica para la revisión académica.', $movimientos[1]->descripcion);
+        $this->assertStringContainsString('Comentario: Adjunto el récord actualizado.', $movimientos[3]->descripcion);
+        $this->assertSame('Aprobó la revisión académica. Pasó a Contabilidad para la revisión de pagos.', $movimientos[4]->descripcion);
+        $this->assertSame('Verificó los pagos: no tiene deuda. Pasó a Coordinación Académica para el informe.', $movimientos[5]->descripcion);
         Event::assertDispatchedTimes(ExpedienteObservado::class, 1);
+    }
+
+    public function test_con_deuda_espera_el_pago_y_vuelve_a_contabilidad(): void
+    {
+        $expediente = $this->flujo->aprobar($this->flujo->recibir($this->registrar(), $this->secretaria), $this->coordinador);
+
+        $this->assertRechaza('Escribe el saldo pendiente', fn () => $this->flujo->conDeuda($expediente, $this->contable, 0, 'Pensiones del ciclo 2025-II.'));
+        $this->assertRechaza('Escribe el detalle de la deuda', fn () => $this->flujo->conDeuda($expediente, $this->contable, 450, '  '));
+        $this->assertRechaza('le corresponde a Contabilidad', fn () => $this->flujo->conDeuda($expediente, $this->coordinador, 450, 'Pensiones.'));
+
+        $expediente = $this->flujo->conDeuda($expediente, $this->contable, 450.004, 'Pensiones de enseñanza del ciclo 2025-II.');
+        $this->assertSame(EstadoExpediente::ConDeuda, $expediente->estado);
+        $revision = $this->evaluacionDe($expediente, $this->contabilidad);
+        $this->assertSame(EstadoEvaluacion::ConDeuda, $revision->estado);
+        $this->assertSame('450.00', $revision->monto_deuda);
+        $this->assertSame('Pensiones de enseñanza del ciclo 2025-II.', $revision->observacion);
+        Event::assertDispatched(ExpedienteConDeuda::class, fn (ExpedienteConDeuda $e) => $e->expediente->is($expediente) && $e->monto === 450.0);
+        $this->assertTrue(Expediente::esperanAlEstudiante($this->estudiante->id_persona)->whereKey($expediente->getKey())->exists());
+        $this->assertRechaza('porque está con deuda', fn () => $this->flujo->conDeuda($expediente, $this->contable, 100, 'Otra deuda.'));
+
+        // El estudiante paga y avisa: vuelve a la revisión de pagos
+        $this->assertRechaza('no es tuyo', fn () => $this->flujo->avisarPago($expediente, $this->otroEstudiante));
+        $expediente = $this->flujo->avisarPago($expediente, $this->estudiante, 'Pagué el 10/12 en el banco.');
+        $this->assertSame(EstadoExpediente::RevisionPagos, $expediente->estado);
+        $this->assertSame(EstadoEvaluacion::Pendiente, $this->evaluacionDe($expediente, $this->contabilidad)->estado);
+        $this->assertRechaza('porque está en revisión de pagos', fn () => $this->flujo->avisarPago($expediente, $this->estudiante));
+
+        $expediente = $this->flujo->sinDeuda($expediente, $this->contable);
+        $this->assertSame(EstadoExpediente::EnInforme, $expediente->estado);
+        $revision = $this->evaluacionDe($expediente, $this->contabilidad);
+        $this->assertNull($revision->monto_deuda);
+        $this->assertSame(1, $revision->veces_observado);
+
+        $this->assertSame(
+            ['registrar', 'recibir', 'aprobar', 'con_deuda', 'avisar_pago', 'sin_deuda'],
+            $expediente->movimientos->map(fn ($m) => $m->accion->value)->all(),
+        );
+        $this->assertSame('Verificó los pagos: tiene un saldo pendiente de S/ 450.00. Pensiones de enseñanza del ciclo 2025-II.', $expediente->movimientos[3]->descripcion);
+        $this->assertStringContainsString('Comentario: Pagué el 10/12 en el banco.', $expediente->movimientos[4]->descripcion);
+    }
+
+    public function test_contabilidad_da_por_pagada_la_deuda_sin_esperar_el_aviso(): void
+    {
+        $expediente = $this->flujo->aprobar($this->flujo->recibir($this->registrar(), $this->secretaria), $this->coordinador);
+        $expediente = $this->flujo->conDeuda($expediente, $this->contable, 120, 'Matrícula del ciclo 2026-I.');
+
+        $expediente = $this->flujo->sinDeuda($expediente, $this->contable);
+
+        $this->assertSame(EstadoExpediente::EnInforme, $expediente->estado);
+        $this->assertStringStartsWith('Verificó que el estudiante regularizó su deuda.', $expediente->movimientos->last()->descripcion);
     }
 
     public function test_secretaria_observa_al_recibir_y_el_estudiante_subsana(): void
@@ -117,7 +177,7 @@ class FlujoExpedienteTest extends TestCase
         $this->assertSame(EstadoExpediente::Registrado, $expediente->estado, 'Vuelve a la bandeja de Secretaría');
 
         $expediente = $this->flujo->recibir($expediente, $this->secretaria);
-        $this->assertSame(EstadoExpediente::EnEvaluacion, $expediente->estado);
+        $this->assertSame(EstadoExpediente::RevisionAcademica, $expediente->estado);
         $secretaria = $expediente->evaluaciones->first(fn ($e) => $e->area->codigo === Area::SECRETARIA);
         $this->assertSame(EstadoEvaluacion::Conforme, $secretaria->estado);
         $this->assertSame(3, $expediente->evaluaciones->count());
@@ -177,14 +237,15 @@ class FlujoExpedienteTest extends TestCase
         $this->assertRechaza('le corresponde a Secretaría Académica', fn () => $this->flujo->recibir($expediente, $this->contable));
         $expediente = $this->flujo->recibir($expediente, $this->secretaria);
 
-        $this->assertRechaza('No perteneces a Contabilidad', fn () => $this->flujo->darConformidad($expediente, $this->contabilidad, $this->coordinador));
-        $this->assertRechaza('No perteneces a Coordinación Académica', fn () => $this->flujo->observar($expediente, $this->coordinacion, $this->secretaria, 'x'));
+        $this->assertRechaza('le corresponde a Coordinación Académica', fn () => $this->flujo->aprobar($expediente, $this->contable));
+        $this->assertRechaza('le corresponde a Coordinación Académica', fn () => $this->flujo->observar($expediente, $this->secretaria, 'x'));
+        $expediente = $this->flujo->aprobar($expediente, $this->coordinador);
 
-        $secretaria = Area::where('codigo', Area::SECRETARIA)->firstOrFail();
-        $this->assertRechaza('no evalúa expedientes', fn () => $this->flujo->darConformidad($expediente, $secretaria, $this->secretaria));
+        $this->assertRechaza('le corresponde a Contabilidad', fn () => $this->flujo->sinDeuda($expediente, $this->coordinador));
+        $expediente = $this->flujo->sinDeuda($expediente, $this->contable);
 
-        $expediente = $this->flujo->observar($expediente, $this->coordinacion, $this->coordinador, 'Falta el récord actualizado.');
-        $this->assertRechaza('no es tuyo', fn () => $this->flujo->subsanar($expediente, $this->otroEstudiante, ['record' => $this->pdf()]));
+        $this->assertRechaza('le corresponde a Coordinación Académica', fn () => $this->flujo->informar($expediente, $this->contable));
+        $this->assertRechaza('le corresponde a Coordinación Académica', fn () => $this->flujo->informar($expediente, $this->secretaria));
     }
 
     public function test_no_permite_pasos_fuera_de_orden(): void
@@ -194,13 +255,20 @@ class FlujoExpedienteTest extends TestCase
         $this->assertRechaza("No se puede emitir la constancia de el expediente {$expediente->codigo} porque está por recibir",
             fn () => $this->flujo->emitir($expediente, $this->secretaria));
         $this->assertRechaza('porque está por recibir', fn () => $this->flujo->subsanar($expediente, $this->estudiante, ['record' => $this->pdf()]));
+        $this->assertRechaza('porque está por recibir', fn () => $this->flujo->aprobar($expediente, $this->coordinador));
 
         $expediente = $this->flujo->recibir($expediente, $this->secretaria);
-        $this->assertRechaza('porque está en evaluación', fn () => $this->flujo->recibir($expediente, $this->secretaria));
+        $this->assertRechaza('porque está en revisión académica', fn () => $this->flujo->recibir($expediente, $this->secretaria));
+        $this->assertRechaza('porque está en revisión académica', fn () => $this->flujo->conDeuda($expediente, $this->contable, 10, 'Deuda.'));
+        $this->assertRechaza('Escribe la observación', fn () => $this->flujo->observar($expediente, $this->coordinador, '   '));
 
-        $expediente = $this->flujo->darConformidad($expediente, $this->contabilidad, $this->contable);
-        $this->assertRechaza('Contabilidad ya evaluó', fn () => $this->flujo->darConformidad($expediente, $this->contabilidad, $this->contable));
-        $this->assertRechaza('Escribe la observación', fn () => $this->flujo->observar($expediente, $this->coordinacion, $this->coordinador, '   '));
+        $expediente = $this->flujo->aprobar($expediente, $this->coordinador);
+        $this->assertRechaza('porque está en revisión de pagos', fn () => $this->flujo->aprobar($expediente, $this->coordinador));
+        $this->assertRechaza('porque está en revisión de pagos', fn () => $this->flujo->observar($expediente, $this->coordinador, 'Tarde.'));
+
+        $expediente = $this->flujo->informar($this->flujo->sinDeuda($expediente, $this->contable), $this->coordinador);
+        $this->assertRechaza('porque está por emitir', fn () => $this->flujo->informar($expediente, $this->coordinador));
+        $this->assertRechaza('porque está por emitir', fn () => $this->flujo->sinDeuda($expediente, $this->contable));
     }
 
     public function test_anular_un_expediente(): void

@@ -167,7 +167,6 @@ class Areas extends Component
             ->with([
                 'usuarios.trabajador_tipo_trabajador.trabajador.administrativo.area_administrativo',
                 'areaAdministrativo',
-                'tipos' => fn ($q) => $q->orderBy('orden'),
             ])
             ->orderBy('id_tramite_area')
             ->get();

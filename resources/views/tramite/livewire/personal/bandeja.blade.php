@@ -11,7 +11,9 @@
         Gate::allows('emitir', $expediente) => ['Emitir', 'file-detail', 'btn-light-primary'],
         Gate::allows('firmar', $expediente) => ['Registrar firma', 'pencil', 'btn-light-info'],
         Gate::allows('entregar', $expediente) => ['Entregar', 'package', 'btn-light-success'],
-        Gate::allows('evaluar', $expediente) => ['Evaluar', 'clipboard-detail', 'btn-light-primary'],
+        Gate::allows('revisar', $expediente) => ['Revisar', 'file-search', 'btn-light-primary'],
+        Gate::allows('revisarPagos', $expediente) && $expediente->estado === \App\Enums\Tramite\EstadoExpediente::RevisionPagos => ['Revisar pagos', 'calculator', 'btn-light-primary'],
+        Gate::allows('informar', $expediente) => ['Hacer informe', 'file-detail', 'btn-light-primary'],
         default => null,
     };
 @endphp

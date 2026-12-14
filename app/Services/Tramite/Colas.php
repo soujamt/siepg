@@ -2,7 +2,6 @@
 
 namespace App\Services\Tramite;
 
-use App\Enums\Tramite\EstadoEvaluacion;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
@@ -22,7 +21,8 @@ class Colas
         'emitir' => ['Por emitir', 'file-detail', 'recepcion'],
         'firma' => ['En firma', 'pencil', 'recepcion'],
         'entregar' => ['Por entregar', 'package', 'recepcion'],
-        'pendientes' => ['Por evaluar', 'clipboard-detail', 'evaluacion'],
+        'revisar' => ['Por revisar', 'clipboard-detail', 'evaluacion'],
+        'informar' => ['Por informar', 'file-detail', 'evaluacion'],
     ];
 
     /** Sección de la bandeja => habilidad que da acceso. */
@@ -43,8 +43,14 @@ class Colas
     public function del(Usuario $usuario): array
     {
         $secciones = array_filter(self::SECCIONES, fn (string $habilidad) => Gate::forUser($usuario)->allows($habilidad));
+        $colas = array_filter(self::COLAS, fn (array $cola) => isset($secciones[$cola[2]]));
 
-        return array_keys(array_filter(self::COLAS, fn (array $cola) => isset($secciones[$cola[2]])));
+        // El informe es solo de Coordinación; Contabilidad no lo ve en su bandeja
+        if (! $this->areas->perteneceA($usuario, Ruta::INFORME)) {
+            unset($colas['informar']);
+        }
+
+        return array_keys($colas);
     }
 
     /** Filtro de una cola, para ->tap() sobre una consulta de expedientes. */
@@ -55,7 +61,10 @@ class Colas
             'emitir' => fn (Builder $q) => $q->enEstado(EstadoExpediente::PorEmitir),
             'firma' => fn (Builder $q) => $q->enEstado(EstadoExpediente::Emitido),
             'entregar' => fn (Builder $q) => $q->enEstado(EstadoExpediente::Listo),
-            'pendientes' => $this->porEvaluar($usuario),
+            'revisar' => $this->porRevisar($usuario),
+            'informar' => $this->areas->perteneceA($usuario, Ruta::INFORME)
+                ? fn (Builder $q) => $q->enEstado(EstadoExpediente::EnInforme)
+                : fn (Builder $q) => $q->whereRaw('1 = 0'),
         };
     }
 
@@ -111,15 +120,17 @@ class Colas
         return $pendientes;
     }
 
-    /** Los que alguna de las áreas evaluadoras del usuario aún debe revisar. */
-    private function porEvaluar(Usuario $usuario): Closure
+    /** Los que están en la revisión de alguna de las áreas del usuario: es su turno en la ruta. */
+    private function porRevisar(Usuario $usuario): Closure
     {
-        $areas = $this->areas->evaluadoras($usuario);
+        $estados = $this->areas->de($usuario)->keys()
+            ->map(fn (string $codigo) => Ruta::estadoDe($codigo))
+            ->filter()
+            ->values()
+            ->all();
 
-        return fn (Builder $q) => $q
-            ->enEstado([EstadoExpediente::EnEvaluacion, EstadoExpediente::Observado])
-            ->whereHas('evaluaciones', fn (Builder $e) => $e
-                ->whereIn('id_tramite_area', $areas)
-                ->where('estado', EstadoEvaluacion::Pendiente->value));
+        return $estados === []
+            ? fn (Builder $q) => $q->whereRaw('1 = 0')
+            : fn (Builder $q) => $q->enEstado($estados);
     }
 }

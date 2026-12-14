@@ -101,6 +101,16 @@ trait PreparaTramite
         );
     }
 
+    /** Recibido y revisado por Coordinación y Contabilidad, con el informe hecho: queda por emitir. */
+    private function revisado(?Expediente $expediente = null): Expediente
+    {
+        $expediente = $this->flujo->recibir($expediente ?? $this->registrar(), $this->secretaria);
+        $expediente = $this->flujo->aprobar($expediente, $this->coordinador);
+        $expediente = $this->flujo->sinDeuda($expediente, $this->contable);
+
+        return $this->flujo->informar($expediente, $this->coordinador);
+    }
+
     private function pago(int $verificacion = 2, ?int $idPersona = null, ?int $idConcepto = null, float $monto = 70): Pago
     {
         return Pago::create([

@@ -17,7 +17,7 @@
         <p class="fs-6 tramite-sub fw-semibold mb-6">
             {{ $tipos->count() === 1 ? '1 constancia' : $tipos->count().' constancias' }}
             ({{ $publicadas === 1 ? '1 publicada' : $publicadas.' publicadas' }}), en el orden en que las ven los estudiantes.
-            Todas siguen la misma ruta: Secretaría la recibe, las áreas la revisan y Secretaría la emite para la firma del director.
+            Todas siguen la misma ruta: Secretaría la recibe, Coordinación hace la revisión académica, Contabilidad la de pagos, Coordinación el informe para Dirección y Secretaría emite la constancia para la firma del director.
         </p>
 
         <div class="row g-5">
@@ -71,18 +71,6 @@
                                         </ul>
                                     @else
                                         <div class="fs-7 fw-semibold text-gray-800 mt-1">Ningún documento</div>
-                                    @endif
-                                </div>
-                                <div>
-                                    <div class="fs-8 fw-bold text-uppercase text-gray-700">La revisan</div>
-                                    @if ($tipo->areas->isNotEmpty())
-                                        <ul class="tramite-lista-mini">
-                                            @foreach ($tipo->areas as $area)
-                                                <li><x-tramite.icon :name="$area->icono()" />{{ $area->nombre }}</li>
-                                            @endforeach
-                                        </ul>
-                                    @else
-                                        <div class="fs-7 fw-semibold text-gray-800 mt-1">Ningún área</div>
                                     @endif
                                 </div>
                             </div>

@@ -4,12 +4,14 @@ namespace App\Enums\Tramite;
 
 /**
  * Situación de un área sobre un expediente (tramite_evaluacion.estado).
+ * con_deuda es solo de Contabilidad: encontró un saldo pendiente y espera el pago.
  */
 enum EstadoEvaluacion: string
 {
     case Pendiente = 'pendiente';
     case Conforme = 'conforme';
     case Observado = 'observado';
+    case ConDeuda = 'con_deuda';
 
     public function etiqueta(): string
     {
@@ -17,6 +19,7 @@ enum EstadoEvaluacion: string
             self::Pendiente => 'Pendiente',
             self::Conforme => 'Conforme',
             self::Observado => 'Observado',
+            self::ConDeuda => 'Con deuda',
         };
     }
 
@@ -26,7 +29,7 @@ enum EstadoEvaluacion: string
         return match ($this) {
             self::Pendiente => 'warning',
             self::Conforme => 'success',
-            self::Observado => 'danger',
+            self::Observado, self::ConDeuda => 'danger',
         };
     }
 
@@ -37,6 +40,7 @@ enum EstadoEvaluacion: string
             self::Pendiente => 'hourglass',
             self::Conforme => 'check-circle',
             self::Observado => 'x-circle',
+            self::ConDeuda => 'wallet',
         };
     }
 }

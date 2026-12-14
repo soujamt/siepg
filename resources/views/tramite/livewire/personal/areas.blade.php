@@ -7,17 +7,18 @@
 @php
     use App\Models\Tramite\Area;
 
-    $sinPrefijo = fn (string $nombre) => preg_replace('/^constancia\s+(de\s+)?/iu', '', $nombre);
     $titulo = fn (?string $texto) => \App\Services\Tramite\Texto::titulo($texto);
     $queHace = fn (Area $area) => match (true) {
         $area->codigo === Area::SECRETARIA => 'Recibe las solicitudes, genera las constancias y registra su firma y entrega.',
         $area->codigo === Area::ADMINISTRACION => 'Configura los tipos de constancia y el personal de cada área, y carga las firmas de los responsables. Ve las constancias emitidas y los reportes.',
-        $area->evalua && $area->tipos->isNotEmpty() => 'Evalúa las solicitudes de las constancias de abajo: da su conformidad u observa.',
-        $area->evalua => 'Evalúa las solicitudes de los tipos que la tengan marcada. Por ahora, ninguno.',
+        $area->codigo === Area::COORDINACION => 'Hace la revisión académica de todas las solicitudes: aprueba u observa. Después de Contabilidad, hace el informe para Dirección.',
+        $area->codigo === Area::CONTABILIDAD => 'Revisa los pagos de todas las solicitudes: sin deuda, sigue al informe; con deuda, espera a que el estudiante pague.',
         default => null,
     };
     $etapas = fn (Area $area) => match ($area->codigo) {
         Area::SECRETARIA => ['Recepción', 'Constancia y firma', 'Entrega'],
+        Area::COORDINACION => ['Revisión académica', 'Informe'],
+        Area::CONTABILIDAD => ['Revisión de pagos'],
         Area::ADMINISTRACION => ['Tipos de constancia', 'Personal y firmas', 'Reportes'],
         default => [],
     };
@@ -92,15 +93,7 @@
                         @if ($descripcion)
                             <p class="fs-6 text-gray-800 mb-3">{{ $descripcion }}</p>
                         @endif
-                        @if ($area->evalua && $area->tipos->isNotEmpty())
-                            <div class="d-flex flex-wrap gap-2 mb-2">
-                                @foreach ($area->tipos as $tipo)
-                                    <span class="tramite-chip tono-gris fs-8 {{ $tipo->activo ? '' : 'opacity-75' }}">
-                                        <span class="tramite-punto {{ $tipo->tono }}"></span>{{ ucfirst($sinPrefijo($tipo->nombre)) }}{{ $tipo->activo ? '' : ' (sin publicar)' }}
-                                    </span>
-                                @endforeach
-                            </div>
-                        @elseif ($etapas($area))
+                        @if ($etapas($area))
                             <div class="d-flex flex-wrap gap-2 mb-2">
                                 @foreach ($etapas($area) as $etapa)
                                     <span class="tramite-chip fs-8">{{ $etapa }}</span>
@@ -110,7 +103,7 @@
 
                         @if ($personas->isEmpty())
                             <x-tramite.vacio icono="group">
-                                Aún no hay nadie en esta área.{{ $area->evalua && $area->tipos->where('activo', true)->isNotEmpty() ? ' Las solicitudes que debe evaluar quedarán esperando.' : '' }}
+                                Aún no hay nadie en esta área.{{ $area->evalua ? ' Las solicitudes quedarán esperando en su etapa.' : '' }}
                             </x-tramite.vacio>
                         @else
                             <ul class="tramite-personas">

@@ -13,18 +13,15 @@
     $estado = $expediente->estado;
     $constancia = $expediente->constancia;
     $puede = fn (string $paso) => Gate::allows($paso, $expediente);
-    $areasPorDerivar = $expediente->tipo->areas->where('evalua', true)->where('activo', true)->pluck('nombre');
-    $alRecibir = $areasPorDerivar->isNotEmpty() ? 'Se enviará a ' . $areasPorDerivar->join(', ', ' y ') . '.' : 'Pasará directo a emisión.';
-    $observa = $porEvaluar->firstWhere('id_tramite_area', $idArea);
+    $revisionPagos = $expediente->revisionDe(Area::CONTABILIDAD);
     $formularios = [
         'observar-recepcion' => ['Observar antes de recibir', 'Observación para el estudiante', 'Ej.: el récord académico no tiene firma ni sello.', 'Enviar observación', 'danger', 'textarea'],
-        'observar' => ['Observar como ' . ($observa?->nombre ?? 'tu área'), 'Observación para el estudiante',
-            $observa?->codigo === Area::CONTABILIDAD ? 'Ej.: tienes una deuda pendiente por la matrícula 2025-II.' : 'Ej.: la solicitud no indica el semestre en que egresaste.',
-            'Enviar observación', 'danger', 'textarea'],
+        'observar' => ['Observar en la revisión académica', 'Observación para el estudiante', 'Ej.: la solicitud no indica el semestre en que egresaste.', 'Enviar observación', 'danger', 'textarea'],
+        'con-deuda' => ['Registrar la deuda', 'De qué es la deuda', 'Ej.: pensiones de enseñanza del ciclo 2025-II.', 'Registrar deuda', 'danger', 'textarea'],
         'entregar' => ['Entregar constancia', 'Entregada a', 'Nombre de quien recibe', 'Registrar entrega', 'success', 'input'],
         'anular' => ['Anular expediente', 'Motivo', 'Ej.: el estudiante pidió anular la solicitud.', 'Anular expediente', 'danger', 'textarea'],
     ];
-    $hayPasos = $puede('recibir') || $puede('emitir') || $puede('firmar') || $puede('entregar') || $porEvaluar->isNotEmpty();
+    $hayPasos = collect(['recibir', 'revisar', 'revisarPagos', 'informar', 'emitir', 'firmar', 'entregar'])->contains($puede);
 @endphp
 <div>
     <x-tramite.expediente.cabecera :expediente="$expediente" :personal="true" />
@@ -46,12 +43,17 @@
                 :class="Arr::toCssClasses(['border border-primary border-dashed' => $hayPasos || $formulario])">
                 @if ($formulario)
                     @php([$titulo, $etiqueta, $ejemplo, $boton, $color, $control] = $formularios[$formulario])
-                    <div class="tramite-formulario" wire:key="formulario-{{ $formulario }}-{{ $idArea }}">
+                    <div class="tramite-formulario" wire:key="formulario-{{ $formulario }}">
                         <h4 class="fs-6 fw-bold text-{{ $color === 'danger' ? 'danger' : 'gray-900' }} mb-5">{{ $titulo }}</h4>
                         @if ($formulario === 'anular')
                             <p class="text-gray-700 fs-7">El estudiante recibirá un correo con el motivo. El expediente ya no podrá continuar y su pago quedará libre para una nueva solicitud.</p>
                         @elseif ($formulario === 'entregar')
                             <p class="text-gray-700 fs-7">Constancia N° {{ $constancia?->numero }}. Si la recoge otra persona, escribe su nombre y documento.</p>
+                        @elseif ($formulario === 'con-deuda')
+                            <p class="text-gray-700 fs-7">El estudiante verá el saldo y el detalle en su trámite y por correo. El expediente esperará a que pague y te avise.</p>
+                            <x-tramite.campo label="Saldo pendiente (S/)" campo="monto" :requerido="true" para="deuda-monto" class="mb-5">
+                                <x-tramite.input id="deuda-monto" wire:model.defer="monto" inputmode="decimal" placeholder="Ej.: 450.00" maxlength="10" />
+                            </x-tramite.campo>
                         @else
                             <p class="text-gray-700 fs-7">El estudiante la verá en su trámite y por correo, y podrá subir el documento corregido.</p>
                         @endif
@@ -66,7 +68,7 @@
                                     x-on:click="$confirmar({ titulo: '¿Anular el expediente?', texto: 'No se puede deshacer.', confirmar: 'Sí, anular', icono: 'warning' }).then(ok => ok && $wire.enviar())">
                                     {{ $boton }}</x-tramite.boton>
                             @else
-                                <x-tramite.boton :color="$color" :icono="$formulario === 'entregar' ? 'package' : 'send'" wire:click="enviar"
+                                <x-tramite.boton :color="$color" :icono="match ($formulario) { 'entregar' => 'package', 'con-deuda' => 'wallet', default => 'send' }" wire:click="enviar"
                                     cargando="Enviando...">{{ $boton }}</x-tramite.boton>
                             @endif
                         </div>
@@ -76,41 +78,68 @@
                         @can('recibir', $expediente)
                             <div>
                                 <p class="text-gray-700 fs-6 mb-4">Revisa que la solicitud, los documentos y el pago estén completos.
-                                    @if ($areasPorDerivar->isNotEmpty())
-                                        Al recibirlo, el sistema lo envía a {{ $areasPorDerivar->join(', ', ' y ') }}.
-                                    @endif
-                                </p>
+                                    Al recibirlo, el sistema lo envía a Coordinación Académica para la revisión académica.</p>
                                 <div class="d-flex flex-wrap gap-2">
                                     <x-tramite.boton icono="check" target="recibir" cargando="Recibiendo..." x-data="{}"
-                                        x-on:click="$confirmar({ titulo: '¿Recibir el expediente?', texto: {{ Js::from($alRecibir) }}, confirmar: 'Sí, recibir', icono: 'question' }).then(ok => ok && $wire.recibir())">
+                                        x-on:click="$confirmar({ titulo: '¿Recibir el expediente?', texto: 'Pasará a Coordinación Académica para la revisión académica.', confirmar: 'Sí, recibir', icono: 'question' }).then(ok => ok && $wire.recibir())">
                                         Recibir</x-tramite.boton>
                                     <x-tramite.boton color="light-danger" icono="x-circle" wire:click="abrir('observar-recepcion')">Observar</x-tramite.boton>
                                 </div>
                             </div>
                         @endcan
 
-                        @foreach ($porEvaluar as $area)
-                            <div wire:key="evaluar-{{ $area->id_tramite_area }}">
-                                <p class="text-gray-700 fs-6 mb-4">
-                                    Evalúa como <span class="fw-bold text-gray-900">{{ $area->nombre }}</span>.
-                                    @if ($area->codigo === Area::CONTABILIDAD)
-                                        Revisa el pago y que el estudiante no tenga deudas.
-                                    @else
-                                        Revisa los documentos y la situación académica del estudiante.
-                                    @endif
-                                </p>
+                        @can('revisar', $expediente)
+                            <div>
+                                <p class="text-gray-700 fs-6 mb-4"><span class="fw-bold text-gray-900">Revisión académica.</span>
+                                    Revisa los documentos y la situación académica del estudiante. Si apruebas, pasa a Contabilidad para la revisión de pagos.</p>
                                 <div class="d-flex flex-wrap gap-2">
-                                    <x-tramite.boton color="success" icono="check" target="darConformidad" cargando="Guardando..." x-data="{}"
-                                        x-on:click="$confirmar({ titulo: '¿Dar conformidad?', texto: {{ Js::from($area->nombre . ' queda conforme con este expediente.') }}, confirmar: 'Sí, conforme', icono: 'question' }).then(ok => ok && $wire.darConformidad({{ $area->id_tramite_area }}))">
-                                        Conforme</x-tramite.boton>
-                                    <x-tramite.boton color="light-danger" icono="x-circle" wire:click="abrir('observar', {{ $area->id_tramite_area }})">Observar</x-tramite.boton>
+                                    <x-tramite.boton color="success" icono="check" target="aprobar" cargando="Guardando..." x-data="{}"
+                                        x-on:click="$confirmar({ titulo: '¿Aprobar la revisión académica?', texto: 'Pasará a Contabilidad para la revisión de pagos.', confirmar: 'Sí, aprobar', icono: 'question' }).then(ok => ok && $wire.aprobar())">
+                                        Aprobar</x-tramite.boton>
+                                    <x-tramite.boton color="light-danger" icono="x-circle" wire:click="abrir('observar')">Observar</x-tramite.boton>
                                 </div>
                             </div>
-                        @endforeach
+                        @endcan
+
+                        @can('revisarPagos', $expediente)
+                            <div>
+                                @if ($estado === EstadoExpediente::ConDeuda)
+                                    <p class="text-gray-700 fs-6 mb-4"><span class="fw-bold text-gray-900">Con deuda.</span>
+                                        El estudiante debe S/ {{ number_format((float) $revisionPagos?->monto_deuda, 2) }} y aún no avisa que pagó.
+                                        Si ya validaste su pago, puedes darla por pagada.</p>
+                                    <x-tramite.boton color="success" icono="check" target="sinDeuda" cargando="Guardando..." x-data="{}"
+                                        x-on:click="$confirmar({ titulo: '¿Dar la deuda por pagada?', texto: 'Pasará a Coordinación Académica para el informe.', confirmar: 'Sí, ya pagó', icono: 'question' }).then(ok => ok && $wire.sinDeuda())">
+                                        Ya pagó: sin deuda</x-tramite.boton>
+                                @else
+                                    <p class="text-gray-700 fs-6 mb-4"><span class="fw-bold text-gray-900">Revisión de pagos.</span>
+                                        Revisa si el estudiante tiene deudas con la Escuela de Posgrado.
+                                        @if ($revisionPagos?->veces_observado)
+                                            El estudiante avisó que ya pagó su deuda: verifica que su pago esté validado.
+                                        @endif
+                                    </p>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <x-tramite.boton color="success" icono="check" target="sinDeuda" cargando="Guardando..." x-data="{}"
+                                            x-on:click="$confirmar({ titulo: '¿No tiene deuda?', texto: 'Pasará a Coordinación Académica para el informe.', confirmar: 'Sí, sin deuda', icono: 'question' }).then(ok => ok && $wire.sinDeuda())">
+                                            No tiene deuda</x-tramite.boton>
+                                        <x-tramite.boton color="light-danger" icono="wallet" wire:click="abrir('con-deuda')">Tiene deuda</x-tramite.boton>
+                                    </div>
+                                @endif
+                            </div>
+                        @endcan
+
+                        @can('informar', $expediente)
+                            <div>
+                                <p class="text-gray-700 fs-6 mb-4"><span class="fw-bold text-gray-900">Informe para Dirección.</span>
+                                    La revisión académica está aprobada y Contabilidad informó que no tiene deuda. Haz el informe para que Secretaría emita la constancia.</p>
+                                <x-tramite.boton icono="file-detail" target="informar" cargando="Guardando..." x-data="{}"
+                                    x-on:click="$confirmar({ titulo: '¿Hacer el informe?', texto: 'Pasará a Secretaría para emitir la constancia.', confirmar: 'Sí, hacer informe', icono: 'question' }).then(ok => ok && $wire.informar())">
+                                    Hacer informe</x-tramite.boton>
+                            </div>
+                        @endcan
 
                         @can('emitir', $expediente)
                             <div>
-                                <p class="text-gray-700 fs-6 mb-4">Todas las áreas están conformes. Genera la constancia para llevarla a firma del director.</p>
+                                <p class="text-gray-700 fs-6 mb-4">Coordinación hizo el informe para Dirección. Genera la constancia para llevarla a firma del director.</p>
                                 <x-tramite.boton icono="file-detail" target="generarConstancia" cargando="Generando..." x-data="{}"
                                     x-on:click="$confirmar({ titulo: '¿Generar la constancia?', texto: 'Se le asignará el siguiente número de constancia del año.', confirmar: 'Sí, generar', icono: 'question' }).then(ok => ok && $wire.generarConstancia())">
                                     Generar constancia</x-tramite.boton>

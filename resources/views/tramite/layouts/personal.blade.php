@@ -30,7 +30,7 @@
                 :active="$menuActivo === 'recepcion'" :badge="$pendientes['recepcion'] ?? null" contador="recepcion" />
         @endif
         @if ($puede('tramite.evaluacion'))
-            <x-tramite.menu-item :href="route('tramite.personal.evaluacion')" icon="clipboard-detail" titulo="Por evaluar"
+            <x-tramite.menu-item :href="route('tramite.personal.evaluacion')" icon="clipboard-detail" titulo="Por revisar"
                 :active="$menuActivo === 'evaluacion'" :badge="$pendientes['evaluacion'] ?? null" contador="evaluacion" />
         @endif
     @endif

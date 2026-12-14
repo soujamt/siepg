@@ -1,39 +1,66 @@
 {{--
-    Estado de cada área que revisa el expediente. Antes de recibirlo, muestra las áreas del tipo como "Aún no derivado".
-    Uso: <x-tramite.expediente.evaluaciones :expediente="$expediente" />  (usa evaluaciones.area y tipo.areas)
+    Revisiones del expediente, en el orden de la ruta: la académica de Coordinación y la de pagos de Contabilidad.
+    Antes de que Secretaría lo reciba, aparecen como "Aún no empieza". Si Secretaría lo observó al recibirlo, va primero.
+    Uso: <x-tramite.expediente.evaluaciones :expediente="$expediente" />  (usa evaluaciones.area)
 --}}
 @props(['expediente'])
 @php
-    $evaluaciones = $expediente->evaluaciones->sortBy(fn ($e) => $e->area->evalua ? 1 : 0);
-    $sinDerivar = $expediente->recibido_at
-        ? collect()
-        : $expediente->tipo->areas->reject(fn ($a) => $evaluaciones->contains('id_tramite_area', $a->id_tramite_area));
-    $total = $evaluaciones->count() + $sinDerivar->count();
+    use App\Enums\Tramite\EstadoEvaluacion;
+    use App\Models\Tramite\Area;
+    use App\Services\Tramite\Ruta;
+
+    $recepcion = $expediente->revisionDe(Area::SECRETARIA);
+    $filas = collect(array_keys(Ruta::REVISIONES))->map(fn (string $codigo) => [Ruta::revision($codigo), $expediente->revisionDe($codigo), $codigo]);
+    if ($recepcion) {
+        $filas->prepend(['Recepción', $recepcion, Area::SECRETARIA]);
+    }
+    $informe = $expediente->informado_at;
 @endphp
-<x-tramite.tarjeta titulo="Evaluaciones" :subtitulo="$total > 1 ? 'Cada área tiene su propio estado' : 'La revisa una sola área'">
-    @foreach ($evaluaciones as $evaluacion)
-        <div class="py-3 {{ $loop->last && $sinDerivar->isEmpty() ? '' : 'border-bottom border-gray-200 border-bottom-dashed' }}">
+<x-tramite.tarjeta titulo="Revisiones" subtitulo="Una tras otra, en el orden de la ruta">
+    @foreach ($filas as [$nombre, $revision, $codigo])
+        <div class="py-3 border-bottom border-gray-200 border-bottom-dashed">
             <div class="d-flex flex-stack gap-2">
-                <span class="fw-bold text-gray-800">{{ $evaluacion->area->nombre }}</span>
-                <x-tramite.estado :estado="$evaluacion->estado" />
+                <span class="fw-bold text-gray-800">{{ $nombre }}
+                    <span class="d-block text-muted fs-7 fw-semibold">{{ $revision?->area->nombre ?? Area::query()->where('codigo', $codigo)->value('nombre') }}</span>
+                </span>
+                @if ($revision)
+                    @php($estado = $revision->estado)
+                    <span class="badge badge-light-{{ $estado->color() }} fw-bold d-inline-flex align-items-center gap-1">
+                        <x-tramite.icon :name="$estado->icono()" />{{ Ruta::resultado($revision) }}
+                    </span>
+                @else
+                    <span class="badge badge-light text-gray-700 fw-bold">Aún no empieza</span>
+                @endif
             </div>
-            @if ($evaluacion->evaluado_at && $evaluacion->estado !== \App\Enums\Tramite\EstadoEvaluacion::Pendiente)
-                <div class="text-muted fs-7 mt-1">{{ $evaluacion->cargo }} · {{ $evaluacion->evaluado_at->format('d/m/Y H:i') }}</div>
-            @elseif ($evaluacion->veces_observado > 0)
-                <div class="text-muted fs-7 mt-1">Corregido por el estudiante: vuelve a evaluar</div>
+            @if ($revision?->evaluado_at && $revision->estado !== EstadoEvaluacion::Pendiente)
+                <div class="text-muted fs-7 mt-1">{{ $revision->cargo }} · {{ $revision->evaluado_at->format('d/m/Y H:i') }}</div>
+            @elseif ($revision?->veces_observado > 0)
+                <div class="text-muted fs-7 mt-1">{{ $codigo === Area::CONTABILIDAD ? 'El estudiante avisó que pagó: vuelve a revisar' : 'Corregido por el estudiante: vuelve a revisar' }}</div>
             @endif
-            @if ($evaluacion->estado === \App\Enums\Tramite\EstadoEvaluacion::Observado)
+            @if ($revision && in_array($revision->estado, [EstadoEvaluacion::Observado, EstadoEvaluacion::ConDeuda], true))
                 <div class="d-flex gap-2 bg-light-danger rounded p-3 mt-2 text-gray-800">
                     <x-tramite.icon name="info-circle" class="fs-4 text-danger mt-1" />
-                    <span>{{ $evaluacion->observacion }}</span>
+                    <span>
+                        @if ($revision->estado === EstadoEvaluacion::ConDeuda)
+                            <span class="fw-bold">Saldo pendiente: S/ {{ number_format((float) $revision->monto_deuda, 2) }}.</span>
+                        @endif
+                        {{ $revision->observacion }}
+                    </span>
                 </div>
             @endif
         </div>
     @endforeach
-    @foreach ($sinDerivar as $area)
-        <div class="d-flex flex-stack py-3 {{ $loop->last ? '' : 'border-bottom border-gray-200 border-bottom-dashed' }}">
-            <span class="fw-bold text-gray-800">{{ $area->nombre }}</span>
-            <span class="badge badge-light text-gray-700 fw-bold">Aún no derivado</span>
-        </div>
-    @endforeach
+    <div class="d-flex flex-stack gap-2 py-3">
+        <span class="fw-bold text-gray-800">Informe para Dirección
+            <span class="d-block text-muted fs-7 fw-semibold">Coordinación Académica</span>
+        </span>
+        @if ($informe)
+            <span class="badge badge-light-success fw-bold d-inline-flex align-items-center gap-1"><x-tramite.icon name="check-circle" />Hecho</span>
+        @else
+            <span class="badge badge-light text-gray-700 fw-bold">Aún no empieza</span>
+        @endif
+    </div>
+    @if ($informe)
+        <div class="text-muted fs-7">{{ $informe->format('d/m/Y H:i') }}</div>
+    @endif
 </x-tramite.tarjeta>
