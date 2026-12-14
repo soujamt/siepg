@@ -184,7 +184,7 @@
     @endif
 
     <div class="codigo">{{ $numero }}</div>
-    <div class="pie">Carretera Federico Basadre km 6.200 · Pucallpa · www.unu.edu.pe/posgrado</div>
+    <div class="pie">Carretera Federico Basadre Km. 6.00 · Pucallpa · www.unu.edu.pe/posgrado</div>
 
     <table class="encabezado">
         <tr>
