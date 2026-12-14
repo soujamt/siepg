@@ -20,7 +20,7 @@
                     <button type="button" wire:click="elegirTipo({{ $opcion->id_tramite_tipo }})" aria-pressed="{{ $elegido ? 'true' : 'false' }}"
                         class="btn btn-outline btn-outline-dashed btn-active-light-primary tramite-tipo d-flex flex-column align-items-start text-start w-100 p-5 {{ $elegido ? 'active' : '' }}">
                         <span class="d-flex align-items-center gap-2 fs-6 fw-bold text-gray-900">
-                            <x-tramite.icon :name="$elegido ? 'check-circle' : 'file-detail'" class="fs-3 {{ $elegido ? 'text-primary' : 'text-gray-500' }}" />
+                            <x-tramite.icon :name="$elegido ? 'check-circle' : $opcion->simbolo" class="fs-3 {{ $elegido ? 'text-primary' : $opcion->tono.' tramite-texto' }}" />
                             {{ $opcion->nombre }}
                         </span>
                         <span class="fs-2 fw-bold text-gray-900 my-2">S/ {{ number_format($opcion->costo, 2) }}</span>

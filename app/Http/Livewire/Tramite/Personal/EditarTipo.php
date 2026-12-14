@@ -1,0 +1,259 @@
+<?php
+
+namespace App\Http\Livewire\Tramite\Personal;
+
+use App\Models\ConceptoPago;
+use App\Models\Tramite\Area;
+use App\Models\Tramite\Requisito;
+use App\Models\Tramite\Tipo;
+use App\Services\Tramite\ConstanciaPdf;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Livewire\Component;
+
+/**
+ * Crear o editar un tipo de constancia, solo Administración (TipoPolicy). A la izquierda los datos (lo que ve el
+ * estudiante, el costo, los requisitos en el orden en que se piden, las áreas que la evalúan y si está publicada);
+ * a la derecha, la vista previa de su tarjeta y de la constancia con datos de ejemplo.
+ *
+ * El color no se elige: a un tipo nuevo le toca el primero libre (Tipo::colorLibre) y es el mismo en su tarjeta, en
+ * los filtros y en el gráfico de reportes. El texto de la constancia sigue en tramite/pdf/textos (provisional hasta
+ * el nuevo formato). Los cambios valen para las solicitudes nuevas: las que ya están en trámite conservan sus
+ * documentos (Expediente::requisitosPedidos).
+ */
+class EditarTipo extends Component
+{
+    use AuthorizesRequests;
+
+    /** Requisitos con los que empieza un tipo nuevo: los que piden todas las constancias. */
+    private const REQUISITOS_COMUNES = ['solicitud', 'record'];
+
+    public ?int $idTipo = null;
+
+    public string $nombre = '';
+
+    /** Solo al crear; si se deja vacío, se toma del nombre. */
+    public string $codigo = '';
+
+    public string $descripcion = '';
+
+    public string $icono = '';
+
+    /** id_concepto_pago, o null. Sin tipo de dato: llega como texto desde select2. */
+    public $idConceptoPago = null;
+
+    /** @var list<int> ids de tramite_requisito, en el orden en que los adjunta el estudiante */
+    public array $requisitos = [];
+
+    /** @var list<string> ids de tramite_area marcadas */
+    public array $areas = [];
+
+    public bool $activo = false;
+
+    public function mount(?Tipo $tipo = null): void
+    {
+        if ($tipo?->exists) {
+            $this->authorize('update', $tipo);
+            $tipo->load('requisitos', 'areas');
+            $this->idTipo = $tipo->id_tramite_tipo;
+            $this->nombre = $tipo->nombre;
+            $this->codigo = $tipo->codigo;
+            $this->descripcion = (string) $tipo->descripcion;
+            $this->icono = $tipo->simbolo;
+            $this->idConceptoPago = $tipo->id_concepto_pago !== null ? (string) $tipo->id_concepto_pago : null;
+            $this->requisitos = $tipo->requisitos->pluck('id_tramite_requisito')->map(fn ($id) => (int) $id)->all();
+            $this->areas = $tipo->areas->pluck('id_tramite_area')->map(fn ($id) => (string) $id)->all();
+            $this->activo = $tipo->activo;
+
+            return;
+        }
+
+        $this->authorize('create', Tipo::class);
+        $this->icono = Tipo::ICONOS[0];
+        $this->requisitos = Requisito::query()->activos()->whereIn('codigo', self::REQUISITOS_COMUNES)
+            ->orderBy('id_tramite_requisito')->pluck('id_tramite_requisito')->map(fn ($id) => (int) $id)->all();
+    }
+
+    public function hydrate(): void
+    {
+        $this->authorize('viewAny', Tipo::class);
+    }
+
+    /** El select del concepto sí va al servidor (para el costo y avisar si otro tipo lo usa): de paso, quita su error. */
+    public function updatedIdConceptoPago(): void
+    {
+        $this->resetErrorBag('idConceptoPago');
+    }
+
+    public function elegirIcono(string $icono): void
+    {
+        if (in_array($icono, Tipo::ICONOS, true)) {
+            $this->icono = $icono;
+        }
+    }
+
+    public function agregarRequisito(int $id): void
+    {
+        if (! in_array($id, $this->requisitos, true) && Requisito::query()->activos()->whereKey($id)->exists()) {
+            $this->requisitos[] = $id;
+            $this->resetErrorBag('requisitos');
+        }
+    }
+
+    public function quitarRequisito(int $id): void
+    {
+        $this->requisitos = array_values(array_filter($this->requisitos, fn ($actual) => (int) $actual !== $id));
+    }
+
+    /** Sube (-1) o baja (+1) un requisito en el orden en que lo adjunta el estudiante. */
+    public function moverRequisito(int $id, int $paso): void
+    {
+        $lista = array_map('intval', $this->requisitos);
+        $posicion = array_search($id, $lista, true);
+        $destino = $posicion === false ? null : $posicion + ($paso < 0 ? -1 : 1);
+
+        if ($destino !== null && isset($lista[$destino])) {
+            [$lista[$posicion], $lista[$destino]] = [$lista[$destino], $lista[$posicion]];
+            $this->requisitos = $lista;
+        }
+    }
+
+    public function guardar()
+    {
+        $tipo = $this->idTipo !== null ? Tipo::query()->findOrFail($this->idTipo) : null;
+        $tipo ? $this->authorize('update', $tipo) : $this->authorize('create', Tipo::class);
+
+        $this->nombre = trim($this->nombre);
+        $this->descripcion = trim($this->descripcion);
+        $this->codigo = $tipo ? $tipo->codigo : trim($this->codigo);
+        $this->requisitos = array_values(array_unique(array_map('intval', $this->requisitos)));
+
+        if ($tipo === null && $this->codigo === '' && $this->nombre !== '') {
+            $this->codigo = self::codigoDesde($this->nombre);
+        }
+
+        $this->validate($this->reglas($tipo), $this->mensajes(), [
+            'nombre' => 'nombre',
+            'codigo' => 'código',
+            'descripcion' => 'descripción',
+            'icono' => 'ícono',
+            'idConceptoPago' => 'concepto de pago',
+            'requisitos' => 'requisitos',
+            'areas' => 'áreas que la evalúan',
+        ]);
+
+        $tipo = DB::transaction(function () use ($tipo) {
+            $tipo ??= new Tipo([
+                'codigo' => $this->codigo,
+                'orden' => (int) Tipo::query()->max('orden') + 1,
+                'color' => Tipo::colorLibre(),
+            ]);
+            $tipo->fill([
+                'nombre' => $this->nombre,
+                'descripcion' => $this->descripcion !== '' ? $this->descripcion : null,
+                'icono' => $this->icono,
+                'id_concepto_pago' => filled($this->idConceptoPago) ? (int) $this->idConceptoPago : null,
+                'activo' => $this->activo,
+            ]);
+            $tipo->color ??= Tipo::colorLibre($tipo->id_tramite_tipo);
+            $tipo->save();
+
+            // Se piden en el orden de la lista
+            $tipo->requisitos()->sync(collect($this->requisitos)->values()
+                ->mapWithKeys(fn (int $id, int $i) => [$id => ['orden' => $i + 1]])->all());
+            $tipo->areas()->sync(array_map('intval', $this->areas));
+
+            return $tipo;
+        });
+
+        session()->flash('toast', [
+            'tipo' => 'success',
+            'mensaje' => "Se guardó la {$tipo->nombre}.".($tipo->activo ? '' : ' Queda sin publicar: los estudiantes aún no pueden pedirla.'),
+        ]);
+
+        return redirect()->route('tramite.personal.tipos');
+    }
+
+    public function render(ConstanciaPdf $pdf)
+    {
+        $tipo = $this->idTipo !== null ? Tipo::query()->find($this->idTipo) : null;
+        $catalogo = Requisito::query()->activos()->orderBy('id_tramite_requisito')->get()->keyBy('id_tramite_requisito');
+        // Los activos, más los que ya usa algún tipo aunque los hayan desactivado en SIEPG
+        $conceptos = ConceptoPago::query()
+            ->where('concepto_pago_estado', 1)
+            ->orWhereIn('id_concepto_pago', Tipo::query()->whereNotNull('id_concepto_pago')->select('id_concepto_pago'))
+            ->orderBy('concepto_pago')
+            ->get();
+        $concepto = filled($this->idConceptoPago) ? $conceptos->firstWhere('id_concepto_pago', (int) $this->idConceptoPago) : null;
+        $areas = Area::query()->evaluadoras()->activas()->orderBy('id_tramite_area')->get();
+        $color = $tipo?->color ?: Tipo::colorLibre($this->idTipo);
+
+        return view('tramite.livewire.personal.editar-tipo', [
+            'tipo' => $tipo,
+            'color' => $color,
+            'tono' => 'tono-'.$color,
+            'conceptos' => $conceptos,
+            'concepto' => $concepto,
+            'elegidos' => collect($this->requisitos)->map(fn ($id) => $catalogo->get((int) $id))->filter()->values(),
+            'disponibles' => $catalogo->except(array_map('intval', $this->requisitos))->values(),
+            'catalogoAreas' => $areas,
+            'areasElegidas' => $areas->whereIn('id_tramite_area', array_map('intval', $this->areas))->values(),
+            'compartenConcepto' => filled($this->idConceptoPago)
+                ? Tipo::query()->where('id_concepto_pago', (int) $this->idConceptoPago)
+                    ->when($this->idTipo, fn (Builder $q, int $id) => $q->whereKeyNot($id))
+                    ->pluck('nombre')->all()
+                : [],
+            'constancia' => $pdf->ejemplo(trim($this->nombre) !== '' ? trim($this->nombre) : 'Constancia', $tipo?->codigo ?? ''),
+        ]);
+    }
+
+    /* ------------------------------------------------------------------ Apoyo */
+
+    private function reglas(?Tipo $tipo): array
+    {
+        return [
+            'nombre' => ['required', 'string', 'max:150', Rule::unique('tramite_tipo', 'nombre')->ignore($tipo?->id_tramite_tipo, 'id_tramite_tipo')],
+            'codigo' => $tipo ? [] : ['required', 'string', 'max:30', 'regex:/^[a-z0-9]+$/', Rule::unique('tramite_tipo', 'codigo')],
+            'descripcion' => ['nullable', 'string', 'max:500'],
+            'icono' => ['required', Rule::in(Tipo::ICONOS)],
+            'idConceptoPago' => [
+                Rule::requiredIf($this->activo),
+                'nullable',
+                Rule::exists('concepto_pago', 'id_concepto_pago')->where(fn ($q) => $q
+                    ->where('concepto_pago_estado', 1)
+                    ->orWhere('id_concepto_pago', $tipo?->id_concepto_pago ?? 0)),
+            ],
+            'requisitos' => ['required', 'array', 'min:1'],
+            'requisitos.*' => [Rule::exists('tramite_requisito', 'id_tramite_requisito')->where('activo', true)],
+            'areas' => ['required', 'array', 'min:1'],
+            'areas.*' => [Rule::exists('tramite_area', 'id_tramite_area')->where('evalua', true)->where('activo', true)],
+            'activo' => ['boolean'],
+        ];
+    }
+
+    private function mensajes(): array
+    {
+        return [
+            'codigo.regex' => 'Usa solo letras minúsculas y números, sin espacios ni tildes.',
+            'idConceptoPago.required' => 'Para publicarla, elige su concepto de pago.',
+            'requisitos.required' => 'Agrega al menos un requisito.',
+            'areas.required' => 'Marca al menos un área que la evalúe.',
+        ];
+    }
+
+    /** "Constancia de no adeudo" → "noadeudo"; si ya existe, le agrega un número. */
+    public static function codigoDesde(string $nombre): string
+    {
+        $base = Str::limit(Str::slug(preg_replace('/^constancia\s+(de\s+)?/iu', '', $nombre), ''), 28, '') ?: 'constancia';
+        $codigo = $base;
+
+        for ($n = 2; Tipo::query()->where('codigo', $codigo)->exists(); $n++) {
+            $codigo = $base.$n;
+        }
+
+        return $codigo;
+    }
+}

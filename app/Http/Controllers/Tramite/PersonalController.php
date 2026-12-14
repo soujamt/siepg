@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Tramite;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\Tramite\AccesoPersonal;
+use App\Models\Tramite\Area;
 use App\Models\Tramite\Expediente;
 use App\Models\Tramite\Movimiento;
+use App\Models\Tramite\Tipo;
 use App\Models\Usuario;
 use App\Services\Tramite\Colas;
 use App\Services\Tramite\Texto;
@@ -133,9 +135,32 @@ class PersonalController extends Controller
         return view('tramite.personal.tipos');
     }
 
+    public function nuevoTipo(): View
+    {
+        return view('tramite.personal.editar-tipo', ['tipo' => null]);
+    }
+
+    public function editarTipo(Tipo $tipo): View
+    {
+        return view('tramite.personal.editar-tipo', ['tipo' => $tipo]);
+    }
+
     public function areas(): View
     {
         return view('tramite.personal.areas');
+    }
+
+    public function agregarPersona(): View
+    {
+        return view('tramite.personal.agregar-persona');
+    }
+
+    /** Solo las áreas que evalúan tienen responsable, y por eso firma. */
+    public function firma(Area $area): View
+    {
+        abort_unless($area->activo && $area->puedeTenerResponsable(), 404);
+
+        return view('tramite.personal.firma', ['area' => $area]);
     }
 
     /**

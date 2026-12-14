@@ -12,8 +12,9 @@ use Maatwebsite\Excel\Facades\Excel;
 
 /**
  * Indicadores del módulo para Secretaría y Administración (gate tramite.reportes): solicitudes registradas
- * en un periodo y su situación de hoy, por mes, por tipo de constancia y por área que evalúa (ReporteTramite).
- * El periodo y el tipo viven en la URL; el Excel lleva el resumen, las tablas y el detalle de los expedientes.
+ * en un periodo y su situación de hoy, por tipo de constancia y por área que evalúa (ReporteTramite), con el
+ * gráfico de las constancias emitidas cada mes por tipo. El periodo y el tipo viven en la URL; el Excel lleva el
+ * resumen, las tablas y el detalle de los expedientes.
  */
 class Reportes extends Component
 {
@@ -40,7 +41,7 @@ class Reportes extends Component
     /** id_tramite_tipo, o vacío para todos. */
     public $tipo = '';
 
-    /** Datos del gráfico por mes; Alpine los recibe con $wire.entangle. */
+    /** Constancias emitidas por mes y por tipo (ReporteTramite::emitidasPorMes); Alpine las recibe con $wire.entangle. */
     public array $grafico = [];
 
     public function mount(): void
@@ -120,28 +121,24 @@ class Reportes extends Component
         );
     }
 
+    /** Filtra por un tipo de constancia, o por todas con null. Un id que no existe deja todas. */
+    public function elegirTipo(?int $idTipo = null): void
+    {
+        $this->tipo = $idTipo && Tipo::query()->whereKey($idTipo)->exists() ? (string) $idTipo : '';
+    }
+
     public function render()
     {
         $reporte = $this->reporte();
-        $meses = $reporte->porMes();
-
-        $this->grafico = [
-            'categorias' => array_column($meses, 'mes'),
-            'series' => [
-                ['nombre' => 'Entregadas', 'datos' => array_column($meses, 'entregadas')],
-                ['nombre' => 'En trámite', 'datos' => array_column($meses, 'en_tramite')],
-                ['nombre' => 'Anuladas', 'datos' => array_column($meses, 'anuladas')],
-            ],
-        ];
+        $this->grafico = $reporte->emitidasPorMes();
 
         return view('tramite.livewire.personal.reportes', [
             'resumen' => $reporte->resumen(),
-            'meses' => $meses,
             'porTipo' => $reporte->porTipo(),
             'porArea' => $reporte->porArea(),
             'periodos' => self::PERIODOS,
             'descripcionPeriodo' => $this->descripcionPeriodo(),
-            'tipos' => Tipo::query()->orderBy('orden')->orderBy('nombre')->get(['id_tramite_tipo', 'nombre']),
+            'tipos' => Tipo::query()->orderBy('orden')->orderBy('nombre')->get(),
         ]);
     }
 

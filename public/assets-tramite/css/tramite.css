@@ -435,35 +435,13 @@
     border-color: var(--bs-primary);
 }
 
-/* Reportes: colores de las series (Entregadas, En trámite, Anuladas). Son los tres primeros de una paleta
-   categórica validada para daltonismo sobre el fondo de las tarjetas, con su versión para el modo oscuro.
-   El gráfico (tramiteGraficoMensual) los lee de aquí; los cuadritos de las tablas y del resumen también. */
+/* Reportes: el color de cada constancia es el de su .tono-* (ver "Colores de áreas y constancias") */
 .tramite-reportes {
-    --tramite-serie-1: #257de0;
-    --tramite-serie-2: #f47230;
-    --tramite-serie-3: #00b894;
     --tramite-grafico-rejilla: var(--bs-gray-200);
     --tramite-grafico-eje: var(--bs-gray-300);
-    --tramite-grafico-texto: var(--bs-gray-600);
+    --tramite-grafico-texto: var(--bs-gray-700);
+    --tramite-grafico-texto-fuerte: var(--bs-gray-900);
 }
-
-[data-bs-theme=dark] .tramite-reportes {
-    --tramite-serie-1: #338ced;
-    --tramite-serie-2: #e76624;
-    --tramite-serie-3: #00a888;
-}
-
-.tramite-serie {
-    display: inline-block;
-    flex-shrink: 0;
-    width: 10px;
-    height: 10px;
-    border-radius: 3px;
-}
-
-.tramite-serie-1 { background-color: var(--tramite-serie-1); }
-.tramite-serie-2 { background-color: var(--tramite-serie-2); }
-.tramite-serie-3 { background-color: var(--tramite-serie-3); }
 
 /* Cifras en columnas: dígitos del mismo ancho para que se alineen */
 .tramite-cifras td,
@@ -472,7 +450,7 @@
 }
 
 .tramite-grafico {
-    min-height: 320px;
+    min-height: 340px;
 }
 
 .tramite-grafico .apexcharts-tooltip {
@@ -564,4 +542,805 @@ details.tramite-datos-grafico > summary {
         grid-template-areas: "principal acciones" "principal historial";
         align-items: start;
     }
+}
+
+/* ---------- Colores de áreas y constancias ----------
+   Cada .tono-* define --t (texto e íconos: 4,5:1 o más sobre --t-fondo y sobre la tarjeta), --t-solido (bandas,
+   puntos y columnas del gráfico) y --t-fondo. Las constancias usan azul, morado, turquesa y naranja
+   (App\Models\Tramite\Tipo::COLORES): son los del gráfico de reportes y se distinguen entre sí también con
+   daltonismo (validados uno contra otro sobre la tarjeta, en claro y en oscuro); gris es para la quinta en adelante.
+   Las áreas usan azul, morado, verde, gris y ámbar (Area::tono). */
+.tono-azul {
+    --t: #1559B8;
+    --t-solido: #1B84FF;
+    --t-fondo: #E9F3FF;
+    --t-rgb: 27, 132, 255;
+}
+
+.tono-morado {
+    --t: #5B21B6;
+    --t-solido: #7239EA;
+    --t-fondo: #F1EBFE;
+    --t-rgb: 114, 57, 234;
+}
+
+.tono-turquesa {
+    --t: #0F766E;
+    --t-solido: #0D9488;
+    --t-fondo: #E6F7F5;
+    --t-rgb: 13, 148, 136;
+}
+
+.tono-naranja {
+    --t: #C2410C;
+    --t-solido: #EA580C;
+    --t-fondo: #FFF1E8;
+    --t-rgb: 234, 88, 12;
+}
+
+.tono-verde {
+    --t: #0B7A43;
+    --t-solido: #17C653;
+    --t-fondo: #DFFFEA;
+    --t-rgb: 23, 198, 83;
+}
+
+.tono-ambar {
+    --t: #8A5A00;
+    --t-solido: #F6C000;
+    --t-fondo: #FFF8DD;
+    --t-rgb: 246, 192, 0;
+}
+
+.tono-gris {
+    --t: #4B5675;
+    --t-solido: #99A1B7;
+    --t-fondo: #F1F1F4;
+    --t-rgb: 153, 161, 183;
+}
+
+.tono-rojo {
+    --t: #C4153F;
+    --t-solido: #F8285A;
+    --t-fondo: #FFEEF3;
+    --t-rgb: 248, 40, 90;
+}
+
+[data-bs-theme=dark] .tono-rojo { --t: #FB7185; --t-fondo: rgba(248, 40, 90, .16); }
+[data-bs-theme=dark] .tono-azul { --t: #6EA8FE; --t-fondo: rgba(27, 132, 255, .16); }
+[data-bs-theme=dark] .tono-morado { --t: #B794F6; --t-fondo: rgba(114, 57, 234, .2); }
+[data-bs-theme=dark] .tono-turquesa { --t: #5EEAD4; --t-fondo: rgba(13, 148, 136, .2); }
+[data-bs-theme=dark] .tono-naranja { --t: #FDBA74; --t-fondo: rgba(234, 88, 12, .18); }
+[data-bs-theme=dark] .tono-verde { --t: #4ADE80; --t-fondo: rgba(23, 198, 83, .14); }
+[data-bs-theme=dark] .tono-ambar { --t: #FACC15; --t-fondo: rgba(246, 192, 0, .14); }
+[data-bs-theme=dark] .tono-gris { --t: #B5B7C8; --t-fondo: rgba(255, 255, 255, .06); }
+
+/* Caja con el ícono del área o la constancia */
+.tramite-simbolo {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: .8rem;
+    font-size: 1.55rem;
+    color: var(--t, var(--bs-gray-700));
+    background-color: var(--t-fondo, var(--bs-gray-100));
+}
+
+.tramite-simbolo-sm {
+    width: 34px;
+    height: 34px;
+    border-radius: .6rem;
+    font-size: 1.2rem;
+}
+
+/* Etiqueta redondeada: con un .tono-* toma su color; sin él, gris */
+.tramite-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    padding: .25rem .65rem;
+    border-radius: 2rem;
+    font-size: .85rem;
+    font-weight: 600;
+    white-space: nowrap;
+    color: var(--t, var(--bs-gray-800));
+    background-color: var(--t-fondo, var(--bs-gray-100));
+}
+
+.tramite-punto {
+    display: inline-block;
+    flex: none;
+    width: .6rem;
+    height: .6rem;
+    border-radius: 50%;
+    background-color: var(--t-solido, var(--bs-gray-500));
+}
+
+/* Texto secundario legible: gray-500 y gray-600 de Metronic no llegan a 4,5:1 sobre la tarjeta. La ayuda de los
+   campos (.form-text) usa el mismo gris por la misma razón. */
+.tramite-sub,
+.form-text {
+    color: var(--bs-gray-700);
+}
+
+/* Ícono o texto con el color de su .tono-* */
+.tramite-texto {
+    color: var(--t);
+}
+
+/* Nota con ícono, sobre gris */
+.tramite-nota {
+    display: flex;
+    align-items: flex-start;
+    gap: .6rem;
+    padding: .75rem .9rem;
+    border-radius: .75rem;
+    font-size: .9rem;
+    color: var(--bs-gray-800);
+    background-color: var(--bs-gray-100);
+}
+
+.tramite-nota > .tramite-icono {
+    flex: none;
+    margin-top: .15rem;
+    font-size: 1.15rem;
+    color: var(--bs-gray-700);
+}
+
+/* Botones que se marcan (filtros, opciones): el elegido lleva aria-pressed="true" */
+.tramite-filtro:focus-visible,
+.tramite-opcion:focus-visible,
+.tramite-icono-op:focus-visible {
+    outline: 2px solid var(--bs-primary);
+    outline-offset: 2px;
+}
+
+/* ---------- Personal por área ---------- */
+.tramite-reglas {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem;
+}
+
+@media (max-width: 991.98px) {
+    .tramite-reglas {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+}
+
+.tramite-regla {
+    display: flex;
+    align-items: flex-start;
+    gap: .9rem;
+}
+
+.tramite-area {
+    border-top: 5px solid var(--t-solido) !important;
+}
+
+.tramite-personas {
+    margin: .25rem 0 1rem;
+    padding: 0;
+    list-style: none;
+}
+
+.tramite-persona {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem 1rem;
+    padding: 1rem 0;
+}
+
+.tramite-persona + .tramite-persona {
+    border-top: 1px dashed var(--bs-gray-300);
+}
+
+.tramite-avatar {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    font-size: .95rem;
+    font-weight: 700;
+    color: var(--t, var(--bs-gray-800));
+    background-color: var(--t-fondo, var(--bs-gray-100));
+}
+
+.tramite-persona-datos {
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+.tramite-persona-firma {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .6rem .75rem;
+}
+
+.tramite-persona-acciones {
+    display: flex;
+    gap: .4rem;
+    margin-left: auto;
+}
+
+/* La firma se ve siempre sobre blanco, como irá en el papel */
+.tramite-firma-mini {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 112px;
+    height: 44px;
+    padding: .25rem .5rem;
+    border-radius: .6rem;
+    border: 1px solid var(--bs-gray-300);
+    background-color: #FFFFFF;
+}
+
+.tramite-firma-mini img {
+    max-width: 100%;
+    max-height: 100%;
+}
+
+.tramite-firma-vacia {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    font-size: .85rem;
+    font-weight: 600;
+    color: var(--bs-gray-700);
+}
+
+/* ---------- Agregar persona (en tres pasos) ---------- */
+.tramite-paso-titulo {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin-bottom: 1rem;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--bs-gray-900);
+}
+
+.tramite-paso-num {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    font-size: .9rem;
+    font-weight: 700;
+    color: #FFFFFF;
+    background-color: #1559B8;
+}
+
+[data-bs-theme=dark] .tramite-paso-num {
+    color: #0B1220;
+    background-color: #6EA8FE;
+}
+
+.tramite-opciones {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .75rem;
+}
+
+@media (max-width: 575.98px) {
+    .tramite-opciones {
+        grid-template-columns: 1fr;
+    }
+}
+
+.tramite-opcion {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: .8rem;
+    width: 100%;
+    padding: .9rem 1rem;
+    text-align: left;
+    color: inherit;
+    background-color: transparent;
+    border: 2px solid var(--bs-gray-200);
+    border-radius: .9rem;
+    cursor: pointer;
+    transition: border-color .15s ease, background-color .15s ease;
+}
+
+.tramite-opcion:hover:not(:disabled) {
+    border-color: var(--t-solido, var(--bs-primary));
+}
+
+.tramite-opcion[aria-pressed=true] {
+    border-color: var(--t-solido, var(--bs-primary));
+    background-color: var(--t-fondo, var(--bs-primary-light));
+}
+
+.tramite-opcion:disabled {
+    cursor: not-allowed;
+    border-style: dashed;
+}
+
+.tramite-opcion-marca {
+    display: none;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    margin-left: auto;
+    border-radius: 50%;
+    color: #FFFFFF;
+    background-color: var(--t, var(--bs-primary));
+}
+
+[data-bs-theme=dark] .tramite-opcion-marca {
+    color: #0B1220;
+}
+
+.tramite-opcion[aria-pressed=true] .tramite-opcion-marca {
+    display: inline-flex;
+}
+
+.tramite-resultados {
+    display: grid;
+    gap: .6rem;
+    margin: 1rem 0 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tramite-resultados .tramite-opcion {
+    border-width: 1px;
+    padding: .75rem 1rem;
+}
+
+.tramite-resultados .tramite-opcion[aria-pressed=true] {
+    box-shadow: inset 0 0 0 1px var(--t-solido, var(--bs-primary));
+}
+
+.tramite-podra {
+    display: grid;
+    gap: .6rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tramite-podra li {
+    display: flex;
+    align-items: flex-start;
+    gap: .6rem;
+    color: var(--bs-gray-800);
+}
+
+.tramite-podra .tramite-icono {
+    flex: none;
+    margin-top: .2rem;
+    color: var(--t, var(--bs-success));
+}
+
+/* ---------- Firma del responsable ---------- */
+.tramite-subir-firma {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .45rem;
+    padding: 2.25rem 1.5rem;
+    text-align: center;
+    border: 2px dashed var(--bs-gray-400);
+    border-radius: 1rem;
+    background-color: var(--bs-gray-100);
+    cursor: pointer;
+    transition: border-color .15s ease, background-color .15s ease;
+}
+
+.tramite-subir-firma:hover,
+.tramite-subir-firma:focus-within {
+    border-color: var(--bs-primary);
+}
+
+.tramite-subir-firma > .tramite-icono {
+    font-size: 2.6rem;
+    color: #1559B8;
+}
+
+[data-bs-theme=dark] .tramite-subir-firma > .tramite-icono {
+    color: #6EA8FE;
+}
+
+.tramite-subir-firma.tramite-arrastrando {
+    border-color: var(--bs-primary);
+    background-color: var(--bs-primary-light);
+}
+
+/* Botones Cuadros / Papel de la vista previa: el elegido, con borde y texto oscuro (también en modo oscuro) */
+.tramite-fondo.btn.btn-light.active {
+    color: var(--bs-gray-900);
+    box-shadow: inset 0 0 0 1px var(--bs-gray-400);
+}
+
+/* Fondo de cuadros: así se nota si la imagen trae fondo */
+.tramite-cuadros {
+    background-color: #FFFFFF;
+    background-image: linear-gradient(45deg, #E4E6EF 25%, transparent 25%, transparent 75%, #E4E6EF 75%),
+        linear-gradient(45deg, #E4E6EF 25%, transparent 25%, transparent 75%, #E4E6EF 75%);
+    background-position: 0 0, 10px 10px;
+    background-size: 20px 20px;
+}
+
+.tramite-papel {
+    background-color: #FFFFFF;
+    background-image: none;
+}
+
+.tramite-firma-vista {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 210px;
+    padding: 1.5rem;
+    border: 1px solid var(--bs-gray-300);
+    border-radius: .9rem;
+}
+
+.tramite-firma-vista img {
+    max-width: 100%;
+    max-height: 100%;
+}
+
+/* Ejemplos de "así sí" y "así no" en las recomendaciones */
+.tramite-ejemplo-firma {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 96px;
+    padding: .75rem;
+    overflow: hidden;
+    border: 1px solid var(--bs-gray-300);
+    border-radius: .75rem;
+}
+
+.tramite-ejemplo-firma svg {
+    width: 92%;
+    max-height: 100%;
+}
+
+.tramite-ejemplo-firma-mal {
+    background: radial-gradient(circle at 30% 20%, #EFE9DC, #C9BFAA 70%, #A99E88);
+}
+
+.tramite-ejemplo-firma-mal svg {
+    transform: rotate(-5deg);
+    filter: blur(.5px);
+    opacity: .8;
+}
+
+.tramite-ejemplo-firma-mal::after {
+    content: "";
+    position: absolute;
+    left: 8%;
+    right: 8%;
+    bottom: 24%;
+    border-top: 1px solid rgba(40, 40, 40, .45);
+}
+
+.tramite-archivo-firma {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .85rem;
+    padding: .8rem 1rem;
+    border: 1px solid var(--bs-gray-200);
+    border-radius: .85rem;
+}
+
+.tramite-revision,
+.tramite-recomendaciones {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tramite-revision {
+    gap: .75rem;
+}
+
+.tramite-recomendaciones {
+    gap: 1.1rem;
+}
+
+.tramite-revision li,
+.tramite-recomendaciones li {
+    display: flex;
+    align-items: flex-start;
+    gap: .75rem;
+}
+
+/* Cierre de un informe en papel, para ver cómo queda la firma */
+.tramite-recorte {
+    padding: 1.4rem 1.6rem 1.6rem;
+    border-radius: 4px;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: .85rem;
+    line-height: 1.5;
+    color: #111111;
+    background: #FFFFFF;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, .14);
+}
+
+.tramite-recorte p {
+    margin: 0 0 .35rem;
+}
+
+.tramite-recorte-firma {
+    width: 78%;
+    margin: 1.1rem auto 0;
+    text-align: center;
+    font-size: .8rem;
+}
+
+.tramite-recorte-imagen {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    height: 62px;
+    margin-bottom: -6px;
+}
+
+.tramite-recorte-imagen img {
+    max-width: 85%;
+    max-height: 100%;
+}
+
+.tramite-recorte-linea {
+    padding-top: .3rem;
+    border-top: 1px solid #111111;
+    font-weight: 700;
+}
+
+.tramite-recorte-espacio {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 62px;
+    color: #4B5675;
+    font-size: .75rem;
+}
+
+/* ---------- Tipos de constancia ---------- */
+.tramite-tipo-tarjeta {
+    position: relative;
+    overflow: hidden;
+}
+
+.tramite-tipo-tarjeta::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    left: 0;
+    height: 6px;
+    background-color: var(--t-solido);
+}
+
+.tramite-tipo-datos {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.25rem;
+    padding: 1.1rem 1.25rem;
+    border-radius: .85rem;
+    background-color: var(--bs-gray-100);
+}
+
+@media (max-width: 575.98px) {
+    .tramite-tipo-datos {
+        grid-template-columns: 1fr;
+        gap: 1rem;
+    }
+}
+
+.tramite-lista-mini {
+    display: grid;
+    gap: .3rem;
+    margin: .4rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: .9rem;
+    font-weight: 600;
+    color: var(--bs-gray-800);
+}
+
+.tramite-lista-mini li {
+    display: flex;
+    align-items: flex-start;
+    gap: .4rem;
+}
+
+.tramite-lista-mini .tramite-icono {
+    flex: none;
+    margin-top: .2rem;
+    color: var(--bs-gray-700);
+}
+
+/* Editor de un tipo */
+.tramite-iconos {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.tramite-icono-op {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--bs-gray-300);
+    border-radius: .75rem;
+    font-size: 1.4rem;
+    color: var(--bs-gray-700);
+    background-color: transparent;
+    cursor: pointer;
+}
+
+.tramite-icono-op:hover {
+    border-color: var(--t-solido);
+}
+
+.tramite-icono-op[aria-pressed=true] {
+    color: var(--t);
+    background-color: var(--t-fondo);
+    border-color: var(--t-solido);
+    box-shadow: 0 0 0 3px rgba(var(--t-rgb), .2);
+}
+
+.tramite-costo {
+    display: flex;
+    flex-direction: column;
+    gap: .1rem;
+    padding: .65rem 1rem;
+    border-radius: .75rem;
+    background-color: var(--bs-gray-100);
+}
+
+.tramite-costo-monto {
+    font-size: 1.5rem;
+    font-weight: 800;
+    color: var(--bs-gray-900);
+}
+
+.tramite-requisitos {
+    display: grid;
+    gap: .75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tramite-requisito {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem 1rem;
+    padding: .9rem 1rem;
+    border: 1px solid var(--bs-gray-200);
+    border-radius: .85rem;
+}
+
+.tramite-requisito > .flex-grow-1 {
+    flex-basis: 180px;
+}
+
+/* Vista previa de la constancia: el HTML del PDF en una hoja A4 reducida */
+.tramite-vista-constancia {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 210 / 297;
+    overflow: hidden;
+    border-radius: 4px;
+    background: #FFFFFF;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, .14);
+}
+
+.tramite-vista-constancia iframe {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 794px;
+    height: 1123px;
+    border: 0;
+    transform: scale(var(--escala, .5));
+    transform-origin: 0 0;
+    pointer-events: none;
+}
+
+/* ---------- Reportes: filtros y gráfico por constancia ---------- */
+.tramite-filtros {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .6rem;
+}
+
+.tramite-filtro {
+    border: 0;
+    cursor: pointer;
+}
+
+.tramite-filtro[aria-pressed=true] {
+    box-shadow: 0 0 0 2px var(--t-solido, var(--bs-gray-600));
+}
+
+.tramite-tip {
+    min-width: 180px;
+    padding: .65rem .8rem;
+    font-size: .85rem;
+}
+
+.tramite-tip-mes {
+    margin-bottom: .4rem;
+    font-weight: 700;
+    color: var(--tramite-grafico-texto-fuerte);
+}
+
+.tramite-tip-fila,
+.tramite-tip-total {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    line-height: 1.7;
+    color: var(--tramite-grafico-texto);
+}
+
+.tramite-tip-fila strong,
+.tramite-tip-total strong {
+    min-width: 1.6rem;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--tramite-grafico-texto-fuerte);
+}
+
+.tramite-tip-clave {
+    flex: none;
+    width: 12px;
+    height: 3px;
+    border-radius: 2px;
+}
+
+.tramite-tip-total {
+    margin-top: .3rem;
+    padding-top: .3rem;
+    border-top: 1px solid var(--bs-gray-300);
+}
+
+/* Parte del total: barra corta junto al porcentaje */
+.tramite-parte {
+    display: inline-block;
+    flex: none;
+    width: 80px;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 3px;
+    background-color: var(--bs-gray-200);
+}
+
+.tramite-parte > span {
+    display: block;
+    height: 100%;
+    border-radius: 3px;
+    background-color: var(--t-solido, var(--bs-gray-600));
 }

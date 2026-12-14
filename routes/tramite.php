@@ -15,6 +15,7 @@
 use App\Http\Controllers\Tramite\ConstanciaPdfController;
 use App\Http\Controllers\Tramite\DocumentoController;
 use App\Http\Controllers\Tramite\EstudianteController;
+use App\Http\Controllers\Tramite\FirmaController;
 use App\Http\Controllers\Tramite\PersonalController;
 use App\Http\Controllers\Tramite\PreviewCorreoController;
 use App\Http\Middleware\Tramite\AccesoEstudiante;
@@ -33,7 +34,12 @@ Route::middleware(AccesoPersonal::class)->prefix('personal')->name('tramite.pers
     Route::get('/constancias/{constancia}/pdf', ConstanciaPdfController::class)->can('imprimir', 'constancia')->name('constancia.pdf');
     Route::get('/reportes', [PersonalController::class, 'reportes'])->can('tramite.reportes')->name('reportes');
     Route::get('/tipos', [PersonalController::class, 'tipos'])->can('viewAny', Tipo::class)->name('tipos');
+    Route::get('/tipos/nuevo', [PersonalController::class, 'nuevoTipo'])->can('create', Tipo::class)->name('tipos.nuevo');
+    Route::get('/tipos/{tipo}/editar', [PersonalController::class, 'editarTipo'])->can('update', 'tipo')->name('tipos.editar');
     Route::get('/areas', [PersonalController::class, 'areas'])->can('tramite.administrar')->name('areas');
+    Route::get('/areas/agregar', [PersonalController::class, 'agregarPersona'])->can('tramite.administrar')->name('areas.agregar');
+    Route::get('/areas/{area}/firma', [PersonalController::class, 'firma'])->can('tramite.administrar')->name('areas.firma');
+    Route::get('/firmas/{firma}', FirmaController::class)->can('tramite.administrar')->name('firma');
     Route::get('/documentos/{documento}', DocumentoController::class)->can('view', 'documento')->name('documento');
     Route::post('/salir', [PersonalController::class, 'salir'])->name('salir');
 });

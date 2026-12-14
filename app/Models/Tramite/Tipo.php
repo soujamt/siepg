@@ -9,14 +9,32 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 /**
  * Tipo de constancia. El costo es el del concepto de pago de SIEPG vinculado.
  *
+ * El color identifica a la constancia en todo el módulo (su tarjeta, los filtros y el gráfico de reportes) y no se
+ * elige: a un tipo nuevo le toca el primero libre de COLORES.
+ *
  * @property-read float|null $costo
+ * @property-read string $tono   clase .tono-* de tramite.css
+ * @property-read string $simbolo ícono, o el de por defecto si no tiene
  */
 class Tipo extends Model
 {
+    /**
+     * Colores de las constancias, en el orden en que se asignan. Son los del gráfico de reportes: se distinguen entre
+     * sí también con daltonismo, por eso no hay más de cuatro.
+     */
+    public const COLORES = ['azul' => 'azul', 'morado' => 'morado', 'turquesa' => 'turquesa', 'naranja' => 'naranja'];
+
+    /** El de la quinta constancia en adelante, cuando ya no quedan colores libres. */
+    public const COLOR_DE_SOBRA = 'gris';
+
+    /** Íconos que se pueden elegir en el editor (Boxicons Filled). */
+    public const ICONOS = ['certification', 'user-id-card', 'school', 'wallet', 'book-open', 'file-detail', 'badge-check', 'clipboard-check', 'credit-card'];
+
     protected $table = 'tramite_tipo';
 
     protected $primaryKey = 'id_tramite_tipo';
@@ -25,6 +43,8 @@ class Tipo extends Model
         'codigo',
         'nombre',
         'descripcion',
+        'icono',
+        'color',
         'id_concepto_pago',
         'activo',
         'orden',
@@ -68,6 +88,34 @@ class Tipo extends Model
     protected function costo(): Attribute
     {
         return Attribute::get(fn () => $this->conceptoPago ? (float) $this->conceptoPago->concepto_pago_monto : null);
+    }
+
+    protected function tono(): Attribute
+    {
+        return Attribute::get(fn () => 'tono-'.($this->color ?: self::COLOR_DE_SOBRA));
+    }
+
+    protected function simbolo(): Attribute
+    {
+        return Attribute::get(fn () => in_array($this->icono, self::ICONOS, true) ? $this->icono : self::ICONOS[0]);
+    }
+
+    /** El nombre sin "Constancia de", para los filtros y la leyenda del gráfico: "Constancia de no adeudo" → "No adeudo". */
+    protected function corto(): Attribute
+    {
+        return Attribute::get(fn () => Str::ucfirst(trim(preg_replace('/^constancia\s+(de\s+)?/iu', '', (string) $this->nombre))) ?: (string) $this->nombre);
+    }
+
+    /** El primer color que no usa otro tipo; si ya están todos, el de sobra. */
+    public static function colorLibre(?int $excepto = null): string
+    {
+        $usados = self::query()
+            ->when($excepto, fn (Builder $q, int $id) => $q->whereKeyNot($id))
+            ->whereNotNull('color')
+            ->pluck('color')
+            ->all();
+
+        return collect(self::COLORES)->first(fn (string $color) => ! in_array($color, $usados, true)) ?? self::COLOR_DE_SOBRA;
     }
 
     /** Un tipo solo se activa si tiene concepto de pago activo, al menos un requisito y al menos un área que lo evalúe. */

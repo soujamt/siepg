@@ -63,6 +63,14 @@ class CatalogoSeeder extends Seeder
         ],
     ];
 
+    /** codigo => [ícono, color]: el color identifica a la constancia en todo el módulo (Tipo::COLORES) */
+    private const ESTILOS = [
+        'matricula' => ['user-id-card', 'azul'],
+        'egresado' => ['school', 'morado'],
+        'noadeudo' => ['wallet', 'turquesa'],
+        'estudios' => ['book-open', 'naranja'],
+    ];
+
     public function run(): void
     {
         DB::transaction(function () {
@@ -99,6 +107,8 @@ class CatalogoSeeder extends Seeder
                 $id = $this->insertarSiFalta('tramite_tipo', $codigo, [
                     'nombre' => $nombre,
                     'descripcion' => $descripcion,
+                    'icono' => self::ESTILOS[$codigo][0],
+                    'color' => self::ESTILOS[$codigo][1],
                     'id_concepto_pago' => null,
                     'activo' => false,
                     'orden' => $orden,

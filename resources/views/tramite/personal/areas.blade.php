@@ -10,6 +10,12 @@
 @section('titulo', 'Personal por área')
 @section('descripcion', 'Quién trabaja en cada área del trámite. Solo ellos ven sus bandejas y pueden recibir, evaluar o emitir.')
 
+@section('acciones')
+    <a href="{{ route('tramite.personal.areas.agregar') }}" class="btn btn-sm btn-primary fw-semibold d-inline-flex align-items-center gap-2">
+        <x-tramite.icon name="user-plus" />Agregar persona
+    </a>
+@endsection
+
 @section('content')
     <livewire:tramite.personal.areas />
 @endsection

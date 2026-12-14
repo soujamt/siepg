@@ -5,8 +5,10 @@ namespace App\Services\Tramite;
 use App\Enums\Tramite\EstadoEvaluacion;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Models\Tramite\Area;
+use App\Models\Tramite\Constancia;
 use App\Models\Tramite\Evaluacion;
 use App\Models\Tramite\Expediente;
+use App\Models\Tramite\Tipo;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Carbon\CarbonPeriod;
@@ -21,6 +23,8 @@ use Illuminate\Support\Collection;
  *   registradas = entregadas + en trámite + anuladas
  *   recaudado   = monto de las no anuladas (al anular, el pago queda libre y lo cuenta la solicitud que lo use)
  *   atención    = días del registro a la firma de la constancia, de las que ya se firmaron
+ *
+ * El gráfico de constancias emitidas (emitidasPorMes) es la excepción: cuenta por fecha de emisión, no de registro.
  */
 class ReporteTramite
 {
@@ -76,13 +80,10 @@ class ReporteTramite
     public function porMes(): array
     {
         $porMes = $this->expedientes()->groupBy(fn (Expediente $e) => $e->created_at->format('Y-m'));
-        $variosAnios = $this->desde->year !== $this->hasta->year;
         $filas = [];
 
-        foreach (CarbonPeriod::create($this->desde->startOfMonth(), '1 month', $this->hasta->startOfMonth()) as $mes) {
-            $grupo = $porMes->get($mes->format('Y-m'), collect());
-            $etiqueta = self::MESES[$mes->month - 1].($variosAnios ? ' '.$mes->year : '');
-            $conteo = $this->contar($grupo);
+        foreach ($this->meses() as $clave => $etiqueta) {
+            $conteo = $this->contar($porMes->get($clave, collect()));
 
             $filas[] = [
                 'mes' => $etiqueta,
@@ -94,6 +95,44 @@ class ReporteTramite
         }
 
         return $filas;
+    }
+
+    /**
+     * Constancias emitidas en el periodo, por mes y por tipo, para el gráfico de Reportes: cuenta la fecha en que se
+     * emitió cada constancia (no la de registro de la solicitud) y deja fuera las de expedientes anulados.
+     * Una serie por tipo con alguna constancia en el periodo, o la del tipo elegido aunque no tenga; en el orden en
+     * que los ven los estudiantes y con el color de cada uno (Tipo::tono).
+     *
+     * @return array{meses: list<string>, series: list<array{id: int, nombre: string, corto: string, tono: string, datos: list<int>}>}
+     */
+    public function emitidasPorMes(): array
+    {
+        $meses = $this->meses();
+        $conteo = Constancia::query()
+            ->whereBetween('created_at', [$this->desde, $this->hasta])
+            ->whereHas('expediente', fn (Builder $q) => $q
+                ->where('estado', '!=', EstadoExpediente::Anulado->value)
+                ->when($this->idTipo, fn (Builder $q, int $idTipo) => $q->where('id_tramite_tipo', $idTipo)))
+            ->with('expediente:id_tramite_expediente,id_tramite_tipo')
+            ->get(['id_tramite_constancia', 'id_tramite_expediente', 'created_at'])
+            ->groupBy(fn (Constancia $c) => $c->expediente->id_tramite_tipo)
+            ->map(fn (Collection $grupo) => $grupo->countBy(fn (Constancia $c) => $c->created_at->format('Y-m')));
+
+        $series = Tipo::query()
+            ->whereIn('id_tramite_tipo', $conteo->keys()->push($this->idTipo ?? 0))
+            ->orderBy('orden')->orderBy('id_tramite_tipo')
+            ->get()
+            ->map(fn (Tipo $tipo) => [
+                'id' => $tipo->id_tramite_tipo,
+                'nombre' => $tipo->nombre,
+                'corto' => $tipo->corto,
+                'tono' => $tipo->tono,
+                'datos' => array_map(fn (string $clave) => (int) $conteo->get($tipo->id_tramite_tipo)?->get($clave, 0), array_keys($meses)),
+            ])
+            ->values()
+            ->all();
+
+        return ['meses' => array_values($meses), 'series' => $series];
     }
 
     /**
@@ -149,6 +188,23 @@ class ReporteTramite
     }
 
     /* ------------------------------------------------------------------ Apoyo */
+
+    /**
+     * Los meses del periodo: "2031-01" => "Ene", o "Ene 2031" si el periodo abarca más de un año.
+     *
+     * @return array<string, string>
+     */
+    private function meses(): array
+    {
+        $variosAnios = $this->desde->year !== $this->hasta->year;
+        $meses = [];
+
+        foreach (CarbonPeriod::create($this->desde->startOfMonth(), '1 month', $this->hasta->startOfMonth()) as $mes) {
+            $meses[$mes->format('Y-m')] = self::MESES[$mes->month - 1].($variosAnios ? ' '.$mes->year : '');
+        }
+
+        return $meses;
+    }
 
     /** @return Collection<int, Expediente> */
     private function expedientes(): Collection

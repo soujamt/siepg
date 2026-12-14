@@ -138,6 +138,45 @@ class ReportesTest extends TestCase
         $this->assertSame(2, (new ReporteTramite(CarbonImmutable::parse('2031-02-10'), CarbonImmutable::parse('2031-02-20')))->resumen()['registradas']);
     }
 
+    public function test_constancias_emitidas_por_mes_y_por_tipo(): void
+    {
+        $matricula = Tipo::query()->where('codigo', 'matricula')->firstOrFail();
+        $matricula->update(['id_concepto_pago' => $this->egresado->id_concepto_pago, 'activo' => true]);
+        $matricula->requisitos()->syncWithoutDetaching($this->egresado->requisitos->pluck('id_tramite_requisito'));
+        $matricula->areas()->syncWithoutDetaching($this->egresado->areas->pluck('id_tramite_area'));
+
+        // Registrada en marzo y emitida en abril: cuenta en abril
+        $this->travelTo(CarbonImmutable::parse('2031-03-30 09:00'));
+        $expediente = $this->registrar();
+        $this->travelTo(CarbonImmutable::parse('2031-04-02 09:00'));
+        $this->avanzar($expediente, 'emitido');
+
+        $this->travelTo(CarbonImmutable::parse('2031-04-05 09:00'));
+        $this->avanzar($this->registrar(), 'entregado');
+        $this->avanzar($this->flujo->registrar($this->estudiante, $matricula, $this->admitido, $this->pago(), $this->archivos(), 'Para mi trámite.'), 'emitido');
+
+        // Anulada después de emitida: no cuenta
+        $this->travelTo(CarbonImmutable::parse('2031-05-06 09:00'));
+        $anulada = $this->avanzar($this->registrar(), 'emitido');
+        $this->flujo->anular($anulada, $this->secretaria, 'El estudiante desistió del trámite.');
+
+        $reporte = new ReporteTramite(CarbonImmutable::parse('2031-03-01'), CarbonImmutable::parse('2031-05-31'));
+        $this->assertSame([
+            'meses' => ['Mar', 'Abr', 'May'],
+            'series' => [
+                ['id' => $matricula->id_tramite_tipo, 'nombre' => $matricula->nombre, 'corto' => 'Matrícula', 'tono' => $matricula->tono, 'datos' => [0, 1, 0]],
+                ['id' => $this->egresado->id_tramite_tipo, 'nombre' => $this->egresado->nombre, 'corto' => 'Egresado', 'tono' => $this->egresado->tono, 'datos' => [0, 2, 0]],
+            ],
+        ], $reporte->emitidasPorMes(), 'Una serie por tipo, en el orden de los estudiantes');
+
+        $soloEgresado = new ReporteTramite(CarbonImmutable::parse('2031-03-01'), CarbonImmutable::parse('2031-05-31'), $this->egresado->id_tramite_tipo);
+        $this->assertSame([[0, 2, 0]], array_column($soloEgresado->emitidasPorMes()['series'], 'datos'));
+
+        // Con un periodo de dos años, los meses llevan el año
+        $largo = new ReporteTramite(CarbonImmutable::parse('2030-12-01'), CarbonImmutable::parse('2031-01-31'));
+        $this->assertSame(['Dic 2030', 'Ene 2031'], $largo->emitidasPorMes()['meses']);
+    }
+
     public function test_pantalla_de_reportes(): void
     {
         $this->escenario();
@@ -148,7 +187,8 @@ class ReportesTest extends TestCase
             ->assertSet('periodo', 'anio')
             ->assertSet('desde', '2031-01-01')
             ->assertSet('hasta', '2031-03-31')
-            ->assertSet('grafico.categorias', ['Ene', 'Feb', 'Mar'])
+            ->assertSet('grafico.meses', ['Ene', 'Feb', 'Mar'])
+            ->assertSet('grafico.series.0.id', $this->egresado->id_tramite_tipo)
             ->assertSet('grafico.series.0.datos', [1, 0, 0])
             ->assertSee('S/ 140.00')
             ->set('periodo', 'mes')
@@ -156,7 +196,9 @@ class ReportesTest extends TestCase
             ->assertViewHas('resumen', fn (array $r) => $r['registradas'] === 0)
             ->call('elegirRango', '2031-02-01', '2031-02-28')
             ->assertSet('periodo', 'personalizado')
-            ->assertSet('grafico.series.2.datos', [1])
+            ->assertSet('grafico.meses', ['Feb'])
+            ->assertSet('grafico.series', [])
+            ->assertViewHas('resumen', fn (array $r) => $r['anuladas'] === 1)
             ->call('elegirRango', '2031-01-01', '2031-03-31')
             ->assertSet('periodo', 'anio')
             ->call('elegirRango', '2031-03-01', '2031-01-01')
@@ -164,8 +206,18 @@ class ReportesTest extends TestCase
             ->assertSet('desde', '2031-01-01')
             ->call('elegirRango', '2029-01-01', '2031-03-31')
             ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => str_contains($datos['mensaje'], '2 años'))
-            ->set('tipo', (string) Tipo::query()->whereKeyNot($this->egresado->getKey())->value('id_tramite_tipo'))
-            ->assertViewHas('resumen', fn (array $r) => $r['registradas'] === 0);
+            ->call('elegirTipo', $otroTipo = Tipo::query()->whereKeyNot($this->egresado->getKey())->value('id_tramite_tipo'))
+            ->assertSet('tipo', (string) $otroTipo)
+            ->assertViewHas('resumen', fn (array $r) => $r['registradas'] === 0)
+            ->assertSet('grafico.series.0.id', $otroTipo)
+            ->assertSet('grafico.series.0.datos', [0, 0, 0])
+            ->call('elegirTipo', 999999)
+            ->assertSet('tipo', '')
+            ->call('elegirTipo', $this->egresado->id_tramite_tipo)
+            ->call('elegirTipo')
+            ->assertSet('tipo', '')
+            ->assertSee('Constancias emitidas por mes')
+            ->assertSee('1 emitida');
 
         // El periodo personalizado se abre desde la URL; si las fechas no sirven, vuelve a "Este año"
         Livewire::withQueryParams(['periodo' => 'personalizado', 'desde' => '2031-02-01', 'hasta' => '2031-02-28'])
@@ -182,9 +234,11 @@ class ReportesTest extends TestCase
         Excel::assertDownloaded('reporte-tramite-2031-01-01-al-2031-03-31.xlsx', function (ReporteExport $export) {
             $hojas = $export->sheets();
 
-            return array_map(fn ($hoja) => $hoja->title(), $hojas) === ['Resumen', 'Por mes', 'Por tipo', 'Por área', 'Expedientes']
-                && $hojas[4] instanceof ExpedientesExport
-                && $hojas[4]->query()->count() === 3;
+            return array_map(fn ($hoja) => $hoja->title(), $hojas) === ['Resumen', 'Emitidas por mes', 'Por mes', 'Por tipo', 'Por área', 'Expedientes']
+                && $hojas[1]->headings() === ['Mes', $this->egresado->nombre, 'Total']
+                && $hojas[1]->array() === [['Ene', 1, 1], ['Feb', 0, 0], ['Mar', 0, 0]]
+                && $hojas[5] instanceof ExpedientesExport
+                && $hojas[5]->query()->count() === 3;
         });
     }
 

@@ -79,13 +79,13 @@
                     <div class="col-sm-6 col-xl-4 col-xxl-3">
                         <a href="{{ route('tramite.estudiante.nueva') }}" class="card card-flush h-100 bg-hover-light-primary tramite-tipo-disponible">
                             <div class="card-body d-flex flex-column gap-2 p-6">
-                                <x-tramite.icon name="file-detail" class="fs-2x text-primary mb-1 align-self-start" />
+                                <x-tramite.icon :name="$tipo->simbolo" class="fs-2x {{ $tipo->tono }} tramite-texto mb-1 align-self-start" />
                                 <span class="fs-6 fw-bold text-gray-900">{{ $tipo->nombre }}</span>
                                 @if ($tipo->costo !== null)
                                     <span class="fs-4 fw-bold text-gray-800">S/ {{ number_format($tipo->costo, 2) }}</span>
                                 @endif
                                 @if ($tipo->descripcion)
-                                    <span class="fs-7 fw-semibold text-gray-600">{{ $tipo->descripcion }}</span>
+                                    <span class="fs-7 fw-semibold text-gray-700">{{ $tipo->descripcion }}</span>
                                 @endif
                             </div>
                         </a>

@@ -4,6 +4,7 @@ namespace App\Services\Tramite;
 
 use App\Models\Programa;
 use App\Models\Tramite\Constancia;
+use App\Models\Tramite\Expediente;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as DocumentoPdf;
 use Illuminate\Contracts\View\View;
@@ -34,6 +35,31 @@ class ConstanciaPdf
     public function vista(Constancia $constancia): View
     {
         return view('tramite.pdf.constancia', $this->datos($constancia));
+    }
+
+    /**
+     * La constancia de un tipo con datos de ejemplo (una estudiante ficticia), para la vista previa del editor de
+     * tipos. Es el HTML del PDF con las imágenes como URL, para mostrarlo en un iframe.
+     */
+    public function ejemplo(string $nombreTipo, string $codigoTipo): string
+    {
+        $anio = now()->year;
+        $vistaTexto = "tramite.pdf.textos.{$codigoTipo}";
+        $html = view('tramite.pdf.constancia', [
+            'constancia' => (new Constancia())->forceFill(['numero' => "000-{$anio}-EPG"]),
+            'expediente' => (new Expediente())->forceFill(['codigo' => "EXP-{$anio}-0000"]),
+            'titulo' => mb_strtoupper($nombreTipo),
+            'texto' => $codigoTipo !== '' && view()->exists($vistaTexto) ? $vistaTexto : 'tramite.pdf.textos.general',
+            'estudiante' => 'PRUEBA EJEMPLO, ANA LUCÍA',
+            'identificacion' => 'identificada con DNI N° 00000000 y código de matrícula N° 0000000000',
+            'programa' => ['nombre' => 'MAESTRÍA EN GESTIÓN PÚBLICA', 'de' => 'de la', 'en' => 'en la', 'a' => 'a la'],
+            'admision' => 'Admisión '.($anio - 1).' - II',
+            'o' => 'a',
+            'interesado' => 'de la interesada',
+            'fecha' => 'Pucallpa, '.now()->locale('es')->isoFormat('LL'),
+        ])->render();
+
+        return str_replace(public_path().DIRECTORY_SEPARATOR, url('/').'/', $html);
     }
 
     /** "constancia-001-2026-epg.pdf" */

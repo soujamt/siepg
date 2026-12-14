@@ -2,17 +2,19 @@
 
 namespace Tests\Feature\Tramite;
 
+use App\Http\Livewire\Tramite\Personal\AgregarPersona;
 use App\Http\Livewire\Tramite\Personal\Areas;
 use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\Tramite\Area;
 use App\Models\Usuario;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Livewire;
 use Livewire\Testing\TestableLivewire;
 use Tests\TestCase;
 
-/** Personal por área: Administración agrega, quita y registra el cargo de quienes trabajan en cada área. */
+/** Personal por área: Administración agrega, quita y registra el cargo de quienes trabajan en cada área y su responsable. */
 class AreasTest extends TestCase
 {
     use DatabaseTransactions;
@@ -32,10 +34,14 @@ class AreasTest extends TestCase
             ->assertSee('Personal por área')
             ->assertSee('Coordinación Académica')
             ->assertSee('Sara Prueba Secretaría')
-            ->assertSee('Coordinadora académica');
+            ->assertSee('Coordinadora académica')
+            ->assertSee(route('tramite.personal.areas.agregar'));
+        $this->conSesion($this->administrador())->get(route('tramite.personal.areas.agregar', ['area' => Area::COORDINACION]))
+            ->assertOk()->assertSee('Agregar persona');
 
         foreach ([$this->secretaria, $this->contable, $this->coordinador] as $usuario) {
             $this->conSesion($usuario)->get(route('tramite.personal.areas'))->assertForbidden();
+            $this->conSesion($usuario)->get(route('tramite.personal.areas.agregar'))->assertForbidden();
         }
 
         $this->conSesion($this->administrador())->get(route('tramite.personal.tipos'))->assertSee(route('tramite.personal.areas'), false);
@@ -43,6 +49,7 @@ class AreasTest extends TestCase
 
         $this->en($this->secretaria);
         Livewire::test(Areas::class)->assertForbidden();
+        Livewire::test(AgregarPersona::class)->assertForbidden();
     }
 
     public function test_agrega_edita_y_quita_a_una_persona(): void
@@ -50,40 +57,52 @@ class AreasTest extends TestCase
         $docente = $this->docente();
         $this->assertFalse($this->coordinacion->tieneUsuario($docente));
 
-        $this->pantalla()
-            ->call('nuevo', $this->coordinacion->id_tramite_area)
-            ->assertDispatchedBrowserEvent('modal', fn ($evento, $datos) => $datos === ['id' => 'modalPersonal', 'accion' => 'abrir'])
-            ->assertViewHas('candidatos', fn ($candidatos) => $candidatos->contains('id', $docente->id_usuario)
-                && ! $candidatos->contains('id', $this->coordinador->id_usuario))
-            ->set('idUsuario', (string) $docente->id_usuario)
+        $this->agregar(Area::COORDINACION)
+            ->assertSet('area', Area::COORDINACION)
+            ->set('buscar', 'a')
+            ->assertViewHas('resultados', fn ($resultados) => $resultados === null)
+            ->set('buscar', $docente->usuario_correo)
+            ->assertViewHas('resultados', fn (Collection $resultados) => $resultados->pluck('id')->all() === [(int) $docente->id_usuario])
+            ->call('elegirPersona', $docente->id_usuario)
             ->set('cargo', '  Coordinador de la maestría ')
+            ->assertViewHas('persona', fn (array $persona) => $persona['id'] === (int) $docente->id_usuario)
             ->call('guardar')
             ->assertHasNoErrors()
-            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => str_contains($datos['mensaje'], 'ya forma parte de Coordinación Académica'));
+            ->assertRedirect(route('tramite.personal.areas'));
+        $this->assertStringContainsString('ya forma parte de Coordinación Académica.', session('toast')['mensaje']);
 
         $this->assertTrue($this->coordinacion->tieneUsuario($docente));
         $this->assertSame('Coordinador de la maestría', $this->coordinacion->cargoDe($docente));
 
-        // No se agrega dos veces
-        $this->pantalla()
-            ->call('nuevo', $this->coordinacion->id_tramite_area)
-            ->set('idUsuario', (string) $docente->id_usuario)
+        // En la búsqueda se ve en qué áreas está, y no se agrega dos veces
+        $this->agregar(Area::COORDINACION)
+            ->set('buscar', $docente->usuario_correo)
+            ->assertViewHas('resultados', fn (Collection $resultados) => $resultados->first()['en'] === [Area::COORDINACION => 'Coordinación Académica'])
+            ->call('elegirPersona', $docente->id_usuario)
             ->call('guardar')
-            ->assertHasErrors(['idUsuario' => 'unique']);
+            ->assertHasErrors('idUsuario')
+            ->assertNoRedirect();
+
+        // Al elegir un área en la que ya está, hay que elegir a otra persona
+        $this->agregar(Area::CONTABILIDAD)
+            ->call('elegirPersona', $docente->id_usuario)
+            ->call('elegirArea', Area::COORDINACION)
+            ->assertSet('idUsuario', null);
 
         // Editar el cargo; vacío, firma con el nombre del área
         $this->pantalla()
             ->call('editar', $this->coordinacion->id_tramite_area, $docente->id_usuario)
             ->assertSet('cargo', 'Coordinador de la maestría')
-            ->assertSet('editando', true)
+            ->assertSet('responsable', false)
             ->set('cargo', '')
             ->call('guardar')
-            ->assertHasNoErrors();
+            ->assertHasNoErrors()
+            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => str_starts_with($datos['mensaje'], 'Se guardó el cargo de'));
         $this->assertSame('Coordinación Académica', $this->coordinacion->cargoDe($docente));
 
         $this->pantalla()
             ->call('quitar', $this->coordinacion->id_tramite_area, $docente->id_usuario)
-            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => str_contains($datos['mensaje'], 'ya no forma parte de Coordinación Académica'));
+            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => str_ends_with($datos['mensaje'], 'ya no forma parte de Coordinación Académica.'));
         $this->assertFalse($this->coordinacion->tieneUsuario($docente));
     }
 
@@ -92,17 +111,64 @@ class AreasTest extends TestCase
         $docente = $this->docente();
         $docente->update(['usuario_estado' => 0]);
 
-        $this->pantalla()
-            ->call('nuevo', $this->coordinacion->id_tramite_area)
-            ->assertViewHas('candidatos', fn ($candidatos) => ! $candidatos->contains('id', $docente->id_usuario))
-            ->set('idUsuario', (string) $docente->id_usuario)
+        $this->agregar(Area::COORDINACION)
+            ->set('buscar', $docente->usuario_correo)
+            ->assertViewHas('resultados', fn (Collection $resultados) => $resultados->isEmpty())
+            ->call('elegirPersona', $docente->id_usuario)
             ->call('guardar')
             ->assertHasErrors(['idUsuario' => 'exists']);
 
-        $this->pantalla()
-            ->call('nuevo', $this->coordinacion->id_tramite_area)
+        $this->agregar()
             ->call('guardar')
-            ->assertHasErrors(['idUsuario' => 'required']);
+            ->assertHasErrors(['area' => 'required', 'idUsuario' => 'required']);
+
+        // Un área que no existe en la URL no se elige
+        $this->agregar('noexiste')->assertSet('area', '');
+    }
+
+    public function test_responsable_que_firma_los_informes(): void
+    {
+        $docente = $this->docente();
+        $secretaria = Area::where('codigo', Area::SECRETARIA)->firstOrFail();
+
+        // Marcar a alguien del área como responsable
+        $this->pantalla()
+            ->call('editar', $this->contabilidad->id_tramite_area, $this->contable->id_usuario)
+            ->set('responsable', true)
+            ->call('guardar')
+            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => str_ends_with($datos['mensaje'], 'es ahora responsable de Contabilidad: firma sus informes.'));
+        $this->assertSame((int) $this->contable->id_usuario, (int) $this->contabilidad->fresh()->id_usuario_responsable);
+
+        // Agregar a otra persona como responsable la reemplaza
+        $this->agregar(Area::CONTABILIDAD)
+            ->assertViewHas('responsableActual', fn ($nombre) => $nombre !== null)
+            ->call('elegirPersona', $docente->id_usuario)
+            ->set('responsable', true)
+            ->call('guardar')
+            ->assertHasNoErrors();
+        $this->assertStringContainsString('como responsable', session('toast')['mensaje']);
+        $this->assertSame((int) $docente->id_usuario, (int) $this->contabilidad->fresh()->id_usuario_responsable);
+
+        $this->pantalla()
+            ->call('editar', $this->contabilidad->id_tramite_area, $docente->id_usuario)
+            ->assertSet('responsable', true)
+            ->assertSee('Responsable del área');
+
+        // Si deja el área, el área queda sin responsable
+        $this->pantalla()
+            ->call('quitar', $this->contabilidad->id_tramite_area, $docente->id_usuario)
+            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => str_contains($datos['mensaje'], 'queda sin responsable'))
+            ->assertSee('Aún no tiene responsable');
+        $this->assertNull($this->contabilidad->fresh()->id_usuario_responsable);
+
+        // Secretaría no evalúa: no tiene responsable
+        $this->agregar(Area::SECRETARIA)
+            ->call('elegirPersona', $docente->id_usuario)
+            ->set('responsable', true)
+            ->call('guardar')
+            ->assertHasNoErrors();
+        $this->assertTrue($secretaria->tieneUsuario($docente));
+        $this->assertNull($secretaria->fresh()->id_usuario_responsable);
     }
 
     public function test_cargo_de_quien_pertenece_por_su_area_de_siepg(): void
@@ -110,7 +176,7 @@ class AreasTest extends TestCase
         $administracion = Area::where('codigo', Area::ADMINISTRACION)->firstOrFail();
         $administrador = $this->administrador();
 
-        $this->pantalla()->assertSee('Área de SIEPG')->assertSee($administrador->usuario_correo);
+        $this->pantalla()->assertSee('Por su área en SIEPG')->assertSee($administrador->usuario_correo);
 
         $this->pantalla()
             ->call('editar', $administracion->id_tramite_area, $administrador->id_usuario)
@@ -152,6 +218,15 @@ class AreasTest extends TestCase
         $this->en($this->administrador());
 
         return Livewire::test(Areas::class);
+    }
+
+    /** Agregar persona, con el área de la URL (?area=). */
+    private function agregar(?string $area = null): TestableLivewire
+    {
+        $this->en($this->administrador());
+
+        // Siempre con withQueryParams: Livewire conserva los de la llamada anterior
+        return Livewire::withQueryParams($area !== null ? ['area' => $area] : [])->test(AgregarPersona::class);
     }
 
     /** Docente activo de SIEPG que no está en ningún área del trámite. */

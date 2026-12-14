@@ -17,6 +17,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  *
  * Un usuario pertenece a un área si está asignado en tramite_area_usuario, o si es administrativo
  * de SIEPG del área vinculada (id_area_administrativo).
+ *
+ * Las áreas que evalúan tienen un responsable, que firma los informes del área aunque los genere otra persona
+ * (acordado con la EPG el 11/12/2026). Su firma, si la tiene cargada, está en tramite_firma.
  */
 class Area extends Model
 {
@@ -30,6 +33,14 @@ class Area extends Model
 
     private const TIPO_TRABAJADOR_ADMINISTRATIVO = 3;
 
+    /** Color (clase .tono-* de tramite.css) e ícono de cada área. Un área nueva va en gris. */
+    private const ESTILOS = [
+        self::SECRETARIA => ['tono-azul', 'file-detail'],
+        self::COORDINACION => ['tono-morado', 'book-open'],
+        self::CONTABILIDAD => ['tono-verde', 'calculator'],
+        self::ADMINISTRACION => ['tono-gris', 'cog'],
+    ];
+
     protected $table = 'tramite_area';
 
     protected $primaryKey = 'id_tramite_area';
@@ -39,6 +50,7 @@ class Area extends Model
         'nombre',
         'evalua',
         'id_area_administrativo',
+        'id_usuario_responsable',
         'activo',
     ];
 
@@ -58,6 +70,12 @@ class Area extends Model
         return $this->belongsToMany(Usuario::class, 'tramite_area_usuario', 'id_tramite_area', 'id_usuario')
             ->withPivot('cargo')
             ->withTimestamps();
+    }
+
+    /** Quien firma los informes del área. Solo lo tienen las áreas que evalúan (puedeTenerResponsable). */
+    public function responsable(): BelongsTo
+    {
+        return $this->belongsTo(Usuario::class, 'id_usuario_responsable', 'id_usuario');
     }
 
     public function tipos(): BelongsToMany
@@ -93,6 +111,22 @@ class Area extends Model
                 $query->orWhere('id_area_administrativo', $idAreaSiepg);
             }
         });
+    }
+
+    /** Las áreas que evalúan emiten informes, y su responsable los firma. */
+    public function puedeTenerResponsable(): bool
+    {
+        return $this->evalua;
+    }
+
+    public function tono(): string
+    {
+        return self::ESTILOS[$this->codigo][0] ?? 'tono-gris';
+    }
+
+    public function icono(): string
+    {
+        return self::ESTILOS[$this->codigo][1] ?? 'group';
     }
 
     public function tieneUsuario(Usuario $usuario): bool
