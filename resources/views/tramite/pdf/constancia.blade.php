@@ -2,7 +2,8 @@
     Constancia para imprimir y llevar a firma del director (App\Services\Tramite\ConstanciaPdf). Es el formato de la
     constancia de no adeudo que entregó la EPG, el mismo para las cuatro: solo cambia el título y el párrafo
     ($parrafo, armado con PlantillaConstancia a partir del texto del tipo).
-    Lo hace dompdf: CSS 2.1, tablas para alinear y fuentes del PDF (Helvetica y Times).
+    Lo hace dompdf: CSS 2.1 y tablas para alinear. Todo en Arial, que en el PDF sale como Helvetica: la fuente
+    estándar del PDF, que mide igual (Windows la muestra en Arial).
     Con $muestra (vista previa del editor de tipos) la hoja lleva la marca MUESTRA y el recuadro de la firma.
 --}}
 <!DOCTYPE html>
@@ -18,7 +19,7 @@
 
         body {
             margin: 0;
-            font-family: Helvetica, Arial, sans-serif;
+            font-family: Arial, Helvetica, sans-serif;
             font-size: 12pt;
             line-height: 1.5;
             color: #111111;
@@ -43,7 +44,6 @@
 
         .escuela {
             margin-top: 2pt;
-            font-family: "Times New Roman", Times, serif;
             font-size: 16pt;
             font-style: italic;
             font-weight: bold;

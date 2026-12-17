@@ -1,6 +1,7 @@
 {{--
-    Informe de Contabilidad o de Coordinación Académica (App\Services\Tramite\Informes), con el formato del
-    Informe Nº 657 que entregó Coordinación. Lo hace dompdf: CSS 2.1, tablas para alinear y Helvetica.
+    Informe de Coordinación Académica para Dirección (App\Services\Tramite\Informes), con el formato del Informe
+    Nº 657 que entregó Coordinación; los de Contabilidad usan informe-contable. Lo hace dompdf: CSS 2.1, tablas para
+    alinear y Arial, que en el PDF sale como Helvetica (mide igual; Windows la muestra en Arial).
     Con $muestra (vista previa en el navegador) va dentro de una hoja y con la marca «Vista previa».
 --}}
 <!DOCTYPE html>
@@ -15,7 +16,7 @@
         }
 
         body {
-            font-family: Helvetica, Arial, sans-serif;
+            font-family: Arial, Helvetica, sans-serif;
             font-size: 10.5pt;
             line-height: 1.38;
             color: #1e1e1e;
