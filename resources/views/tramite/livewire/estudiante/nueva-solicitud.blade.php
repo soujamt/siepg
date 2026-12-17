@@ -4,6 +4,7 @@
 --}}
 @php
     use App\Models\Tramite\Expediente;
+    use App\Services\Tramite\FlujoExpediente;
     use App\Services\Tramite\Texto;
     use Illuminate\Support\Carbon;
     $pasos = [
@@ -269,10 +270,19 @@
                                 </dl>
 
                                 <div class="separator separator-dashed my-6"></div>
-                                <label class="form-label fs-6 fw-bold text-gray-900" for="comentario">Comentario para Secretaría
+                                <label class="form-label fs-6 fw-bold text-gray-900" for="finalidad">¿Para qué trámite la necesitas?
+                                    <span class="tramite-sub fw-semibold">(opcional)</span></label>
+                                <x-tramite.input id="finalidad" wire:model.defer="finalidad" maxlength="{{ FlujoExpediente::LARGO_FINALIDAD }}"
+                                    placeholder="Ej.: reingreso o retiro de maestría" aria-describedby="finalidad-ayuda" />
+                                <div id="finalidad-ayuda" class="form-text">Si es para otro trámite de la Escuela, lo diremos en el informe para que sigas con él.</div>
+                                @error('finalidad')
+                                    <div class="invalid-feedback d-flex">{{ $message }}</div>
+                                @enderror
+
+                                <label class="form-label fs-6 fw-bold text-gray-900 mt-6" for="comentario">Comentario para Secretaría
                                     <span class="tramite-sub fw-semibold">(opcional)</span></label>
                                 <x-tramite.input tipo="textarea" id="comentario" wire:model.defer="comentario" rows="2" maxlength="500"
-                                    placeholder="Para qué la necesitas o algo que Secretaría deba saber" />
+                                    placeholder="Algo que Secretaría deba saber" />
                                 @error('comentario')
                                     <div class="invalid-feedback d-flex">{{ $message }}</div>
                                 @enderror

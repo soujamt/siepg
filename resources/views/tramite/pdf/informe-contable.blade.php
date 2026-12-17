@@ -249,7 +249,7 @@
             @endif
         @endforeach
 
-            <p class="cierre">Hago propicia la ocasión para reiterarle mi estima personal.</p>
+            <p class="cierre">{{ \App\Services\Tramite\Informes::CIERRE }}</p>
             <p>Atentamente,</p>
 
             <div class="firma">

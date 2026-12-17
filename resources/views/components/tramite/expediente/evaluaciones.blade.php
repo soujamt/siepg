@@ -44,7 +44,7 @@
                         @if ($revision->estado === EstadoEvaluacion::ConDeuda)
                             <span class="fw-bold">Saldo pendiente: S/ {{ number_format((float) $revision->monto_deuda, 2) }}.</span>
                         @endif
-                        {{ $revision->observacion }}
+                        <span class="tramite-saltos">{{ $revision->observacion }}</span>
                     </span>
                 </div>
             @endif

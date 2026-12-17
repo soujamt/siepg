@@ -41,6 +41,7 @@ class Expediente extends Model
         'monto',
         'estado',
         'comentario',
+        'finalidad',
         'recibido_at',
         'recibido_por',
         'conforme_at',

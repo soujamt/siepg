@@ -75,6 +75,38 @@ class PantallasTest extends TestCase
             ->assertDontSee('Anular expediente');
     }
 
+    public function test_coordinacion_marca_los_documentos_y_el_estudiante_responde_con_un_comentario(): void
+    {
+        $expediente = $this->flujo->recibir($this->registrar(), $this->secretaria);
+
+        // Sin texto ni documentos no pasa; con documentos marcados, el texto es opcional
+        $this->en($this->coordinador);
+        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente])
+            ->call('abrir', 'observar')
+            ->assertSee('Documentos de la carpeta de ingreso que faltan')
+            ->assertSee('Copia ampliada del DNI')
+            ->call('enviar')
+            ->assertHasErrors(['texto' => 'required'])
+            ->set('documentosIngreso', ['sunedu', 'cv'])
+            ->call('enviar')
+            ->assertHasNoErrors()
+            ->assertSet('formulario', null);
+        $this->assertEstado(EstadoExpediente::Observado, $expediente);
+
+        // El estudiante ve la lista y que debe entregarlos; responde solo con un comentario
+        $this->en($this->estudiante);
+        Livewire::test(DetalleDelEstudiante::class, ['expediente' => $expediente->fresh()])
+            ->assertSee('Tienes que entregar documentos')
+            ->assertSee('• Currículum vitae.')
+            ->assertSee('Responde la observación')
+            ->call('subsanar')
+            ->assertHasErrors('archivos')
+            ->set('comentario', 'Entregué los documentos hoy en la mañana.')
+            ->call('subsanar')
+            ->assertHasNoErrors();
+        $this->assertEstado(EstadoExpediente::RevisionAcademica, $expediente);
+    }
+
     public function test_paginas_del_estudiante(): void
     {
         $expediente = $this->registrar();
@@ -103,10 +135,15 @@ class PantallasTest extends TestCase
             ->set('archivos.record', $this->pdf('record.pdf', 9000))
             ->assertHasErrors(['archivos.record' => 'max'])
             ->set('archivos.record', $this->pdf('record.pdf'))
+            ->set('finalidad', str_repeat('x', 151))
+            ->call('enviar')
+            ->assertHasErrors(['finalidad' => 'max'])
+            ->set('finalidad', 'Para mi trámite de examen de subsanación.')
             ->call('enviar')
             ->assertHasNoErrors();
 
         $expediente = Expediente::query()->where('id_pago', $pago->id_pago)->firstOrFail();
+        $this->assertSame('Examen de subsanación', $expediente->finalidad);
         $solicitud->assertRedirect(route('tramite.estudiante.expediente', $expediente));
         $this->assertSame(EstadoExpediente::Registrado, $expediente->estado);
         $this->assertSame(['record', 'solicitud'], $expediente->documentos->map->requisito->pluck('codigo')->sort()->values()->all());

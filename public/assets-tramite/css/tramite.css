@@ -423,6 +423,9 @@
 
 [data-bs-theme=dark] .tramite-cita { background-color: rgba(0, 0, 0, .25); }
 
+/* Texto escrito por el personal con saltos de línea (la observación con la lista de documentos) */
+.tramite-saltos { white-space: pre-line; }
+
 .tramite-ahora .tramite-formulario {
     margin-top: 1.25rem;
     padding: 1.25rem;

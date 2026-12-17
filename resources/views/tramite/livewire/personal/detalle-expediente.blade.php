@@ -27,7 +27,7 @@
             'Escribe qué debe corregir. El estudiante lo verá en su trámite y por correo, y podrá subir el documento corregido.',
             'Observación para el estudiante', 'Ej.: el récord académico no tiene firma ni sello.', 'Enviar observación', 'danger', 'textarea'],
         'observar' => ['Te toca · Revisión académica', 'Observa el expediente', 'tono-rojo', 'x-circle',
-            'Escribe qué debe corregir y por qué. El estudiante lo verá en su trámite y por correo, y podrá subir el documento corregido.',
+            'Escribe qué debe corregir y por qué, o marca los documentos de su carpeta de ingreso que debe traer en físico. El estudiante lo verá en su trámite y por correo, y podrá responder.',
             'Observación para el estudiante', 'Ej.: la solicitud no indica el semestre en que egresaste.', 'Enviar observación', 'danger', 'textarea'],
         'sin-deuda' => ['Te toca · Revisión de pagos', 'No tiene deuda: revisa el informe', 'tono-verde', 'wallet',
             'El sistema llenó el informe de no adeudo con los datos del expediente. Revísalo y genéralo: pasará a <strong>Coordinación Académica</strong> para el informe para Dirección.',
@@ -54,7 +54,7 @@
     [$esperaTitulo, $esperaTexto] = match ($estado) {
         EstadoExpediente::Registrado => ['Está en Secretaría Académica', 'Revisará la solicitud y la recibirá. Luego pasa a Coordinación Académica para la revisión académica.'],
         EstadoExpediente::RevisionAcademica => ['Está en Coordinación Académica', 'Hará la revisión académica: aprobar u observar. Si aprueba, pasa a Contabilidad.'],
-        EstadoExpediente::Observado => ['Espera la corrección del estudiante', 'Cuando suba el documento corregido, volverá a la revisión del área que lo observó.'],
+        EstadoExpediente::Observado => ['Espera la corrección del estudiante', 'Cuando suba el documento corregido o responda, volverá a la revisión del área que lo observó.'],
         EstadoExpediente::RevisionPagos => ['Está en Contabilidad', 'Verificará los pagos y generará el informe de no adeudo o el de deuda.'],
         EstadoExpediente::ConDeuda => ['Espera el pago del estudiante', 'Cuando pague y avise, Contabilidad verificará el pago y generará el informe de no adeudo.'],
         EstadoExpediente::EnInforme => ['Está en Coordinación Académica', 'Emitirá el informe para Dirección. Luego pasa a Secretaría para emitir la constancia.'],
@@ -81,10 +81,14 @@
                         @include('tramite.livewire.personal.cuadro-deuda')
                     @endif
                     @if ($campo)
-                        <x-tramite.campo :label="$campo" campo="texto" :requerido="true" class="mb-5">
-                            <x-tramite.input :tipo="$control" wire:model.defer="texto" rows="4" :placeholder="$ejemplo"
+                        <x-tramite.campo :label="$campo" campo="texto" :requerido="$formulario !== 'observar'" class="mb-5" para="formulario-texto"
+                            :ayuda="$formulario === 'observar' ? 'Opcional si marcas documentos de la carpeta de ingreso.' : null">
+                            <x-tramite.input :tipo="$control" id="formulario-texto" wire:model.defer="texto" rows="4" :placeholder="$ejemplo"
                                 maxlength="{{ $formulario === 'entregar' ? 150 : 1000 }}" />
                         </x-tramite.campo>
+                    @endif
+                    @if ($formulario === 'observar')
+                        @include('tramite.livewire.personal.carpeta-de-ingreso')
                     @endif
                     @if ($claseInforme)
                         @include('tramite.livewire.personal.campos-informe')
@@ -126,7 +130,7 @@
                 :titulo="$avisoDelEstudiante ? 'Revisa la corrección y aprueba u observa' : 'Revisa los documentos y aprueba u observa'">
                 <p class="tramite-ahora-texto">
                     @if ($avisoDelEstudiante)
-                        El estudiante subió lo que observaste.
+                        El estudiante respondió lo que observaste. Si pediste documentos en físico, verifica que los haya entregado.
                     @endif
                     Verifica que la solicitud y el récord académico estén completos y correctos. Si apruebas, pasa a
                     <strong>Contabilidad</strong> para la revisión de pagos.</p>

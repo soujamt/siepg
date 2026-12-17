@@ -42,22 +42,27 @@ final class AhoraEstudiante
         return match ($expediente->estado) {
             EstadoExpediente::Registrado => $ultima === AccionMovimiento::Subsanar
                 ? new self('Ahora', 'Secretaría Académica revisará tu corrección',
-                    'Enviaste el documento corregido. No tienes que hacer nada más por ahora; te avisaremos por correo.',
+                    'Enviaste tu corrección. No tienes que hacer nada más por ahora; te avisaremos por correo.',
                     'tono-azul', 'clock', 'Secretaría Académica revisa tu corrección.')
                 : new self('Ahora', 'Secretaría Académica revisará tu solicitud',
                     'No tienes que hacer nada por ahora. Te avisaremos por correo cuando avance o si hay algo que corregir.',
                     'tono-azul', 'clock', 'Secretaría Académica revisará tu solicitud.'),
             EstadoExpediente::RevisionAcademica => $ultima === AccionMovimiento::Subsanar
                 ? new self('Ahora', 'Coordinación Académica revisará tu corrección',
-                    'Enviaste el documento corregido. No tienes que hacer nada más por ahora; te avisaremos por correo.',
+                    'Enviaste tu corrección. No tienes que hacer nada más por ahora; te avisaremos por correo.',
                     'tono-azul', 'clock', 'Coordinación Académica revisa tu corrección.')
                 : new self('Ahora', 'Coordinación Académica revisa tus documentos',
                     'Comprueba que tu solicitud y tus documentos estén completos y correctos. Si hay algo que corregir, te avisaremos por correo.',
                     'tono-azul', 'clock', 'Coordinación Académica revisa tus documentos.'),
-            EstadoExpediente::Observado => new self('Tienes que corregir',
-                ($observada?->area?->nombre ?? 'Un área').' observó tu solicitud',
-                'Lee lo que te piden y sube el documento corregido. Tu trámite continuará cuando lo revisen.',
-                'tono-rojo', 'badge-exclamation', 'corrige lo observado y envía el documento.', true),
+            EstadoExpediente::Observado => str_contains((string) $observada?->observacion, CarpetaDeIngreso::AVISO)
+                ? new self('Tienes que entregar documentos',
+                    ($observada?->area?->nombre ?? 'Un área').' observó tu solicitud',
+                    'Lee lo que te piden, entrega los documentos en físico en la Escuela de Posgrado y avísalo aquí. Tu trámite continuará cuando lo revisen.',
+                    'tono-rojo', 'badge-exclamation', 'entrega los documentos y avísalo en tu trámite.', true)
+                : new self('Tienes que corregir',
+                    ($observada?->area?->nombre ?? 'Un área').' observó tu solicitud',
+                    'Lee lo que te piden y sube el documento corregido. Tu trámite continuará cuando lo revisen.',
+                    'tono-rojo', 'badge-exclamation', 'corrige lo observado y envía el documento.', true),
             EstadoExpediente::RevisionPagos => $ultima === AccionMovimiento::AvisarPago
                 ? new self('Ahora', 'Contabilidad revisará tu pago',
                     'Avisaste que ya pagaste. Contabilidad volverá a revisar tus pagos; te avisaremos por correo si falta algo.',

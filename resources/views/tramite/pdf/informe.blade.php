@@ -1,6 +1,8 @@
 {{--
     Informe de Coordinación Académica para Dirección (App\Services\Tramite\Informes), con el formato del Informe
-    Nº 657 que entregó Coordinación; los de Contabilidad usan informe-contable. Lo hace dompdf: CSS 2.1, tablas para
+    Nº 657 que entregó Coordinación y el cierre de los informes para Dirección de la Escuela de Posgrado; los de
+    Contabilidad usan informe-contable. Cabe en una hoja, como esos informes, aun con el director y el nombre del año
+    cargados y nombres largos; con un texto más largo, el cierre y la firma pasan juntos a la segunda. Lo hace dompdf: CSS 2.1, tablas para
     alinear y Arial, que en el PDF sale como Helvetica (mide igual; Windows la muestra en Arial).
     Con $muestra (vista previa en el navegador) va dentro de una hoja y con la marca «Vista previa».
 --}}
@@ -11,14 +13,15 @@
     <meta charset="UTF-8">
     <title>Informe Nº {{ $informe->numero }}</title>
     <style>
+        /* En una hoja, como los informes para Dirección de la Escuela: letra de 10 pt y poco margen arriba y abajo */
         @page {
-            margin: 1.6cm 2.3cm 2.2cm;
+            margin: 1.1cm 2.3cm 1.5cm;
         }
 
         body {
             font-family: Arial, Helvetica, sans-serif;
-            font-size: 10.5pt;
-            line-height: 1.38;
+            font-size: 10pt;
+            line-height: 1.2;
             color: #1e1e1e;
             margin: 0;
         }
@@ -62,34 +65,34 @@
         .institucion {
             text-align: center;
             font-weight: bold;
-            font-size: 12pt;
+            font-size: 11.5pt;
             line-height: 1.3;
         }
 
         .anio {
-            margin-top: 8pt;
+            margin-top: 5pt;
             text-align: center;
             font-style: italic;
-            font-size: 9.5pt;
+            font-size: 9pt;
         }
 
         .titulo {
-            margin-top: 14pt;
+            margin-top: 9pt;
             text-align: center;
-            font-size: 13pt;
+            font-size: 12pt;
             font-weight: bold;
             text-decoration: underline;
         }
 
         .datos {
-            margin-top: 12pt;
+            margin-top: 8pt;
             border-collapse: collapse;
             width: 100%;
         }
 
         .datos td {
             vertical-align: top;
-            padding: 2pt 0;
+            padding: 1pt 0;
         }
 
         .datos .clave {
@@ -102,22 +105,22 @@
         }
 
         .regla {
-            margin: 8pt 0 4pt;
+            margin: 6pt 0 2pt;
             border-top: 1.5px solid #1e1e1e;
         }
 
         h4 {
-            margin: 9pt 0 3pt;
-            font-size: 10.5pt;
+            margin: 7pt 0 2pt;
+            font-size: 10pt;
         }
 
         p {
-            margin: 0 0 6pt;
+            margin: 0 0 4pt;
             text-align: justify;
         }
 
         .cierre {
-            margin-top: 10pt;
+            margin-top: 6pt;
         }
 
         .final {
@@ -125,25 +128,25 @@
         }
 
         .firma {
-            margin: 0.3cm auto 0;
+            margin: 0.1cm auto 0;
             width: 8cm;
             text-align: center;
-            font-size: 10pt;
-            line-height: 1.3;
+            font-size: 9.5pt;
+            line-height: 1.2;
         }
 
         .firma-imagen {
-            height: 2.2cm;
+            height: 1.6cm;
         }
 
         .firma-imagen img {
-            max-height: 2.2cm;
+            max-height: 1.6cm;
             max-width: 6cm;
         }
 
         .firma-caja {
-            height: 2.2cm;
-            line-height: 2.2cm;
+            height: 1.6cm;
+            line-height: 1.6cm;
             color: #9a9a9a;
             font-size: 8pt;
         }
@@ -155,14 +158,14 @@
         }
 
         .iniciales {
-            margin-top: 0.5cm;
+            margin-top: 0.2cm;
             font-size: 7.5pt;
             line-height: 1.3;
         }
 
         .pie {
             position: fixed;
-            bottom: -1.4cm;
+            bottom: -1.05cm;
             left: 0;
             right: 0;
             padding-top: 4pt;
@@ -193,11 +196,11 @@
         <table class="encabezado">
             <tr>
                 <td style="width: 2cm;">
-                    <img src="{{ public_path('assets_pdf/escudo-peru.png') }}" style="height: 1.7cm;" alt="Escudo del Perú">
+                    <img src="{{ public_path('assets_pdf/escudo-peru.png') }}" style="height: 1.5cm;" alt="Escudo del Perú">
                 </td>
                 <td class="institucion">UNIVERSIDAD NACIONAL DE UCAYALI<br>ESCUELA DE POSGRADO</td>
                 <td style="width: 2cm; text-align: right;">
-                    <img src="{{ public_path('assets_pdf/unu.png') }}" style="height: 1.7cm;" alt="Universidad Nacional de Ucayali">
+                    <img src="{{ public_path('assets_pdf/unu.png') }}" style="height: 1.5cm;" alt="Universidad Nacional de Ucayali">
                 </td>
             </tr>
         </table>
@@ -247,7 +250,7 @@
         @endforeach
 
         <div class="final">
-        <p class="cierre">Es todo cuanto informo para su conocimiento y fines que estime pertinentes.</p>
+        <p class="cierre">{{ \App\Services\Tramite\Informes::CIERRE }}</p>
         <p>Atentamente,</p>
 
         <div class="firma">

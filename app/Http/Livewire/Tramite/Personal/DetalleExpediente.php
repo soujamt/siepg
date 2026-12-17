@@ -10,6 +10,7 @@ use App\Models\Pago;
 use App\Models\Tramite\Ajuste;
 use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
+use App\Services\Tramite\CarpetaDeIngreso;
 use App\Services\Tramite\Colas;
 use App\Services\Tramite\ConstanciaPdf;
 use App\Services\Tramite\CuadroDeuda;
@@ -55,6 +56,13 @@ class DetalleExpediente extends Component
 
     /** Observación, a quién se entrega o motivo de anulación, según el formulario. */
     public string $texto = '';
+
+    /**
+     * Documentos de la carpeta de ingreso que Coordinación pide traer en físico al observar (CarpetaDeIngreso).
+     *
+     * @var list<string>
+     */
+    public array $documentosIngreso = [];
 
     /**
      * Cuadro de pagos por ciclo, en el formulario de deuda: filas con ciclo, detalle y saldo, tal como se escriben.
@@ -135,6 +143,7 @@ class DetalleExpediente extends Component
 
         $this->resetErrorBag();
         $this->formulario = $formulario;
+        $this->documentosIngreso = [];
         $this->cuadro = $formulario === 'con-deuda'
             ? CuadroDeuda::enBlanco((int) ($this->expediente->admitido?->programa_proceso?->programa_plan?->programa?->duracion_ciclos ?: 4))
             : [];
@@ -148,7 +157,7 @@ class DetalleExpediente extends Component
 
     public function cerrar(): void
     {
-        $this->reset('formulario', 'texto', 'cuadro', 'informe');
+        $this->reset('formulario', 'texto', 'documentosIngreso', 'cuadro', 'informe');
         $this->resetErrorBag();
     }
 
@@ -218,8 +227,14 @@ class DetalleExpediente extends Component
                 if (! $this->puede('revisar')) {
                     return;
                 }
-                $this->validarTexto('observación', 10, 1000);
-                $this->ejecutar(fn () => $flujo->observar($this->expediente, $usuario, $this->texto),
+                // Con documentos de la carpeta de ingreso marcados, el texto es opcional
+                $this->documentosIngreso = array_values(array_intersect(array_keys(CarpetaDeIngreso::DOCUMENTOS), $this->documentosIngreso));
+                if ($this->documentosIngreso === []) {
+                    $this->validarTexto('observación', 10, 1000);
+                } else {
+                    $this->validate(['texto' => ['nullable', 'string', 'max:1000']], [], ['texto' => 'observación']);
+                }
+                $this->ejecutar(fn () => $flujo->observar($this->expediente, $usuario, $this->texto, $this->documentosIngreso),
                     fn () => 'Observación enviada. Se avisó al estudiante por correo para que corrija.', 'warning');
                 break;
 

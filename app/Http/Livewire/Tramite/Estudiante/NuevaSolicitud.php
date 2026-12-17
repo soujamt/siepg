@@ -39,6 +39,9 @@ class NuevaSolicitud extends Component
 
     public string $comentario = '';
 
+    /** Para qué trámite necesita la constancia (opcional): va en el informe para Dirección. */
+    public string $finalidad = '';
+
     /** Consultas de la petición actual: Livewire no guarda las propiedades privadas entre peticiones. */
     private ?Collection $tiposDisponibles = null;
 
@@ -134,7 +137,10 @@ class NuevaSolicitud extends Component
             return $this->avisar('error', 'Elige el tipo de constancia.');
         }
 
-        $this->validate(['comentario' => ['nullable', 'string', 'max:500']]);
+        $this->validate([
+            'finalidad' => ['nullable', 'string', 'max:'.FlujoExpediente::LARGO_FINALIDAD],
+            'comentario' => ['nullable', 'string', 'max:500'],
+        ], [], ['finalidad' => 'para qué trámite la necesitas']);
 
         try {
             $this->validarRequisitos();
@@ -154,7 +160,7 @@ class NuevaSolicitud extends Component
         }
 
         try {
-            $expediente = $flujo->registrar($estudiante, $tipo, $admitido, $pago, $this->archivos, $this->comentario);
+            $expediente = $flujo->registrar($estudiante, $tipo, $admitido, $pago, $this->archivos, $this->comentario, $this->finalidad);
         } catch (TramiteException $e) {
             return $this->avisar('error', $e->getMessage());
         }

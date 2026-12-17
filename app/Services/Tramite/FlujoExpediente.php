@@ -57,6 +57,9 @@ class FlujoExpediente
     /** pago.pago_verificacion: 2 validado por Contabilidad, 1 por validar, 0 observado. */
     private const PAGO_VALIDADO = 2;
 
+    /** Largo de «para qué trámite la necesitas» (tramite_expediente.finalidad). */
+    public const LARGO_FINALIDAD = 150;
+
     /** @var list<Closure> Avisos del paso en curso, que salen si su transacción se confirma. */
     private array $avisos = [];
 
@@ -91,6 +94,7 @@ class FlujoExpediente
      * El estudiante registra su solicitud con un pago validado y el PDF de cada requisito del tipo.
      *
      * @param  array<string, UploadedFile|null>  $archivos  código del requisito => archivo
+     * @param  string|null  $finalidad  para qué trámite pide la constancia («reingreso», «retiro de maestría»), si lo dice
      */
     public function registrar(
         UsuarioEstudiante $estudiante,
@@ -99,6 +103,7 @@ class FlujoExpediente
         Pago $pago,
         array $archivos,
         ?string $comentario = null,
+        ?string $finalidad = null,
     ): Expediente {
         $actor = Actor::estudiante($estudiante);
         $tipo->loadMissing('requisitos', 'conceptoPago');
@@ -115,6 +120,7 @@ class FlujoExpediente
         $this->validarPago($pago, $tipo, $estudiante);
         $this->validarArchivos($tipo->requisitos, $archivos, todos: true);
         $comentario = $this->texto($comentario, 500, 'el comentario');
+        $finalidad = $this->texto(self::limpiarFinalidad($finalidad), self::LARGO_FINALIDAD, 'para qué trámite la necesitas');
 
         $anio = (int) now()->year;
         $carpeta = $this->almacen->nuevaCarpeta($anio);
@@ -125,7 +131,7 @@ class FlujoExpediente
                 ->map(fn (Requisito $requisito) => $this->almacen->guardar($carpeta, $requisito, $archivos[$requisito->codigo]))
                 ->map(fn (array $documento) => $documento + ['version' => 1, 'vigente' => true]);
 
-            return DB::transaction(function () use ($estudiante, $tipo, $admitido, $pago, $comentario, $anio, $documentos, $actor) {
+            return DB::transaction(function () use ($estudiante, $tipo, $admitido, $pago, $comentario, $finalidad, $anio, $documentos, $actor) {
                 $this->exigirPagoLibre($pago);
 
                 $numero = Correlativo::siguiente(SerieCorrelativo::Expediente, $anio);
@@ -140,6 +146,7 @@ class FlujoExpediente
                     'monto' => $tipo->costo,
                     'estado' => EstadoExpediente::Registrado,
                     'comentario' => $comentario,
+                    'finalidad' => $finalidad,
                 ]);
                 $expediente->documentos()->createMany($documentos->all());
 
@@ -156,7 +163,8 @@ class FlujoExpediente
     }
 
     /**
-     * El estudiante corrige lo observado con nuevas versiones de los documentos. Vuelve al área que observó:
+     * El estudiante corrige lo observado con nuevas versiones de los documentos o, si le pidieron documentos en
+     * físico, con un comentario de que los entregó. Vuelve al área que observó:
      * Secretaría, si lo observó al recibirlo, o Coordinación en la revisión académica.
      *
      * @param  array<string, UploadedFile|null>  $archivos  código del requisito => archivo corregido
@@ -169,8 +177,14 @@ class FlujoExpediente
         $this->exigirDueno($expediente, $estudiante);
         $this->exigirEstado($expediente, EstadoExpediente::Observado, 'subsanar');
         $requisitos = $expediente->requisitosPedidos();
-        $this->validarArchivos($requisitos, $archivos, todos: false);
         $comentario = $this->texto($comentario, 500, 'el comentario');
+
+        // Si le pidieron documentos en físico (CarpetaDeIngreso), responde solo con un comentario
+        if ($archivos === [] && $comentario === null) {
+            throw new TramiteException('Adjunta el documento corregido o escribe un comentario.');
+        }
+
+        $this->validarArchivos($requisitos, $archivos, todos: false);
 
         $carpeta = $this->carpetaDe($expediente);
         $guardados = [];
@@ -195,7 +209,9 @@ class FlujoExpediente
                     ->update(['estado' => EstadoEvaluacion::Pendiente->value]);
 
                 $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunRevisiones($expediente));
-                $descripcion = 'Subsanó la observación: adjuntó '.$this->enumerar(array_column($guardados, 'nombre_original')).'.';
+                $descripcion = $guardados
+                    ? 'Subsanó la observación: adjuntó '.$this->enumerar(array_column($guardados, 'nombre_original')).'.'
+                    : 'Respondió la observación.';
 
                 $this->movimiento($expediente, $actor, AccionMovimiento::Subsanar, EstadoExpediente::Observado, $nuevo,
                     $comentario ? "{$descripcion} Comentario: {$comentario}" : $descripcion);
@@ -402,21 +418,30 @@ class FlujoExpediente
         });
     }
 
-    /** Coordinación observa en la revisión académica: el estudiante corrige y vuelve a Coordinación. */
-    public function observar(Expediente $expediente, Usuario $usuario, string $observacion): Expediente
+    /**
+     * Coordinación observa en la revisión académica: el estudiante corrige y vuelve a Coordinación. Puede pedirle
+     * documentos de su carpeta de ingreso (CarpetaDeIngreso), que trae en físico; entonces el texto es opcional.
+     *
+     * @param  list<string>  $documentosDeIngreso  códigos de CarpetaDeIngreso::DOCUMENTOS
+     */
+    public function observar(Expediente $expediente, Usuario $usuario, string $observacion, array $documentosDeIngreso = []): Expediente
     {
         $area = $this->exigirArea($usuario, Area::COORDINACION);
         $actor = Actor::personal($usuario);
-        $observacion = $this->texto($observacion, 1000, 'la observación', requerido: true);
+        $texto = $this->texto($observacion, 1000, 'la observación', requerido: $documentosDeIngreso === []);
+        $programa = $expediente->admitido?->programa_proceso?->programa_plan?->programa;
+        $observacion = CarpetaDeIngreso::observacion($texto, array_values(array_unique($documentosDeIngreso)), $programa);
+        $faltan = CarpetaDeIngreso::resumen($documentosDeIngreso, $programa);
+        $historial = 'Observó en la revisión académica'.($texto !== null ? ": {$texto}" : '.')
+            .($faltan !== '' ? (preg_match('/[.!?]$/u', $texto ?? '.') ? '' : '.')." Pidió traer en físico: {$faltan}." : '');
 
-        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor, $observacion) {
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor, $observacion, $historial) {
             $this->revisionEnTurno($expediente, $area, EstadoExpediente::RevisionAcademica, 'observar');
 
             $this->registrarObservacion($expediente, $area, $usuario, $observacion);
             $nuevo = $this->cambiarEstado($expediente, EstadoExpediente::Observado);
 
-            $this->movimiento($expediente, $actor, AccionMovimiento::Observar, EstadoExpediente::RevisionAcademica, $nuevo,
-                "Observó en la revisión académica: {$observacion}", $area);
+            $this->movimiento($expediente, $actor, AccionMovimiento::Observar, EstadoExpediente::RevisionAcademica, $nuevo, $historial, $area);
             $this->alConfirmar(fn () => ExpedienteObservado::dispatch($expediente, $area, $observacion));
         });
     }
@@ -562,8 +587,6 @@ class FlujoExpediente
             if ($faltan->isNotEmpty()) {
                 throw new TramiteException('Falta adjuntar: '.$this->enumerar($faltan->pluck('nombre')->all()).'.');
             }
-        } elseif ($archivos === []) {
-            throw new TramiteException('Adjunta al menos un documento corregido.');
         }
 
         foreach ($requisitos as $requisito) {
@@ -742,6 +765,18 @@ class FlujoExpediente
     }
 
     /** Recorta el texto, lo deja en null si está vacío y valida que sea obligatorio o que no pase del máximo. */
+    /**
+     * «Para el trámite de reingreso.» → «reingreso»: lo que sigue a «para continuar con su trámite de» en el informe.
+     * Quita lo que el estudiante escriba de más al inicio y el punto final, y junta los espacios.
+     */
+    public static function limpiarFinalidad(?string $finalidad): string
+    {
+        $finalidad = trim(preg_replace('/\s+/u', ' ', (string) $finalidad));
+        $finalidad = preg_replace('/^(para\s+)?((continuar|seguir)\s+(con\s+)?)?((el|mi|su)\s+)?(tr[aá]mite\s+(de\s+)?)?/iu', '', $finalidad);
+
+        return mb_strtoupper(mb_substr($finalidad, 0, 1)).rtrim(mb_substr($finalidad, 1), ' .;,');
+    }
+
     private function texto(?string $valor, int $maximo, string $campo, bool $requerido = false): ?string
     {
         $valor = trim((string) $valor);

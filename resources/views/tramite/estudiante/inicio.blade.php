@@ -46,7 +46,7 @@
                 @endif
             </p>
             @if ($evaluacion?->observacion)
-                <div class="tramite-cita">«{{ $evaluacion->observacion }}»</div>
+                <div class="tramite-cita tramite-saltos">«{{ $evaluacion->observacion }}»</div>
             @endif
             @if ($listo && $expediente->constancia)
                 <div class="mt-4"><span class="tramite-chip {{ $expediente->tipo->tono }} fs-6"><x-tramite.icon name="certification" />Constancia N° {{ $expediente->constancia->numero }}</span></div>

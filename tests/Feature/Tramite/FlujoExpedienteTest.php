@@ -11,10 +11,12 @@ use App\Events\Tramite\ExpedienteConDeuda;
 use App\Events\Tramite\ExpedienteObservado;
 use App\Exceptions\Tramite\TramiteException;
 use App\Models\Admitido;
+use App\Models\Programa;
 use App\Models\Tramite\Area;
 use App\Models\Tramite\Correlativo;
 use App\Models\Tramite\Expediente;
 use App\Services\Tramite\AlmacenDocumentos;
+use App\Services\Tramite\CarpetaDeIngreso;
 use Closure;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -269,6 +271,42 @@ class FlujoExpedienteTest extends TestCase
         $expediente = $this->flujo->informar($this->flujo->sinDeuda($expediente, $this->contable), $this->coordinador);
         $this->assertRechaza('porque está por emitir', fn () => $this->flujo->informar($expediente, $this->coordinador));
         $this->assertRechaza('porque está por emitir', fn () => $this->flujo->sinDeuda($expediente, $this->contable));
+    }
+
+    public function test_coordinacion_pide_documentos_de_la_carpeta_de_ingreso(): void
+    {
+        $expediente = $this->flujo->recibir($this->registrar(), $this->secretaria);
+
+        $this->assertRechaza('Escribe la observación', fn () => $this->flujo->observar($expediente, $this->coordinador, '', []));
+        $this->assertRechaza('No se reconoce el documento «titulo»', fn () => $this->flujo->observar($expediente, $this->coordinador, '', ['titulo']));
+
+        // El grado que piden: bachiller en maestría, maestro en doctorado
+        $programa = $expediente->admitido->programa_proceso->programa_plan->programa;
+        $grado = (int) $programa->programa_tipo === 2 ? 'maestro' : 'bachiller';
+        $this->assertSame('Copia del grado de bachiller de la universidad de origen', CarpetaDeIngreso::documentos(null)['grado'][1]);
+        $this->assertSame('Copia del registro de SUNEDU del grado de maestro',
+            CarpetaDeIngreso::documentos((new Programa())->forceFill(['programa_tipo' => 2]))['sunedu'][1]);
+
+        // Sin texto, solo la lista: el estudiante los trae en físico
+        $expediente = $this->flujo->observar($expediente, $this->coordinador, '', ['dni', 'grado', 'dni']);
+        $this->assertSame(CarpetaDeIngreso::AVISO."\n• Copia del grado de {$grado} de la universidad de origen.\n• Copia ampliada del DNI.",
+            $expediente->revisionDe(Area::COORDINACION)->observacion, 'En el orden de la lista y sin repetidos');
+        $this->assertSame("Observó en la revisión académica. Pidió traer en físico: grado de {$grado} y DNI ampliado.",
+            $expediente->movimientos->last()->descripcion);
+        Event::assertDispatched(ExpedienteObservado::class, fn (ExpedienteObservado $e) => str_contains($e->observacion, CarpetaDeIngreso::AVISO));
+
+        // Responde solo con un comentario, sin archivos; sin nada, no
+        $this->assertRechaza('Adjunta el documento corregido o escribe un comentario', fn () => $this->flujo->subsanar($expediente, $this->estudiante, [], '  '));
+        $expediente = $this->flujo->subsanar($expediente, $this->estudiante, [], 'Entregué los documentos el lunes.');
+        $this->assertSame(EstadoExpediente::RevisionAcademica, $expediente->estado);
+        $this->assertSame('Respondió la observación. Comentario: Entregué los documentos el lunes.', $expediente->movimientos->last()->descripcion);
+
+        // Con texto y la lista
+        $expediente = $this->flujo->observar($expediente, $this->coordinador, 'Falta la firma en la solicitud', ['partida']);
+        $this->assertSame("Falta la firma en la solicitud\n\n".CarpetaDeIngreso::AVISO."\n• Copia de la partida de nacimiento.",
+            $expediente->revisionDe(Area::COORDINACION)->observacion);
+        $this->assertSame('Observó en la revisión académica: Falta la firma en la solicitud. Pidió traer en físico: partida de nacimiento.',
+            $expediente->movimientos->last()->descripcion);
     }
 
     public function test_anular_un_expediente(): void

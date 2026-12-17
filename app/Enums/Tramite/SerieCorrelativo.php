@@ -18,9 +18,10 @@ enum SerieCorrelativo: string
     /**
      * EXP-2026-0001 para expedientes; CNA816 para constancias (como las de la Oficina de Posgrado: la sigla del tipo
      * y el número, que es uno solo para todas); 271/JBDP para los informes de Contabilidad (como los del Área
-     * contable: el número y las iniciales de quien firma) y 012-2026-COORD-EPG para los de Coordinación.
+     * contable: el número y las iniciales de quien firma) y 673-2026-JBDP para los de Coordinación (como los informes
+     * para Dirección: el número, el año y las iniciales de quien firma).
      *
-     * @param  string  $marca  las iniciales de quien firma el informe de Contabilidad, o la sigla del tipo de constancia
+     * @param  string  $marca  las iniciales de quien firma el informe, o la sigla del tipo de constancia
      */
     public function formatear(int $anio, int $numero, string $marca = ''): string
     {
@@ -28,11 +29,11 @@ enum SerieCorrelativo: string
             self::Expediente => sprintf('EXP-%d-%04d', $anio, $numero),
             self::Constancia => sprintf('%s%03d', $marca !== '' ? $marca : 'C', $numero),
             self::InformeContabilidad => sprintf('%03d', $numero).($marca !== '' ? '/'.$marca : ''),
-            self::InformeCoordinacion => sprintf('%03d-%d-%s-EPG', $numero, $anio, $this->sigla()),
+            self::InformeCoordinacion => sprintf('%03d-%d', $numero, $anio).($marca !== '' ? '-'.$marca : ''),
         };
     }
 
-    /** Lo que sigue al número: "/JBDP" o "-2026-COORD-EPG", para mostrarlo junto al campo del número. */
+    /** Lo que sigue al número: "/JBDP" o "-2026-JBDP", para mostrarlo junto al campo del número. */
     public function sufijo(int $anio, string $marca = ''): string
     {
         return preg_replace('/^\d+/', '', $this->formatear($anio, 1, $marca));
@@ -45,14 +46,6 @@ enum SerieCorrelativo: string
             Area::CONTABILIDAD => self::InformeContabilidad,
             Area::COORDINACION => self::InformeCoordinacion,
             default => throw new InvalidArgumentException("El área {$codigoArea} no hace informes."),
-        };
-    }
-
-    private function sigla(): string
-    {
-        return match ($this) {
-            self::InformeCoordinacion => 'COORD',
-            default => '',
         };
     }
 }

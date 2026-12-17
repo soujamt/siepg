@@ -58,8 +58,9 @@ class DetalleExpediente extends Component
         $this->authorize('subsanar', $this->expediente);
         $this->validate(['comentario' => ['nullable', 'string', 'max:500']]);
 
-        if (array_filter($this->archivos) === []) {
-            $this->addError('archivos', 'Adjunta al menos el documento corregido.');
+        // Si le pidieron documentos en físico, responde solo con un comentario
+        if (array_filter($this->archivos) === [] && trim($this->comentario) === '') {
+            $this->addError('archivos', 'Adjunta el documento corregido o escribe un comentario.');
 
             return;
         }

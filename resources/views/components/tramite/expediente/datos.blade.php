@@ -25,6 +25,10 @@
                 {{ $pago->concepto_pago?->concepto_pago }} · {{ \Illuminate\Support\Carbon::parse($pago->pago_fecha)->format('d/m/Y') }} · validado por Contabilidad
             </div>
         </dd>
+        @if ($expediente->finalidad)
+            <dt>Para el trámite de</dt>
+            <dd>{{ $expediente->finalidad }}</dd>
+        @endif
         @if ($expediente->comentario)
             <dt>Comentario</dt>
             <dd>{{ $expediente->comentario }}</dd>

@@ -56,7 +56,8 @@
     @endif
     <div class="col-12">
         <p class="text-gray-600 fs-7 mb-0">
-            Los antecedentes{{ in_array('recomendacion', $editables, true) ? '' : ', la recomendación' }} y la firma los completa el sistema
+            @php($fijos = collect(['antecedentes' => 'los antecedentes', 'analisis' => 'el análisis', 'recomendacion' => 'la recomendación'])->except($editables)->push('la firma')->values())
+            {{ Str::ucfirst($fijos->slice(0, -1)->implode(', ')) }} y {{ $fijos->last() }} los completa el sistema
             con los datos del expediente. Lo firma el responsable del área; si tiene su firma cargada, sale firmado.
         </p>
     </div>

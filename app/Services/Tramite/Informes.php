@@ -32,7 +32,9 @@ use Illuminate\Support\Facades\Storage;
  * Dos formatos:
  *   - Contabilidad (tramite.pdf.informe-contable): el de los informes del Área contable, Nº 270 y 239. El número
  *     lleva las iniciales de quien firma (271/JBDP) y el de deuda, el cuadro de pagos por ciclo (CuadroDeuda);
- *   - Coordinación (tramite.pdf.informe): el del Informe Nº 657 que entregó Coordinación.
+ *   - Coordinación (tramite.pdf.informe): el de los informes para Dirección de la Escuela de Posgrado (Nº 657 y los
+ *     de constancia de no adeudo, Nº 542 a 673). El número lleva el año y las iniciales de quien firma
+ *     (673-2026-JBDP) y el texto, para qué trámite pidió la constancia el estudiante, si lo dijo.
  */
 final class Informes
 {
@@ -43,6 +45,9 @@ final class Informes
     /** Adonde se envía el comprobante de un pago que no figura, según el informe de deuda del Área contable. */
     public const CORREO_CONTABILIDAD = 'contabilidad_epg@unu.edu.pe';
 
+    /** Cómo cierran los informes de la Escuela de Posgrado, antes de «Atentamente,». */
+    public const CIERRE = 'Hago propicia la ocasión para reiterarle mi estima personal.';
+
     /** Lo que dice el informe de Contabilidad bajo el nombre de quien lo firma. */
     public const AREA_CONTABLE = 'Área contable – Escuela de Posgrado';
 
@@ -50,7 +55,7 @@ final class Informes
     public const EDITABLES = [
         'no_adeudo' => ['para', 'asunto', 'analisis', 'conclusion'],
         'deuda' => [],
-        'direccion' => ['recomendacion'],
+        'direccion' => ['conclusion', 'recomendacion'],
     ];
 
     private const LARGOS = ['para' => 255, 'asunto' => 255, 'analisis' => 3000, 'conclusion' => 1500, 'recomendacion' => 1500];
@@ -118,22 +123,22 @@ final class Informes
     }
 
     /**
-     * "/JBDP" o "-2026-COORD-EPG": lo que sigue al número en el formulario. En Contabilidad son las iniciales de
-     * quien firmará: el responsable o, si no hay, quien genera el informe.
+     * "/JBDP" o "-2026-JBDP": lo que sigue al número en el formulario. Las iniciales son las de quien firmará: el
+     * responsable del área o, si no hay, quien genera el informe.
      */
     public function sufijo(ClaseInforme $clase, Usuario $elaborador, ?int $anio = null): string
     {
         $area = Area::query()->where('codigo', $clase->codigoArea())->firstOrFail();
 
-        return SerieCorrelativo::informeDe($area->codigo)->sufijo($anio ?? (int) now()->year, $this->inicialesDelNumero($area, $this->firmante($area, $elaborador)));
+        return SerieCorrelativo::informeDe($area->codigo)->sufijo($anio ?? (int) now()->year, $this->inicialesDelNumero($this->firmante($area, $elaborador)));
     }
 
-    /** "Nº 271/JBDP": cómo saldrá el siguiente informe del área, para Administración. */
+    /** "271/JBDP" o "673-2026-JBDP": cómo saldrá el siguiente informe del área, para Administración. */
     public function siguienteNumeroDelArea(Area $area): string
     {
         $anio = (int) now()->year;
         $firmante = $area->responsable && (int) $area->responsable->usuario_estado === 1 ? $area->responsable : null;
-        $iniciales = $firmante ? $this->inicialesDelNumero($area, $firmante) : '';
+        $iniciales = $firmante ? $this->inicialesDelNumero($firmante) : '';
 
         return SerieCorrelativo::informeDe($area->codigo)->formatear($anio, $this->siguienteDelArea($area, $anio), $iniciales);
     }
@@ -183,7 +188,7 @@ final class Informes
         }
 
         $firmante = $this->firmante($area, $elaborador);
-        $iniciales = $this->inicialesDelNumero($area, $firmante);
+        $iniciales = $this->inicialesDelNumero($firmante);
         $correlativo = $this->correlativo($clase, $area, $anio, $datos, $iniciales);
         $serie = SerieCorrelativo::informeDe($clase->codigoArea());
 
@@ -264,7 +269,7 @@ final class Informes
         $informe = (new Informe())->forceFill($texto + [
             'clase' => $clase->value,
             'anio' => $fecha->year,
-            'numero' => SerieCorrelativo::informeDe($clase->codigoArea())->formatear($fecha->year, (int) $correlativo, $this->inicialesDelNumero($area, $firmante)),
+            'numero' => SerieCorrelativo::informeDe($clase->codigoArea())->formatear($fecha->year, (int) $correlativo, $this->inicialesDelNumero($firmante)),
             'fecha' => $fecha,
             'monto_deuda' => $cuadro?->total(),
             'cuadro' => $cuadro?->filas(),
@@ -302,29 +307,47 @@ final class Informes
         $tipo = mb_strtolower(mb_substr($expediente->tipo->nombre, 0, 1)).mb_substr($expediente->tipo->nombre, 1);
         $director = Ajuste::valor(Ajuste::DIRECTOR_NOMBRE);
 
+        $admitido = $expediente->admitido;
+        $programa = $admitido?->programa_proceso?->programa_plan?->programa;
+        $nombreDelPrograma = $programa ? 'Programa Académico de '.Texto::titulo(ConstanciaPdf::programa($programa)['nombre']) : null;
+        $sra = $femenino ? 'la Sra.' : 'el Sr.';
+
         if ($clase === ClaseInforme::Direccion) {
+            // El texto de los informes para Dirección de la Escuela de Posgrado, ya sin sus errores de Word
             $contabilidad = $expediente->informes->where('clase', ClaseInforme::NoAdeudo)->last();
+            $segun = $contabilidad ? "el Informe N.° {$contabilidad->numero} del Área contable" : 'la verificación del Área contable';
+            $constancia = $expediente->tipo->nombre;
+            $finalidad = $expediente->finalidad ? ', para continuar con su trámite de '.self::enMinuscula($expediente->finalidad) : '';
+            $del = $femenino ? 'de la' : 'del';
 
             return [
                 'para' => ($director ? $director."\n" : '').Ajuste::cargoDelDirector(),
-                'asunto' => mb_strtoupper($expediente->tipo->nombre).' – '.$apellidosNombres,
+                'asunto' => mb_strtoupper($expediente->tipo->nombre)
+                    .($expediente->finalidad ? ' – '.mb_strtoupper($expediente->finalidad) : '').' – '.$apellidosNombres,
                 'referencia' => ($contabilidad ? "Informe Nº {$contabilidad->numero} · " : '')."Expediente {$expediente->codigo}",
-                'antecedentes' => "Con el expediente {$expediente->codigo}, {$el} estudiante {$nombre} solicita una {$tipo}. "
-                    .($contabilidad
-                        ? "Con el Informe Nº {$contabilidad->numero}, el Área de Contabilidad informa que no mantiene deuda con la Escuela de Posgrado."
-                        : 'El Área de Contabilidad verificó que no mantiene deuda con la Escuela de Posgrado.'),
-                'analisis' => "Revisados los registros de esta coordinación, {$el} estudiante no tiene documentos administrativos pendientes de regularizar.",
-                'conclusion' => "{$El} estudiante cumple las condiciones para que se le emita la constancia solicitada.",
-                'recomendacion' => "Emitir la {$tipo} a favor de {$nombre}.",
+                'antecedentes' => "Mediante la revisión de los registros administrativos, del estado de cuenta {$del} estudiante y de la "
+                    .'documentación que obra en la Escuela de Posgrado, se verificó el cumplimiento de las obligaciones económicas y '
+                    ."administrativas exigidas para la emisión de la {$constancia}, solicitada con el expediente {$expediente->codigo}, "
+                    ."con el propósito de determinar si {$el} estudiante cumple con los requisitos establecidos para dicho trámite.",
+                'analisis' => 'De la revisión efectuada a los registros administrativos y de recaudación de la Escuela de Posgrado, '
+                    ."se verificó que {$sra} {$apellidosNombres} ha cumplido con el pago de las pensiones de enseñanza correspondientes "
+                    .($nombreDelPrograma ? "al {$nombreDelPrograma}." : 'a su programa académico.')."\n"
+                    ."Asimismo, de conformidad con lo señalado en {$segun}, {$el} estudiante no registra deudas pendientes por concepto "
+                    .'de pensiones de enseñanza. Del mismo modo, mediante la presente verificación se acredita que no mantiene '
+                    .'documentos administrativos por regularizar ante la Escuela de Posgrado.',
+                'conclusion' => "De acuerdo con la revisión realizada, se concluye que {$sra} {$apellidosNombres} se encuentra "
+                    .($femenino ? 'expedita' : 'expedito')." para la emisión de la {$constancia}{$finalidad}, al no registrar deudas "
+                    .'pendientes por concepto de pensiones de enseñanza y no mantener documentos administrativos por regularizar, '
+                    ."conforme a lo señalado en {$segun} y a los registros de la Escuela de Posgrado.",
+                'recomendacion' => "En mérito a lo expuesto, se recomienda la emisión de la {$constancia}{$finalidad}, a favor "
+                    .($femenino ? 'de la Sra.' : 'del Sr.')." {$apellidosNombres}, por haber acreditado el cumplimiento de sus "
+                    .'obligaciones económicas y administrativas, a fin de que continúe con los trámites académicos y administrativos que correspondan.',
             ];
         }
 
         // Contabilidad, con el texto de los informes del Área contable (Nº 270 sin deuda, Nº 239 con deuda)
-        $admitido = $expediente->admitido;
-        $programa = $admitido?->programa_proceso?->programa_plan?->programa;
-        $delPrograma = $programa ? ' del Programa Académico de '.Texto::titulo(ConstanciaPdf::programa($programa)['nombre']) : '';
+        $delPrograma = $nombreDelPrograma ? " del {$nombreDelPrograma}" : '';
         $constancia = Texto::titulo($expediente->tipo->nombre);
-        $sra = $femenino ? 'la Sra.' : 'el Sr.';
         $codigo = trim((string) $admitido?->admitido_codigo);
         $ingreso = substr((string) ConstanciaPdf::periodo($admitido?->programa_proceso?->admision?->admision), 0, 4);
         $identificacion = array_filter([
@@ -377,6 +400,14 @@ final class Informes
         return ($director ? self::enMayusculas($director)."\n" : '').Ajuste::cargoDelDirector();
     }
 
+    /** "Reingreso y adecuación al plan 2025" → "reingreso y adecuación…", para seguir una frase; "SUNEDU…" queda igual. */
+    public static function enMinuscula(string $texto): string
+    {
+        $texto = trim($texto);
+
+        return preg_match('/^\p{Lu}\p{Ll}/u', $texto) ? mb_strtolower(mb_substr($texto, 0, 1)).mb_substr($texto, 1) : $texto;
+    }
+
     /** "Bach. Jean Bruce Duran Perez" → "Bach. JEAN BRUCE DURAN PEREZ": el grado queda como está. */
     public static function enMayusculas(string $nombre): string
     {
@@ -402,7 +433,6 @@ final class Informes
         $informe->loadMissing(['expediente.persona', 'expediente.admitido', 'area', 'elaboradoPor', 'firmadoPor']);
         $firma = $informe->con_firma && $informe->firmadoPor ? $this->firmaDe($informe->firmadoPor) : null;
         $elaborador = $informe->elaboradoPor ? Texto::titulo(Actor::personal($informe->elaboradoPor)->nombre) : '';
-        $recomendaciones = $this->parrafos($informe->recomendacion);
         $comunes = [
             'informe' => $informe,
             'expediente' => $informe->expediente,
@@ -417,8 +447,8 @@ final class Informes
                 'secciones' => [
                     'I. ANTECEDENTES' => $this->parrafos($informe->antecedentes),
                     'II. ANÁLISIS' => $this->parrafos($informe->analisis),
-                    'III. CONCLUSIÓN' => $this->parrafos($informe->conclusion),
-                    (count($recomendaciones) > 1 ? 'IV. RECOMENDACIONES' : 'IV. RECOMENDACIÓN') => $recomendaciones,
+                    'III. CONCLUSIONES' => $this->parrafos($informe->conclusion),
+                    'IV. RECOMENDACIONES' => $this->parrafos($informe->recomendacion),
                 ],
                 'fecha' => 'Pucallpa, '.$informe->fecha->locale('es')->isoFormat('D [de] MMMM [de] YYYY'),
                 'iniciales' => $this->iniciales($informe->firmante_nombre).'/'.mb_strtolower($this->iniciales($elaborador ?: $informe->firmante_nombre)),
@@ -581,10 +611,10 @@ final class Informes
         };
     }
 
-    /** Las iniciales que van en el número: las de quien firma, solo en los de Contabilidad (271/JBDP). */
-    private function inicialesDelNumero(Area $area, Usuario $firmante): string
+    /** Las iniciales que van en el número: las de quien firma (271/JBDP, 673-2026-JBDP). */
+    private function inicialesDelNumero(Usuario $firmante): string
     {
-        return $area->codigo === Area::CONTABILIDAD ? $this->iniciales(Actor::personal($firmante)->nombre) : '';
+        return $this->iniciales(Actor::personal($firmante)->nombre);
     }
 
     /** "Carlos Prueba Contabilidad" → "CPC"; sin el grado ni las partículas. */

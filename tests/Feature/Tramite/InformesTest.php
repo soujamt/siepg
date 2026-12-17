@@ -13,6 +13,7 @@ use App\Models\Tramite\Firma;
 use App\Models\Usuario;
 use App\Services\Tramite\AlmacenDocumentos;
 use App\Services\Tramite\CuadroDeuda;
+use App\Services\Tramite\FlujoExpediente;
 use App\Services\Tramite\Informes;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Auth;
@@ -65,13 +66,25 @@ class InformesTest extends TestCase
         Storage::disk(AlmacenDocumentos::DISCO)->assertExists($noAdeudo->ruta_pdf);
         $this->assertStringStartsWith('%PDF', Storage::disk(AlmacenDocumentos::DISCO)->get($noAdeudo->ruta_pdf));
 
-        // Coordinación numera aparte y cita el informe de Contabilidad
+        // Coordinación numera aparte, con el año y las iniciales de quien firma, y cita el informe de Contabilidad
         $expediente = $this->flujo->informar($expediente, $this->coordinador);
         $direccion = $expediente->informes->firstWhere('clase', ClaseInforme::Direccion);
-        $this->assertSame('001-2031-COORD-EPG', $direccion->numero);
+        $this->assertSame('001-2031-CPC', $direccion->numero);
         $this->assertSame("Informe Nº 001/CPC · Expediente {$expediente->codigo}", $direccion->referencia);
-        $this->assertStringContainsString('Con el Informe Nº 001/CPC, el Área de Contabilidad', $direccion->antecedentes);
+        $this->assertStringStartsWith('CONSTANCIA DE EGRESADO – ', $direccion->asunto);
+        $this->assertStringContainsString("emisión de la Constancia de egresado, solicitada con el expediente {$expediente->codigo}", $direccion->antecedentes);
+        $this->assertStringContainsString('ha cumplido con el pago de las pensiones de enseñanza', $direccion->analisis);
+        $this->assertStringContainsString('de conformidad con lo señalado en el Informe N.° 001/CPC del Área contable', $direccion->analisis);
+        $this->assertStringContainsString('para la emisión de la Constancia de egresado, al no registrar deudas pendientes', $direccion->conclusion);
+        $this->assertMatchesRegularExpression('/se encuentra expedit[oa] para/u', $direccion->conclusion, 'Expedito, no «expedido»');
+        $this->assertStringStartsWith('En mérito a lo expuesto, se recomienda la emisión de la Constancia de egresado, a favor de', $direccion->recomendacion);
         $this->assertNotNull($expediente->informado_at);
+
+        $html = app(Informes::class)->vista($direccion)->render();
+        $this->assertStringContainsString('INFORME Nº 001-2031-CPC', $html);
+        $this->assertStringContainsString('III. CONCLUSIONES', $html);
+        $this->assertStringContainsString('IV. RECOMENDACIONES', $html);
+        $this->assertStringContainsString(Informes::CIERRE, $html);
 
         // El siguiente de Contabilidad es el 002
         $otro = $this->flujo->sinDeuda($this->enPagos(), $this->contable);
@@ -144,7 +157,7 @@ class InformesTest extends TestCase
         $borrador = $informes->borrador($expediente, ClaseInforme::NoAdeudo);
         $this->assertSame('1', $borrador['correlativo']);
         $this->assertSame('/CPC', $informes->sufijo(ClaseInforme::NoAdeudo, $this->contable));
-        $this->assertSame('-2031-COORD-EPG', $informes->sufijo(ClaseInforme::Direccion, $this->coordinador));
+        $this->assertSame('-2031-CPC', $informes->sufijo(ClaseInforme::Direccion, $this->coordinador));
         $this->assertStringStartsWith(Ajuste::CARGO_DIRECTOR, $borrador['para']);
 
         // Continúa la numeración que llevaban a mano, con la fecha en que se hizo: el siguiente es el 146
@@ -314,5 +327,30 @@ class InformesTest extends TestCase
         Auth::guard(AccesoPersonal::GUARD)->setUser($usuario);
 
         return $this;
+    }
+
+    public function test_el_informe_para_direccion_dice_para_que_tramite_la_pidio(): void
+    {
+        $expediente = $this->flujo->registrar($this->estudiante, $this->egresado, $this->admitido, $this->pago(), $this->archivos(),
+            null, '  para continuar con mi  trámite de reingreso y adecuación al plan 2025. ');
+        $this->assertSame('Reingreso y adecuación al plan 2025', $expediente->finalidad, 'Sin lo que sobra al inicio ni el punto');
+
+        $expediente = $this->flujo->sinDeuda($this->flujo->aprobar($this->flujo->recibir($expediente, $this->secretaria), $this->coordinador), $this->contable);
+        $borrador = app(Informes::class)->borrador($expediente, ClaseInforme::Direccion);
+        $this->assertSame(['correlativo', 'propuesto', 'fecha', 'confirmado', 'conclusion', 'recomendacion'], array_keys($borrador), 'Coordinación puede cambiar la conclusión');
+        $this->assertStringContainsString('para la emisión de la Constancia de egresado, para continuar con su trámite de reingreso y adecuación al plan 2025, al no registrar', $borrador['conclusion']);
+
+        $expediente = $this->flujo->informar($expediente, $this->coordinador, ['confirmado' => true] + $borrador);
+        $direccion = $expediente->informes->firstWhere('clase', ClaseInforme::Direccion);
+        $this->assertStringContainsString(' – REINGRESO Y ADECUACIÓN AL PLAN 2025 – ', $direccion->asunto);
+        $this->assertStringStartsWith('En mérito a lo expuesto, se recomienda la emisión de la Constancia de egresado, para continuar con su trámite de reingreso y adecuación al plan 2025, a favor de', $direccion->recomendacion);
+        $this->assertSame(1, preg_match_all('/\/Type\s*\/Page[^s]/', app(Informes::class)->contenido($direccion)), 'Cabe en una hoja, como los informes de la Escuela');
+
+        // Lo que el estudiante escribe de más al inicio no pasa al informe; las siglas quedan como están
+        $this->assertSame('Retiro de maestría', FlujoExpediente::limpiarFinalidad('Para el trámite de retiro de maestría.'));
+        $this->assertSame('Examen de subsanación', FlujoExpediente::limpiarFinalidad('examen   de subsanación'));
+        $this->assertSame('SUNEDU', Informes::enMinuscula('SUNEDU'));
+        $this->assertSame('retiro', Informes::enMinuscula('Retiro'));
+        $this->assertSame('', FlujoExpediente::limpiarFinalidad('   '));
     }
 }

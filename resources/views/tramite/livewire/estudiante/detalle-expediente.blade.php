@@ -9,6 +9,8 @@
     $estado = $expediente->estado;
     $pago = $expediente->pago;
     $areaObservo = $observaciones->first()?->area?->nombre ?? 'el área';
+    // Coordinación le pidió documentos de su carpeta de ingreso: los trae en físico y responde con un comentario
+    $pidioEnFisico = $observaciones->contains(fn ($e) => str_contains((string) $e->observacion, \App\Services\Tramite\CarpetaDeIngreso::AVISO));
 @endphp
 <div>
     <x-tramite.expediente.cabecera :expediente="$expediente" />
@@ -23,7 +25,7 @@
         @if ($estado === EstadoExpediente::Observado)
             @foreach ($observaciones as $evaluacion)
                 <div class="tramite-cita">
-                    «{{ $evaluacion->observacion }}»
+                    <span class="tramite-saltos">«{{ $evaluacion->observacion }}»</span>
                     <div class="fs-7 tramite-sub mt-2">{{ $evaluacion->area?->nombre }} · {{ $evaluacion->evaluado_at?->format('d/m/Y H:i') }}</div>
                 </div>
             @endforeach
@@ -48,8 +50,14 @@
 
         @can('subsanar', $expediente)
             <div class="tramite-formulario">
-                <div class="fs-5 fw-bold text-gray-900 mb-1">Sube el documento corregido</div>
-                <div class="fs-7 tramite-sub mb-4">Solo lo que te pidieron corregir. Lo demás de tu solicitud se mantiene.</div>
+                <div class="fs-5 fw-bold text-gray-900 mb-1">{{ $pidioEnFisico ? 'Responde la observación' : 'Sube el documento corregido' }}</div>
+                <div class="fs-7 tramite-sub mb-4">
+                    @if ($pidioEnFisico)
+                        Cuando entregues los documentos en físico, avísalo en el comentario. Sube un archivo solo si también te pidieron corregirlo.
+                    @else
+                        Solo lo que te pidieron corregir. Lo demás de tu solicitud se mantiene.
+                    @endif
+                </div>
 
                 @foreach ($requisitos as $requisito)
                     <div class="mb-4" wire:key="corregir-{{ $requisito->codigo }}">
@@ -80,16 +88,17 @@
                     </div>
                 @enderror
 
-                <label class="form-label" for="subsanar-comentario">Comentario para {{ $areaObservo }} <span class="tramite-sub fw-semibold">(opcional)</span></label>
-                <x-tramite.input tipo="textarea" id="subsanar-comentario" wire:model.defer="comentario" rows="2" maxlength="500" placeholder="Qué corregiste" />
+                <label class="form-label" for="subsanar-comentario">Comentario para {{ $areaObservo }}
+                    @unless ($pidioEnFisico)<span class="tramite-sub fw-semibold">(opcional)</span>@endunless</label>
+                <x-tramite.input tipo="textarea" id="subsanar-comentario" wire:model.defer="comentario" rows="2" maxlength="500" placeholder="{{ $pidioEnFisico ? 'Ej.: entregué los documentos el lunes en la Escuela' : 'Qué corregiste' }}" />
                 @error('comentario')
                     <div class="invalid-feedback d-flex">{{ $message }}</div>
                 @enderror
 
                 <div class="tramite-formulario-botones mt-5">
                     <x-tramite.boton icono="paper-plane" target="subsanar" cargando="Enviando..." x-data="{}"
-                        x-on:click="$confirmar({ titulo: '¿Enviar la corrección?', texto: {{ Js::from($areaObservo . ' revisará el documento corregido.') }}, confirmar: 'Sí, enviar', icono: 'question' }).then(ok => ok && $wire.subsanar())">
-                        Enviar corrección</x-tramite.boton>
+                        x-on:click="$confirmar({ titulo: {{ Js::from($pidioEnFisico ? '¿Enviar tu respuesta?' : '¿Enviar la corrección?') }}, texto: {{ Js::from($areaObservo . ($pidioEnFisico ? ' revisará tu respuesta.' : ' revisará el documento corregido.')) }}, confirmar: 'Sí, enviar', icono: 'question' }).then(ok => ok && $wire.subsanar())">
+                        {{ $pidioEnFisico ? 'Enviar respuesta' : 'Enviar corrección' }}</x-tramite.boton>
                 </div>
             </div>
         @endcan
@@ -122,6 +131,10 @@
                     </dd>
                     <dt>Programa</dt>
                     <dd>{{ $expediente->nombrePrograma() }}</dd>
+                    @if ($expediente->finalidad)
+                        <dt>Para el trámite de</dt>
+                        <dd>{{ $expediente->finalidad }}</dd>
+                    @endif
                     @if ($expediente->comentario)
                         <dt>Comentario</dt>
                         <dd>{{ $expediente->comentario }}</dd>

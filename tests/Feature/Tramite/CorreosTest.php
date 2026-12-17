@@ -12,6 +12,7 @@ use App\Models\Persona;
 use App\Models\Tramite\Constancia;
 use App\Models\Tramite\Expediente;
 use App\Models\Tramite\Tipo;
+use App\Services\Tramite\CarpetaDeIngreso;
 use Illuminate\Events\CallQueuedListener;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -55,6 +56,22 @@ class CorreosTest extends TestCase
             'El récord no corresponde al semestre 2026-I.',
             'Coordinación Académica lo revisará otra vez',
         ]);
+    }
+
+    public function test_el_correo_lista_los_documentos_que_debe_traer(): void
+    {
+        Mail::fake();
+        $expediente = $this->flujo->recibir($this->registrar(), $this->secretaria);
+
+        $this->flujo->observar($expediente, $this->coordinador, 'Revisamos tu carpeta de ingreso.', ['partida', 'fotos']);
+
+        Mail::sent(ExpedienteObservadoMail::class)->sole()->assertSeeInOrderInHtml([
+            'Revisamos tu carpeta de ingreso.<br />',
+            CarpetaDeIngreso::AVISO.'<br />',
+            '• Copia de la partida de nacimiento.<br />',
+            '• Tres fotos tamaño carné.',
+            'entrega los documentos en la Escuela de Posgrado',
+        ], false);
     }
 
     public function test_avisa_cuando_contabilidad_encuentra_deuda(): void
