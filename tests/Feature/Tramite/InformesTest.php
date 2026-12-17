@@ -15,6 +15,7 @@ use App\Services\Tramite\AlmacenDocumentos;
 use App\Services\Tramite\CuadroDeuda;
 use App\Services\Tramite\FlujoExpediente;
 use App\Services\Tramite\Informes;
+use App\Services\Tramite\Texto;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Event;
@@ -350,6 +351,8 @@ class InformesTest extends TestCase
         $this->assertSame('Retiro de maestría', FlujoExpediente::limpiarFinalidad('Para el trámite de retiro de maestría.'));
         $this->assertSame('Examen de subsanación', FlujoExpediente::limpiarFinalidad('examen   de subsanación'));
         $this->assertSame('SUNEDU', Informes::enMinuscula('SUNEDU'));
+        $this->assertSame('Maestría en Gestión Pública con mención en Gestión de Proyectos',
+            Texto::titulo('MAESTRÍA EN GESTIÓN PÚBLICA CON MENCIÓN EN GESTIÓN DE PROYECTOS'));
         $this->assertSame('retiro', Informes::enMinuscula('Retiro'));
         $this->assertSame('', FlujoExpediente::limpiarFinalidad('   '));
     }
