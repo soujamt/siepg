@@ -12,6 +12,7 @@ use App\Models\Tramite\Expediente;
 use App\Models\Tramite\Firma;
 use App\Models\Usuario;
 use App\Services\Tramite\AlmacenDocumentos;
+use App\Services\Tramite\CuadroDeuda;
 use App\Services\Tramite\Informes;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Auth;
@@ -20,8 +21,9 @@ use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
- * Informes que genera el sistema al revisar los pagos y al informar a Dirección: número por área y año,
- * texto con los datos del expediente, firma del responsable y PDF guardado.
+ * Informes que genera el sistema al revisar los pagos y al informar a Dirección: número por área y año (en
+ * Contabilidad, con las iniciales de quien firma), texto con los datos del expediente, firma del responsable,
+ * cuadro de pagos por ciclo en el de deuda y PDF guardado.
  */
 class InformesTest extends TestCase
 {
@@ -46,13 +48,16 @@ class InformesTest extends TestCase
 
         $noAdeudo = $expediente->informes->sole();
         $this->assertSame(ClaseInforme::NoAdeudo, $noAdeudo->clase);
-        $this->assertSame('001-2031-CONT-EPG', $noAdeudo->numero);
+        $this->assertSame('001/CPC', $noAdeudo->numero, 'Número y las iniciales de quien firma');
         $this->assertSame($this->contabilidad->id_tramite_area, $noAdeudo->id_tramite_area);
         $this->assertSame($expediente->revisionDe('contabilidad')->id_tramite_evaluacion, $noAdeudo->id_tramite_evaluacion);
         $this->assertSame('2031-03-10', $noAdeudo->fecha->toDateString());
-        $this->assertStringContainsString("Mediante el expediente {$expediente->codigo}", $noAdeudo->antecedentes);
-        $this->assertStringContainsString('Coordinación Académica aprobó la revisión académica el 10/03/2031', $noAdeudo->antecedentes);
-        $this->assertStringContainsString('no mantiene deuda', $noAdeudo->conclusion);
+        $this->assertSame('CONSTANCIA DE NO ADEUDO', $noAdeudo->asunto);
+        $this->assertNull($noAdeudo->referencia);
+        $this->assertStringStartsWith("Mediante el expediente {$expediente->codigo}, el estudiante solicita una Constancia de", $noAdeudo->antecedentes);
+        $this->assertStringContainsString('no registra deuda pendiente por concepto de pensiones de enseñanza', $noAdeudo->analisis);
+        $this->assertStringContainsString('se encuentra al día en sus obligaciones económicas', $noAdeudo->conclusion);
+        $this->assertStringStartsWith('Se recomienda dar continuidad al trámite', $noAdeudo->recomendacion);
         $this->assertStringContainsString("Informe de no adeudo Nº {$noAdeudo->numero}", $expediente->movimientos->last()->descripcion);
 
         // El PDF se guarda al confirmarse el paso
@@ -64,31 +69,46 @@ class InformesTest extends TestCase
         $expediente = $this->flujo->informar($expediente, $this->coordinador);
         $direccion = $expediente->informes->firstWhere('clase', ClaseInforme::Direccion);
         $this->assertSame('001-2031-COORD-EPG', $direccion->numero);
-        $this->assertSame("Informe Nº 001-2031-CONT-EPG · Expediente {$expediente->codigo}", $direccion->referencia);
-        $this->assertStringContainsString('Con el Informe Nº 001-2031-CONT-EPG, el Área de Contabilidad', $direccion->antecedentes);
+        $this->assertSame("Informe Nº 001/CPC · Expediente {$expediente->codigo}", $direccion->referencia);
+        $this->assertStringContainsString('Con el Informe Nº 001/CPC, el Área de Contabilidad', $direccion->antecedentes);
         $this->assertNotNull($expediente->informado_at);
 
         // El siguiente de Contabilidad es el 002
         $otro = $this->flujo->sinDeuda($this->enPagos(), $this->contable);
-        $this->assertSame('002-2031-CONT-EPG', $otro->informes->sole()->numero);
+        $this->assertSame('002/CPC', $otro->informes->sole()->numero);
     }
 
     public function test_con_deuda_genera_el_informe_de_deuda_y_al_pagar_otro_de_no_adeudo(): void
     {
-        $expediente = $this->flujo->conDeuda($this->enPagos(), $this->contable, 450, 'Pensiones de enseñanza del ciclo 2030-II.');
+        $cuadro = CuadroDeuda::desde([
+            ['ciclo' => 'I ciclo', 'detalle' => '4 pagos: S/ 401, S/ 401, S/ 410 y S/ 392', 'saldo' => ''],
+            ['ciclo' => 'II ciclo', 'detalle' => '', 'saldo' => ''], // vacía: no sale
+            ['ciclo' => 'V ciclo', 'detalle' => '3 mensualidades pagadas', 'saldo' => '1,068.00'],
+            ['ciclo' => 'VI ciclo', 'detalle' => 'no registra pago de pensión', 'saldo' => '450,5'],
+        ]);
+        $expediente = $this->flujo->conDeuda($this->enPagos(), $this->contable, $cuadro);
 
         $deuda = $expediente->informes->sole();
         $this->assertSame(ClaseInforme::Deuda, $deuda->clase);
-        $this->assertSame('450.00', $deuda->monto_deuda);
-        $this->assertStringStartsWith('VERIFICACIÓN DE PAGOS EFECTUADOS', $deuda->asunto);
-        $this->assertStringContainsString("Pensiones de enseñanza del ciclo 2030-II.\nSaldo pendiente: S/ 450.00.", $deuda->analisis);
-        $this->assertStringContainsString('No procede la emisión', $deuda->conclusion);
+        $this->assertSame('1518.50', $deuda->monto_deuda, 'La suma de los saldos');
+        $this->assertCount(3, $deuda->cuadro);
+        $this->assertStringStartsWith('VERIFICACIÓN DE PAGOS EFECTUADOS – ', $deuda->asunto);
+        $this->assertStringEndsWith('se presentan los pagos realizados por ciclo:', $deuda->analisis);
+        $this->assertStringContainsString('mantiene deuda pendiente de S/ 1,518.50 (V ciclo: S/ 1,068.00; VI ciclo: S/ 450.50), por lo que no procede la emisión', $deuda->conclusion);
+        $this->assertStringContainsString(Informes::CORREO_CONTABILIDAD, $deuda->recomendacion);
+        $this->assertSame('V ciclo: S/ 1,068.00 (3 mensualidades pagadas). VI ciclo: S/ 450.50 (no registra pago de pensión).',
+            $expediente->revisionDe('contabilidad')->observacion, 'El estudiante ve los ciclos que debe');
 
         $html = app(Informes::class)->vista($deuda)->render();
-        $this->assertStringContainsString('IV. RECOMENDACIONES', $html, 'Son dos: va en plural');
+        $this->assertStringContainsString('IV. RECOMENDACIONES', $html);
+        $this->assertStringContainsString('<strong>I ciclo:</strong>', $html);
+        $this->assertStringContainsString('4 pagos: S/ 401, S/ 401, S/ 410 y S/ 392.', $html);
+        $this->assertStringNotContainsString('II ciclo:', $html);
+        $this->assertMatchesRegularExpression('/Saldo pendiente:\s+<strong class="junto">S\/ 1,068\.00<\/strong>/', $html);
+        $this->assertStringContainsString('Hago propicia la ocasión para reiterarle mi estima personal.', $html);
 
         $expediente = $this->flujo->sinDeuda($expediente, $this->contable);
-        $this->assertSame(['001-2031-CONT-EPG', '002-2031-CONT-EPG'], $expediente->informes->pluck('numero')->all());
+        $this->assertSame(['001/CPC', '002/CPC'], $expediente->informes->pluck('numero')->all());
         $this->assertSame(ClaseInforme::NoAdeudo, $expediente->informes->last()->clase);
     }
 
@@ -98,8 +118,8 @@ class InformesTest extends TestCase
         $sinResponsable = $this->flujo->sinDeuda($this->enPagos(), $this->contable)->informes->sole();
         $this->assertSame($this->contable->id_usuario, $sinResponsable->firmado_por);
         $this->assertFalse($sinResponsable->con_firma);
-        $this->assertStringContainsString('Firma y sello', app(Informes::class)->vista($sinResponsable)->render());
-        $this->assertStringContainsString('Contador – Escuela de Posgrado', $sinResponsable->firmante_cargo, 'Su cargo en el área');
+        $this->assertStringNotContainsString('data:image/png;base64,', app(Informes::class)->vista($sinResponsable)->render());
+        $this->assertSame(Informes::AREA_CONTABLE, $sinResponsable->firmante_cargo, 'El formato del Área contable no lleva el cargo');
 
         // Con responsable y su firma: lo firma él aunque lo genere otra persona
         $responsable = $this->otroDeContabilidad();
@@ -111,9 +131,10 @@ class InformesTest extends TestCase
         $this->assertSame($responsable->id_usuario, $firmado->firmado_por);
         $this->assertSame($this->contable->id_usuario, $firmado->elaborado_por);
         $this->assertTrue($firmado->con_firma);
+        $this->assertMatchesRegularExpression('/^\d{3}(\/\p{Lu}{1,4})?$/u', $firmado->numero);
+        $this->assertStringEndsNotWith('/CPC', $firmado->numero, 'Lleva las iniciales del responsable, no las de quien lo genera');
         $html = app(Informes::class)->vista($firmado)->render();
         $this->assertStringContainsString('data:image/png;base64,', $html);
-        $this->assertStringNotContainsString('Firma y sello', $html);
     }
 
     public function test_el_numero_y_la_fecha_se_pueden_cambiar(): void
@@ -122,14 +143,15 @@ class InformesTest extends TestCase
         $expediente = $this->enPagos();
         $borrador = $informes->borrador($expediente, ClaseInforme::NoAdeudo);
         $this->assertSame('1', $borrador['correlativo']);
-        $this->assertSame('-2031-CONT-EPG', $informes->sufijo(ClaseInforme::NoAdeudo));
+        $this->assertSame('/CPC', $informes->sufijo(ClaseInforme::NoAdeudo, $this->contable));
+        $this->assertSame('-2031-COORD-EPG', $informes->sufijo(ClaseInforme::Direccion, $this->coordinador));
         $this->assertStringStartsWith(Ajuste::CARGO_DIRECTOR, $borrador['para']);
 
         // Continúa la numeración que llevaban a mano, con la fecha en que se hizo: el siguiente es el 146
         $this->travelTo(now()->setDate(self::ANIO, 3, 12));
         $expediente = $this->flujo->sinDeuda($expediente, $this->contable, ['correlativo' => '145', 'fecha' => '2031-03-11'] + $borrador);
         $informe = $expediente->informes->sole();
-        $this->assertSame('145-2031-CONT-EPG', $informe->numero);
+        $this->assertSame('145/CPC', $informe->numero);
         $this->assertSame('2031-03-11', $informe->fecha->toDateString());
         $this->assertSame('146', $informes->borrador($this->enPagos(), ClaseInforme::NoAdeudo)['correlativo']);
 
@@ -170,12 +192,15 @@ class InformesTest extends TestCase
         $informe = $expediente->informes->sole();
         $html = app(Informes::class)->vista($informe)->render();
 
-        $this->assertStringContainsString('“Año de Prueba del Trámite”', $html);
-        $this->assertStringContainsString('INFORME Nº 001-2031-CONT-EPG', $html);
-        $this->assertStringContainsString('Dr. Daniel Prueba Director<br />', $html);
-        $this->assertStringContainsString('Área de Contabilidad – Escuela de Posgrado', $html);
-        $this->assertStringContainsString('Pucallpa, 10 de marzo de 2031', $html);
-        $this->assertStringContainsString('C.c.: Archivo', $html);
+        $this->assertStringContainsString('“AÑO DE PRUEBA DEL TRÁMITE”', $html);
+        $this->assertStringContainsString('RUC 20154598244', $html);
+        $this->assertStringContainsString('INFORME Nº 001/CPC', $html);
+        $this->assertStringContainsString('<strong>Dr. DANIEL PRUEBA DIRECTOR</strong>', $html, 'El nombre en mayúsculas y el grado como está');
+        $this->assertStringContainsString(Informes::AREA_CONTABLE, $html);
+        $this->assertStringContainsString('Pucallpa, 10 de marzo del 2031', $html);
+        $this->assertStringContainsString('III. CONCLUSIONES', $html);
+        $this->assertStringContainsString('ÁREA CONTABLE', $html);
+        $this->assertStringContainsString('CPC<br>C.c.<br>Archivo', $html, 'Las iniciales de quien lo generó');
 
         // Otro año sin nombre registrado: no lleva la línea
         Ajuste::guardar(Ajuste::claveDelAnio(self::ANIO), '', $this->administrador());
@@ -190,7 +215,7 @@ class InformesTest extends TestCase
         $this->conSesion($this->contable)->get($url)
             ->assertOk()
             ->assertHeader('Content-Type', 'application/pdf')
-            ->assertHeader('Content-Disposition', 'inline; filename="informe-001-2031-cont-epg.pdf"');
+            ->assertHeader('Content-Disposition', 'inline; filename="informe-001-cpc.pdf"');
 
         // Si el archivo se perdió, lo vuelve a armar
         Storage::disk(AlmacenDocumentos::DISCO)->delete($informe->ruta_pdf);
@@ -199,6 +224,59 @@ class InformesTest extends TestCase
 
         Auth::guard(AccesoPersonal::GUARD)->logout();
         $this->get($url)->assertRedirect();
+    }
+
+    public function test_administracion_fija_con_que_numero_sigue(): void
+    {
+        $informes = app(Informes::class);
+        $this->assertSame('Nº 001', 'Nº '.$informes->siguienteNumeroDelArea($this->contabilidad), 'Sin responsable aún no hay iniciales');
+
+        // Continúa la numeración del Word: el último fue el 270
+        $informes->fijarSiguiente($this->contabilidad, 271);
+        $this->assertSame('271', $informes->borrador($this->enPagos(), ClaseInforme::NoAdeudo)['correlativo']);
+        $informe = $this->flujo->sinDeuda($this->enPagos(), $this->contable)->informes->sole();
+        $this->assertSame('271/CPC', $informe->numero);
+        $this->assertSame(272, $informes->siguienteDelArea($this->contabilidad));
+
+        // Un número usado no
+        try {
+            $informes->fijarSiguiente($this->contabilidad, 271);
+            $this->fail('Debió rechazar un número usado');
+        } catch (TramiteException $e) {
+            $this->assertStringContainsString('ya se usó este año', $e->getMessage());
+        }
+
+        // Uno anterior libre sí, y después salta los usados
+        $informes->fijarSiguiente($this->contabilidad, 270);
+        $this->assertSame(270, $informes->siguienteDelArea($this->contabilidad));
+        $this->assertSame('270/CPC', $this->flujo->sinDeuda($this->enPagos(), $this->contable)->informes->sole()->numero);
+        $this->assertSame(272, $informes->siguienteDelArea($this->contabilidad));
+    }
+
+    public function test_el_cuadro_de_deuda_revisa_sus_filas(): void
+    {
+        $this->assertSame(1068.0, CuadroDeuda::monto('1,068.00'));
+        $this->assertSame(450.5, CuadroDeuda::monto('450,5'));
+        $this->assertSame(450.0, CuadroDeuda::monto('S/ 450'));
+        $this->assertSame(0.0, CuadroDeuda::monto(''));
+        $this->assertNull(CuadroDeuda::monto('abc'));
+        $this->assertSame(['I ciclo', 'II ciclo', 'III ciclo'], array_column(CuadroDeuda::enBlanco(3), 'ciclo'));
+
+        foreach ([
+            [[['ciclo' => 'I ciclo', 'detalle' => 'Pagado', 'saldo' => '']], 'al menos un ciclo'],
+            [[['ciclo' => 'I ciclo', 'detalle' => '', 'saldo' => ''], ['ciclo' => '', 'detalle' => 'Debe', 'saldo' => '10']], 'Escribe el ciclo de la fila 2'],
+            [[['ciclo' => 'I ciclo', 'detalle' => '', 'saldo' => 'mucho']], 'El saldo de la fila 1'],
+            [[['ciclo' => 'I ciclo', 'detalle' => str_repeat('x', 151), 'saldo' => '10']], 'El detalle de la fila 1 es muy largo'],
+            [[['ciclo' => 'I ciclo', 'detalle' => '', 'saldo' => '99999'], ['ciclo' => 'II ciclo', 'detalle' => '', 'saldo' => '1']], 'menor de S/ 100,000.00'],
+            [array_fill(0, 11, ['ciclo' => 'I ciclo', 'detalle' => '', 'saldo' => '1']), 'como mucho 10 filas'],
+        ] as [$filas, $mensaje]) {
+            try {
+                CuadroDeuda::desde($filas);
+                $this->fail("Debió rechazar: {$mensaje}");
+            } catch (TramiteException $e) {
+                $this->assertStringContainsString($mensaje, $e->getMessage());
+            }
+        }
     }
 
     /* ------------------------------------------------------------------ Apoyo */

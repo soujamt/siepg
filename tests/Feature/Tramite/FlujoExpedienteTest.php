@@ -113,7 +113,7 @@ class FlujoExpedienteTest extends TestCase
         $this->assertSame('Recibió la solicitud y la envió a Coordinación Académica para la revisión académica.', $movimientos[1]->descripcion);
         $this->assertStringContainsString('Comentario: Adjunto el récord actualizado.', $movimientos[3]->descripcion);
         $this->assertSame('Aprobó la revisión académica. Pasó a Contabilidad para la revisión de pagos.', $movimientos[4]->descripcion);
-        $this->assertMatchesRegularExpression('/^Verificó los pagos: no tiene deuda\. Generó el Informe de no adeudo Nº \d{3}-\d{4}-CONT-EPG y pasó a Coordinación Académica para el informe\.$/u', $movimientos[5]->descripcion);
+        $this->assertMatchesRegularExpression('/^Verificó los pagos: no tiene deuda\. Generó el Informe de no adeudo Nº \d{3}\/[A-Z]{2,4} y pasó a Coordinación Académica para el informe\.$/u', $movimientos[5]->descripcion);
         Event::assertDispatchedTimes(ExpedienteObservado::class, 1);
     }
 
@@ -121,19 +121,18 @@ class FlujoExpedienteTest extends TestCase
     {
         $expediente = $this->flujo->aprobar($this->flujo->recibir($this->registrar(), $this->secretaria), $this->coordinador);
 
-        $this->assertRechaza('Escribe el saldo pendiente', fn () => $this->flujo->conDeuda($expediente, $this->contable, 0, 'Pensiones del ciclo 2025-II.'));
-        $this->assertRechaza('Escribe el detalle de la deuda', fn () => $this->flujo->conDeuda($expediente, $this->contable, 450, '  '));
-        $this->assertRechaza('le corresponde a Contabilidad', fn () => $this->flujo->conDeuda($expediente, $this->coordinador, 450, 'Pensiones.'));
+        $this->assertRechaza('Escribe el saldo pendiente de al menos un ciclo', fn () => $this->deuda(0, 'Pensiones del ciclo 2025-II.'));
+        $this->assertRechaza('le corresponde a Contabilidad', fn () => $this->flujo->conDeuda($expediente, $this->coordinador, $this->deuda(450, 'Pensiones.')));
 
-        $expediente = $this->flujo->conDeuda($expediente, $this->contable, 450.004, 'Pensiones de enseñanza del ciclo 2025-II.');
+        $expediente = $this->flujo->conDeuda($expediente, $this->contable, $this->deuda(450, 'Pensiones de enseñanza del ciclo 2025-II.'));
         $this->assertSame(EstadoExpediente::ConDeuda, $expediente->estado);
         $revision = $this->evaluacionDe($expediente, $this->contabilidad);
         $this->assertSame(EstadoEvaluacion::ConDeuda, $revision->estado);
         $this->assertSame('450.00', $revision->monto_deuda);
-        $this->assertSame('Pensiones de enseñanza del ciclo 2025-II.', $revision->observacion);
+        $this->assertSame('VI ciclo: S/ 450.00 (Pensiones de enseñanza del ciclo 2025-II).', $revision->observacion);
         Event::assertDispatched(ExpedienteConDeuda::class, fn (ExpedienteConDeuda $e) => $e->expediente->is($expediente) && $e->monto === 450.0);
         $this->assertTrue(Expediente::esperanAlEstudiante($this->estudiante->id_persona)->whereKey($expediente->getKey())->exists());
-        $this->assertRechaza('porque está con deuda', fn () => $this->flujo->conDeuda($expediente, $this->contable, 100, 'Otra deuda.'));
+        $this->assertRechaza('porque está con deuda', fn () => $this->flujo->conDeuda($expediente, $this->contable, $this->deuda(100, 'Otra deuda.')));
 
         // El estudiante paga y avisa: vuelve a la revisión de pagos
         $this->assertRechaza('no es tuyo', fn () => $this->flujo->avisarPago($expediente, $this->otroEstudiante));
@@ -152,14 +151,14 @@ class FlujoExpedienteTest extends TestCase
             ['registrar', 'recibir', 'aprobar', 'con_deuda', 'avisar_pago', 'sin_deuda'],
             $expediente->movimientos->map(fn ($m) => $m->accion->value)->all(),
         );
-        $this->assertMatchesRegularExpression('/^Verificó los pagos: tiene un saldo pendiente de S\/ 450\.00\. Pensiones de enseñanza del ciclo 2025-II\. Generó el Informe de deuda Nº \d{3}-\d{4}-CONT-EPG\.$/u', $expediente->movimientos[3]->descripcion);
+        $this->assertMatchesRegularExpression('/^Verificó los pagos: tiene un saldo pendiente de S\/ 450\.00\. VI ciclo: S\/ 450\.00 \(Pensiones de enseñanza del ciclo 2025-II\)\. Generó el Informe de deuda Nº \d{3}\/[A-Z]{2,4}\.$/u', $expediente->movimientos[3]->descripcion);
         $this->assertStringContainsString('Comentario: Pagué el 10/12 en el banco.', $expediente->movimientos[4]->descripcion);
     }
 
     public function test_contabilidad_da_por_pagada_la_deuda_sin_esperar_el_aviso(): void
     {
         $expediente = $this->flujo->aprobar($this->flujo->recibir($this->registrar(), $this->secretaria), $this->coordinador);
-        $expediente = $this->flujo->conDeuda($expediente, $this->contable, 120, 'Matrícula del ciclo 2026-I.');
+        $expediente = $this->flujo->conDeuda($expediente, $this->contable, $this->deuda(120, 'Matrícula del ciclo 2026-I.'));
 
         $expediente = $this->flujo->sinDeuda($expediente, $this->contable);
 
@@ -259,7 +258,7 @@ class FlujoExpedienteTest extends TestCase
 
         $expediente = $this->flujo->recibir($expediente, $this->secretaria);
         $this->assertRechaza('porque está en revisión académica', fn () => $this->flujo->recibir($expediente, $this->secretaria));
-        $this->assertRechaza('porque está en revisión académica', fn () => $this->flujo->conDeuda($expediente, $this->contable, 10, 'Deuda.'));
+        $this->assertRechaza('porque está en revisión académica', fn () => $this->flujo->conDeuda($expediente, $this->contable, $this->deuda(10, 'Deuda.')));
         $this->assertRechaza('Escribe la observación', fn () => $this->flujo->observar($expediente, $this->coordinador, '   '));
 
         $expediente = $this->flujo->aprobar($expediente, $this->coordinador);

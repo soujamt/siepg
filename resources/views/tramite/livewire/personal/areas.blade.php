@@ -3,7 +3,8 @@
     Arriba, las reglas; luego una tarjeta por área con su color, lo que hace y quienes pertenecen a ella. Agregar a
     alguien es otra página (AgregarPersona); el cargo y el responsable se editan en el modal #modalPersonal.
     La tarjeta de Dirección muestra a quién van los informes y el nombre del año, que se editan en #modalDireccion:
-    el director no entra al módulo y firma a mano las constancias.
+    el director no entra al módulo y firma a mano las constancias. Contabilidad y Coordinación muestran con qué número
+    sigue su informe ($numeracion), que se cambia en #modalNumeracion.
 --}}
 @php
     use App\Models\Tramite\Area;
@@ -99,6 +100,18 @@
                                 @foreach ($etapas($area) as $etapa)
                                     <span class="tramite-chip fs-8">{{ $etapa }}</span>
                                 @endforeach
+                            </div>
+                        @endif
+                        @if ($numeracion->has($area->id_tramite_area))
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mt-2 mb-3 py-3 border-top border-bottom border-gray-200">
+                                <div class="d-flex align-items-center gap-2 fs-7">
+                                    <x-tramite.icon name="file-detail" class="fs-4 text-gray-700" />
+                                    <span class="text-gray-700">Próximo informe:</span>
+                                    <span class="fw-bold text-gray-900">{{ $numeracion[$area->id_tramite_area] }}</span>
+                                </div>
+                                <x-tramite.boton color="light" tamano="sm" icono="pencil" wire:click="editarNumeracion({{ $area->id_tramite_area }})"
+                                    data-bs-toggle="modal" data-bs-target="#modalNumeracion" aria-label="Cambiar el número del próximo informe de {{ $area->nombre }}">
+                                    Cambiar número</x-tramite.boton>
                             </div>
                         @endif
 
@@ -302,6 +315,22 @@
         <x-slot name="pie">
             <x-tramite.boton color="light" data-bs-dismiss="modal" :livewire="false">Cancelar</x-tramite.boton>
             <x-tramite.boton icono="check" wire:click="guardar" cargando="Guardando...">Guardar</x-tramite.boton>
+        </x-slot>
+    </x-tramite.modal>
+
+    <x-tramite.modal id="modalNumeracion" icono="file-detail" titulo="Numeración de informes" cargando="editarNumeracion" :estatico="true">
+        <p class="text-gray-700 fs-7 mb-6">
+            Con qué número sigue el informe de {{ $areaNumeracion?->nombre ?? 'el área' }} este año. Sirve para continuar la numeración
+            que llevaban en Word: si el último fue el 270, escribe 271.
+        </p>
+        <x-tramite.campo label="Próximo número" campo="siguienteNumero" para="numeracion-siguiente" :requerido="true" class="mb-0"
+            ayuda="Después sigue solo, de uno en uno. Al generar un informe también se puede cambiar su número.">
+            <x-tramite.input id="numeracion-siguiente" wire:model.defer="siguienteNumero" inputmode="numeric" maxlength="4" />
+        </x-tramite.campo>
+
+        <x-slot name="pie">
+            <x-tramite.boton color="light" data-bs-dismiss="modal" :livewire="false">Cancelar</x-tramite.boton>
+            <x-tramite.boton icono="check" wire:click="guardarNumeracion" cargando="Guardando...">Guardar</x-tramite.boton>
         </x-slot>
     </x-tramite.modal>
 

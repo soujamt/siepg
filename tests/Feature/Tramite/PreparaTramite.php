@@ -11,6 +11,7 @@ use App\Models\Tramite\Tipo;
 use App\Models\Usuario;
 use App\Models\UsuarioEstudiante;
 use App\Services\Tramite\AlmacenDocumentos;
+use App\Services\Tramite\CuadroDeuda;
 use App\Services\Tramite\FlujoExpediente;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -109,6 +110,12 @@ trait PreparaTramite
         $expediente = $this->flujo->sinDeuda($expediente, $this->contable);
 
         return $this->flujo->informar($expediente, $this->coordinador);
+    }
+
+    /** Cuadro de deuda de una fila: el VI ciclo con su saldo. */
+    private function deuda(float $saldo, string $detalle = 'Pensiones de enseñanza.'): CuadroDeuda
+    {
+        return CuadroDeuda::desde([['ciclo' => 'VI ciclo', 'detalle' => $detalle, 'saldo' => number_format($saldo, 2, '.', '')]]);
     }
 
     private function pago(int $verificacion = 2, ?int $idPersona = null, ?int $idConcepto = null, float $monto = 70): Pago

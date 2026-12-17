@@ -65,12 +65,12 @@ class CorreosTest extends TestCase
         Mail::assertNothingSent();
 
         $expediente = $this->flujo->aprobar($this->flujo->recibir($this->registrar(), $this->secretaria), $this->coordinador);
-        $this->flujo->conDeuda($expediente, $this->contable, 450, 'Pensiones de enseñanza del ciclo 2025-II.');
+        $this->flujo->conDeuda($expediente, $this->contable, $this->deuda(450, 'Pensiones de enseñanza del ciclo 2025-II.'));
 
         $correo = Mail::sent(ExpedienteConDeudaMail::class)->sole();
         $correo->assertTo($this->correoDelEstudiante());
         $correo->assertHasSubject("Tu expediente {$expediente->codigo} tiene un saldo pendiente");
-        $correo->assertSeeInOrderInHtml(['saldo pendiente de', 'S/ 450.00', 'Pensiones de enseñanza del ciclo 2025-II.', 'Ya pagué: avisar a Contabilidad']);
+        $correo->assertSeeInOrderInHtml(['saldo pendiente de', 'S/ 450.00', 'VI ciclo: S/ 450.00 (Pensiones de enseñanza del ciclo 2025-II).', 'Ya pagué: avisar a Contabilidad']);
     }
 
     public function test_avisa_cuando_secretaria_observa_al_recibir(): void

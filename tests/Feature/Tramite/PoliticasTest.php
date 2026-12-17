@@ -95,7 +95,7 @@ class PoliticasTest extends TestCase
         $expediente = $this->flujo->aprobar($expediente, $this->coordinador);
         $soloPuede($expediente, ['revisarPagos' => ['contable']], 'Revisión de pagos');
 
-        $expediente = $this->flujo->conDeuda($expediente, $this->contable, 80, 'Matrícula del ciclo 2026-I.');
+        $expediente = $this->flujo->conDeuda($expediente, $this->contable, $this->deuda(80, 'Matrícula del ciclo 2026-I.'));
         $soloPuede($expediente, ['revisarPagos' => ['contable'], 'avisarPago' => ['estudiante']], 'Con deuda: Contabilidad puede darla por pagada');
 
         $expediente = $this->flujo->avisarPago($expediente, $this->estudiante);

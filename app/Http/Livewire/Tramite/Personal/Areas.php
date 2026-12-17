@@ -2,12 +2,14 @@
 
 namespace App\Http\Livewire\Tramite\Personal;
 
+use App\Exceptions\Tramite\TramiteException;
 use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\Tramite\Ajuste;
 use App\Models\Tramite\Area;
 use App\Models\Tramite\Firma;
 use App\Models\Usuario;
 use App\Services\Tramite\Actor;
+use App\Services\Tramite\Informes;
 use App\Services\Tramite\Texto;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Collection;
@@ -29,12 +31,17 @@ use Livewire\Component;
  * Se elige al editar a alguien del área; su firma se carga en la página de la firma (Firma).
  *
  * En la tarjeta de Dirección se registran el director, a quien van los informes, y el nombre del año (Ajuste).
+ * En las de Contabilidad y Coordinación, con qué número sigue su informe este año: así continúan la numeración que
+ * llevaban en Word.
  */
 class Areas extends Component
 {
     use AuthorizesRequests;
 
     private const TIPO_DOCENTE = 1;
+
+    /** Áreas que generan informes y numeran los suyos. */
+    private const AREAS_CON_INFORMES = [Area::CONTABILIDAD, Area::COORDINACION];
 
     private const TIPO_COORDINADOR = 2;
 
@@ -55,6 +62,11 @@ class Areas extends Component
     public string $directorCargo = '';
 
     public string $nombreAnio = '';
+
+    /** Área cuyo siguiente número de informe se cambia, y ese número, en el modal de numeración. */
+    public ?int $idAreaNumeracion = null;
+
+    public string $siguienteNumero = '';
 
     public function mount(): void
     {
@@ -160,6 +172,35 @@ class Areas extends Component
         $this->dispatchBrowserEvent('toast', ['tipo' => 'success', 'mensaje' => 'Se guardaron los datos de Dirección. Los próximos informes los usarán.']);
     }
 
+    public function editarNumeracion(int $idArea, Informes $informes): void
+    {
+        $area = $this->areaConInformes($idArea);
+        $this->resetErrorBag();
+        $this->idAreaNumeracion = $area->id_tramite_area;
+        $this->siguienteNumero = (string) $informes->siguienteDelArea($area);
+    }
+
+    public function guardarNumeracion(Informes $informes): void
+    {
+        $area = $this->areaConInformes((int) $this->idAreaNumeracion);
+        $this->siguienteNumero = trim($this->siguienteNumero);
+        $this->validate(['siguienteNumero' => ['required', 'integer', 'between:1,'.Informes::MAXIMO_NUMERO]], [], ['siguienteNumero' => 'número']);
+
+        try {
+            $informes->fijarSiguiente($area, (int) $this->siguienteNumero);
+        } catch (TramiteException $e) {
+            $this->addError('siguienteNumero', $e->getMessage());
+
+            return;
+        }
+
+        $this->dispatchBrowserEvent('modal', ['id' => 'modalNumeracion', 'accion' => 'cerrar']);
+        $this->dispatchBrowserEvent('toast', [
+            'tipo' => 'success',
+            'mensaje' => "El próximo informe de {$area->nombre} será el {$informes->siguienteNumeroDelArea($area->fresh('responsable'))}.",
+        ]);
+    }
+
     /** Borra la asignación. Si también pertenece por SIEPG, sigue en el área sin cargo. */
     public function quitar(int $idArea, int $idUsuario): void
     {
@@ -207,6 +248,7 @@ class Areas extends Component
             ->with([
                 'usuarios.trabajador_tipo_trabajador.trabajador.administrativo.area_administrativo',
                 'areaAdministrativo',
+                'responsable.trabajador_tipo_trabajador.trabajador',
             ])
             ->orderBy('id_tramite_area')
             ->get();
@@ -229,6 +271,10 @@ class Areas extends Component
                 ? $miembros->get($areaModal->id_tramite_area, collect())->firstWhere('id', (int) $areaModal->id_usuario_responsable)['nombre'] ?? null
                 : null,
             'idSesion' => Auth::guard(AccesoPersonal::GUARD)->id(),
+            // Cómo saldrá el siguiente informe de las áreas que los hacen: "Nº 271/JBDP"
+            'numeracion' => $areas->filter(fn (Area $area) => in_array($area->codigo, self::AREAS_CON_INFORMES, true))
+                ->mapWithKeys(fn (Area $area) => [$area->id_tramite_area => 'Nº '.app(Informes::class)->siguienteNumeroDelArea($area)]),
+            'areaNumeracion' => $this->idAreaNumeracion ? $areas->firstWhere('id_tramite_area', $this->idAreaNumeracion) : null,
             'direccion' => [
                 'nombre' => Ajuste::valor(Ajuste::DIRECTOR_NOMBRE),
                 'cargo' => Ajuste::cargoDelDirector(),
@@ -239,6 +285,11 @@ class Areas extends Component
     }
 
     /* ------------------------------------------------------------------ Apoyo */
+
+    private function areaConInformes(int $idArea): Area
+    {
+        return Area::query()->whereKey($idArea)->whereIn('codigo', self::AREAS_CON_INFORMES)->firstOrFail();
+    }
 
     /**
      * Quienes pertenecen al área, por asignación o por SIEPG: primero el responsable, luego por nombre.

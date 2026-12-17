@@ -5,9 +5,11 @@ namespace App\Http\Livewire\Tramite\Personal;
 use App\Enums\Tramite\ClaseInforme;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Exceptions\Tramite\TramiteException;
+use App\Models\Pago;
 use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
 use App\Services\Tramite\Colas;
+use App\Services\Tramite\CuadroDeuda;
 use App\Services\Tramite\FlujoExpediente;
 use App\Services\Tramite\Informes;
 use App\Services\Tramite\Texto;
@@ -25,12 +27,17 @@ use Livewire\Component;
  * Los pasos que piden datos (observar, sin o con deuda, informe, entregar, anular) abren un formulario en la tarjeta
  * de acciones. Los de Contabilidad y el informe de Coordinación generan un informe (Informes): el formulario trae
  * lo que propone el sistema, se puede cambiar el número, la fecha y algunos párrafos, y ver cómo quedará.
+ * El de deuda pide el cuadro de pagos por ciclo (CuadroDeuda) y muestra, de referencia, los pagos de enseñanza que
+ * el estudiante tiene en SIEPG.
  */
 class DetalleExpediente extends Component
 {
     use AuthorizesRequests;
 
     public const FORMULARIOS = ['observar-recepcion', 'observar', 'sin-deuda', 'con-deuda', 'informe', 'entregar', 'anular'];
+
+    /** «Costo por Enseñanza» en concepto_pago: las pensiones. */
+    private const CONCEPTO_ENSENANZA = 7;
 
     /** Formularios que generan un informe, y de qué clase. */
     public const INFORMES = ['sin-deuda' => ClaseInforme::NoAdeudo, 'con-deuda' => ClaseInforme::Deuda, 'informe' => ClaseInforme::Direccion];
@@ -40,11 +47,15 @@ class DetalleExpediente extends Component
     /** Formulario abierto: uno de FORMULARIOS, o null. */
     public ?string $formulario = null;
 
-    /** Observación, detalle de la deuda, a quién se entrega o motivo de anulación, según el formulario. */
+    /** Observación, a quién se entrega o motivo de anulación, según el formulario. */
     public string $texto = '';
 
-    /** Saldo pendiente, en el formulario de deuda. Texto: llega tal como se escribe. */
-    public string $monto = '';
+    /**
+     * Cuadro de pagos por ciclo, en el formulario de deuda: filas con ciclo, detalle y saldo, tal como se escriben.
+     *
+     * @var list<array{ciclo: string, detalle: string, saldo: string}>
+     */
+    public array $cuadro = [];
 
     /**
      * Datos del informe en los formularios que lo generan (Informes::borrador): correlativo, propuesto, fecha,
@@ -108,7 +119,9 @@ class DetalleExpediente extends Component
 
         $this->resetErrorBag();
         $this->formulario = $formulario;
-        $this->monto = '';
+        $this->cuadro = $formulario === 'con-deuda'
+            ? CuadroDeuda::enBlanco((int) ($this->expediente->admitido?->programa_proceso?->programa_plan?->programa?->duracion_ciclos ?: 4))
+            : [];
         $this->texto = $formulario === 'entregar'
             ? Texto::titulo($this->expediente->persona?->nombre_completo)
             : '';
@@ -119,8 +132,25 @@ class DetalleExpediente extends Component
 
     public function cerrar(): void
     {
-        $this->reset('formulario', 'texto', 'monto', 'informe');
+        $this->reset('formulario', 'texto', 'cuadro', 'informe');
         $this->resetErrorBag();
+    }
+
+    /** Otra fila en el cuadro de deuda, para un ciclo o concepto más. */
+    public function agregarFila(): void
+    {
+        if ($this->formulario === 'con-deuda' && count($this->cuadro) < CuadroDeuda::MAXIMO_FILAS) {
+            $this->cuadro[] = ['ciclo' => '', 'detalle' => '', 'saldo' => ''];
+        }
+    }
+
+    public function quitarFila(int $fila): void
+    {
+        if ($this->formulario === 'con-deuda' && count($this->cuadro) > 1 && isset($this->cuadro[$fila])) {
+            unset($this->cuadro[$fila]);
+            $this->cuadro = array_values($this->cuadro);
+            $this->resetErrorBag();
+        }
     }
 
     /** Cómo quedará el informe con lo escrito, en un modal; no guarda nada ni reserva el número. */
@@ -132,11 +162,11 @@ class DetalleExpediente extends Component
             return;
         }
 
-        $monto = is_numeric($m = str_replace(',', '.', trim($this->monto))) ? (float) $m : null;
+        $cuadro = $clase === ClaseInforme::Deuda ? CuadroDeuda::borrador($this->cuadro) : null;
 
         $this->dispatchBrowserEvent('tramite-vista-previa', [
             'titulo' => $clase->etiqueta(),
-            'html' => $informes->vistaPrevia($this->expediente, $clase, $this->usuario(), $this->informe, $monto, $this->texto),
+            'html' => $informes->vistaPrevia($this->expediente, $clase, $this->usuario(), $this->informe, $cuadro),
         ]);
     }
 
@@ -177,12 +207,24 @@ class DetalleExpediente extends Component
                 if (! $this->puede('revisarPagos')) {
                     return;
                 }
-                $this->monto = str_replace(',', '.', trim($this->monto));
                 $this->validarInforme([
-                    'monto' => ['required', 'numeric', 'gt:0', 'lt:100000'],
-                    'texto' => ['required', 'string', 'min:10', 'max:1000'],
+                    'cuadro' => ['required', 'array', 'max:'.CuadroDeuda::MAXIMO_FILAS],
+                    'cuadro.*.ciclo' => ['nullable', 'string', 'max:'.CuadroDeuda::LARGO_CICLO],
+                    'cuadro.*.detalle' => ['nullable', 'string', 'max:'.CuadroDeuda::LARGO_DETALLE],
+                    'cuadro.*.saldo' => ['nullable', 'string', function (string $campo, mixed $valor, Closure $falla) {
+                        if (CuadroDeuda::monto($valor) === null) {
+                            $falla('Escribe un monto en soles, por ejemplo 1068.00.');
+                        }
+                    }],
                 ]);
-                $this->ejecutar(fn () => $flujo->conDeuda($this->expediente, $usuario, (float) $this->monto, $this->texto, $this->informe),
+                try {
+                    $cuadro = CuadroDeuda::desde($this->cuadro);
+                } catch (TramiteException $e) {
+                    $this->addError('cuadro', $e->getMessage());
+
+                    return;
+                }
+                $this->ejecutar(fn () => $flujo->conDeuda($this->expediente, $usuario, $cuadro, $this->informe),
                     fn (Expediente $e) => "Deuda registrada y se generó el {$e->informes->last()->titulo()}. Se avisó al estudiante por correo; el expediente espera su pago.", 'warning');
                 break;
 
@@ -221,15 +263,16 @@ class DetalleExpediente extends Component
 
         // Si el formulario abierto ya no aplica (otro usuario avanzó el expediente), se cierra
         if ($this->formulario !== null && ! $this->formularioDisponible()) {
-            $this->reset('formulario', 'texto', 'monto', 'informe');
+            $this->reset('formulario', 'texto', 'cuadro', 'informe');
         }
 
         $clase = self::INFORMES[$this->formulario] ?? null;
 
         return view('tramite.livewire.personal.detalle-expediente', [
             'claseInforme' => $clase,
-            'sufijoInforme' => $clase ? app(Informes::class)->sufijo($clase, $this->anioDelInforme()) : null,
+            'sufijoInforme' => $clase ? app(Informes::class)->sufijo($clase, $this->usuario(), $this->anioDelInforme()) : null,
             'editables' => $clase ? Informes::EDITABLES[$clase->value] : [],
+            'pagosEnsenanza' => $this->formulario === 'con-deuda' ? $this->pagosEnsenanza() : collect(),
         ]);
     }
 
@@ -251,7 +294,7 @@ class DetalleExpediente extends Component
         }
 
         $this->expediente->refresh();
-        $this->reset('formulario', 'texto', 'monto', 'informe');
+        $this->reset('formulario', 'texto', 'cuadro', 'informe');
         $this->dispatchBrowserEvent('toast', [
             'tipo' => 'warning',
             'mensaje' => 'Ya no puedes dar ese paso: el expediente cambió mientras lo veías. Revisa su estado actual.',
@@ -303,8 +346,9 @@ class DetalleExpediente extends Component
             'informe.fecha.before_or_equal' => 'La fecha no puede ser posterior a hoy.',
             'informe.confirmado.accepted' => 'Confirma que no tiene documentos administrativos pendientes.',
         ], [
-            'monto' => 'saldo pendiente',
-            'texto' => 'detalle de la deuda',
+            'cuadro.*.ciclo' => 'ciclo',
+            'cuadro.*.detalle' => 'detalle',
+            'cuadro.*.saldo' => 'saldo',
             'informe.correlativo' => 'número del informe',
             'informe.fecha' => 'fecha',
             'informe.para' => 'para',
@@ -313,6 +357,21 @@ class DetalleExpediente extends Component
             'informe.conclusion' => 'conclusión',
             'informe.recomendacion' => 'recomendación',
         ]);
+    }
+
+    /**
+     * Pagos de «Costo por Enseñanza» del estudiante en SIEPG, de referencia para llenar el cuadro de deuda. SIEPG no
+     * dice a qué ciclo corresponde cada uno.
+     *
+     * @return \Illuminate\Support\Collection<int, Pago>
+     */
+    private function pagosEnsenanza()
+    {
+        return Pago::query()
+            ->where('id_persona', $this->expediente->id_persona)
+            ->where('id_concepto_pago', self::CONCEPTO_ENSENANZA)
+            ->orderBy('pago_fecha')
+            ->get(['id_pago', 'pago_operacion', 'pago_monto', 'pago_fecha', 'pago_verificacion']);
     }
 
     /** Año de la fecha elegida para el informe: de él sale la numeración. */
@@ -342,7 +401,7 @@ class DetalleExpediente extends Component
             return;
         }
 
-        $this->reset('formulario', 'texto', 'monto', 'informe');
+        $this->reset('formulario', 'texto', 'cuadro', 'informe');
         $this->dispatchBrowserEvent('toast', ['tipo' => $tipo, 'mensaje' => $mensaje($this->expediente)]);
         $this->avisarPendientes();
     }

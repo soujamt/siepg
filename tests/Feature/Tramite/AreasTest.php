@@ -8,6 +8,8 @@ use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\Tramite\Ajuste;
 use App\Models\Tramite\Area;
 use App\Models\Usuario;
+use App\Services\Tramite\Informes;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -210,6 +212,31 @@ class AreasTest extends TestCase
             ->call('quitar', $this->coordinacion->id_tramite_area, $this->coordinador->id_usuario)
             ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['tipo'] === 'success');
         $this->assertFalse($this->coordinacion->tieneUsuario($this->coordinador));
+    }
+
+    public function test_fija_con_que_numero_sigue_el_informe_de_un_area(): void
+    {
+        $this->en($this->administrador());
+        $contabilidad = Area::where('codigo', Area::CONTABILIDAD)->firstOrFail();
+        $informes = app(Informes::class);
+
+        Livewire::test(Areas::class)
+            ->assertSee('Próximo informe:')
+            ->call('editarNumeracion', $contabilidad->id_tramite_area)
+            ->assertSet('siguienteNumero', (string) $informes->siguienteDelArea($contabilidad))
+            ->set('siguienteNumero', 'abc')
+            ->call('guardarNumeracion')
+            ->assertHasErrors(['siguienteNumero' => 'integer'])
+            ->set('siguienteNumero', ' 9271 ')
+            ->call('guardarNumeracion')
+            ->assertHasNoErrors()
+            ->assertDispatchedBrowserEvent('modal', fn ($evento, $datos) => $datos['id'] === 'modalNumeracion' && $datos['accion'] === 'cerrar')
+            ->assertSee('Nº 9271');
+        $this->assertSame(9271, $informes->siguienteDelArea($contabilidad));
+
+        // Secretaría no hace informes
+        $this->expectException(ModelNotFoundException::class);
+        Livewire::test(Areas::class)->call('editarNumeracion', Area::where('codigo', Area::SECRETARIA)->value('id_tramite_area'));
     }
 
     public function test_registra_al_director_y_el_nombre_del_anio(): void

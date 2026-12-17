@@ -31,9 +31,9 @@
         'sin-deuda' => ['Te toca · Revisión de pagos', 'No tiene deuda: revisa el informe', 'tono-verde', 'wallet',
             'El sistema llenó el informe de no adeudo con los datos del expediente. Revísalo y genéralo: pasará a <strong>Coordinación Académica</strong> para el informe para Dirección.',
             null, null, 'Generar informe y enviar a Coordinación', 'success', null],
-        'con-deuda' => ['Te toca · Revisión de pagos', 'Tiene deuda: registra el saldo', 'tono-rojo', 'wallet',
-            'El estudiante verá el saldo y el detalle en su trámite y por correo. El expediente esperará a que pague y te avise. También se genera el informe de deuda.',
-            'De qué es la deuda', 'Ej.: pensiones de enseñanza del ciclo 2025-II.', 'Registrar deuda y generar informe', 'danger', 'textarea'],
+        'con-deuda' => ['Te toca · Revisión de pagos', 'Tiene deuda: llena el cuadro de pagos', 'tono-rojo', 'wallet',
+            'El saldo pendiente es la suma de los saldos del cuadro. El estudiante verá los ciclos que debe en su trámite y por correo, y el expediente esperará a que pague y te avise. También se genera el informe de verificación de pagos.',
+            null, null, 'Registrar deuda y generar informe', 'danger', null],
         'informe' => ['Te toca · Informe', 'Emite el informe para la constancia', 'tono-morado', 'file-detail',
             'Contabilidad informó que <strong>no tiene deuda</strong>. Confirma que no tiene documentos administrativos pendientes y genera el informe: el expediente pasa a Secretaría para emitir la constancia.',
             null, null, 'Generar informe y enviar a Secretaría', 'primary', null],
@@ -77,9 +77,7 @@
                         <div class="mb-5"><x-tramite.expediente.informe :informe="$contabilidad" /></div>
                     @endif
                     @if ($formulario === 'con-deuda')
-                        <x-tramite.campo label="Saldo pendiente (S/)" campo="monto" :requerido="true" para="deuda-monto" class="mb-5">
-                            <x-tramite.input id="deuda-monto" wire:model.defer="monto" inputmode="decimal" placeholder="Ej.: 450.00" maxlength="10" />
-                        </x-tramite.campo>
+                        @include('tramite.livewire.personal.cuadro-deuda')
                     @endif
                     @if ($campo)
                         <x-tramite.campo :label="$campo" campo="texto" :requerido="true" class="mb-5">

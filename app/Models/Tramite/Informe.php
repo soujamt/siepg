@@ -6,6 +6,7 @@ use App\Enums\Tramite\ClaseInforme;
 use App\Models\Usuario;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Str;
 
 /**
  * Informe que generó el sistema en la ruta del expediente: de Contabilidad (no adeudo o deuda) o de Coordinación
@@ -36,6 +37,7 @@ class Informe extends Model
         'conclusion',
         'recomendacion',
         'monto_deuda',
+        'cuadro',
         'firmado_por',
         'firmante_nombre',
         'firmante_documento',
@@ -51,6 +53,7 @@ class Informe extends Model
         'correlativo' => 'integer',
         'fecha' => 'date',
         'monto_deuda' => 'decimal:2',
+        'cuadro' => 'array',
         'con_firma' => 'boolean',
     ];
 
@@ -79,15 +82,21 @@ class Informe extends Model
         return $this->belongsTo(Usuario::class, 'elaborado_por', 'id_usuario');
     }
 
-    /** "Informe de no adeudo Nº 012-2026-CONT-EPG" */
+    /** "Informe de no adeudo Nº 271/JBDP" */
     public function titulo(): string
     {
         return $this->clase->etiqueta().' Nº '.$this->numero;
     }
 
-    /** "informe-012-2026-cont-epg.pdf" */
+    /** "informe-271-jbdp.pdf" o "informe-012-2026-coord-epg.pdf" */
     public function nombreArchivo(): string
     {
-        return 'informe-'.strtolower($this->numero).'.pdf';
+        return 'informe-'.$this->slug().'.pdf';
+    }
+
+    /** "271-jbdp" o "012-2026-coord-epg": el número para nombres de archivo. */
+    public function slug(): string
+    {
+        return Str::slug(str_replace('/', '-', $this->numero));
     }
 }

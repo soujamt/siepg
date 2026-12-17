@@ -442,27 +442,23 @@ class FlujoExpediente
 
     /**
      * Contabilidad encontró un saldo pendiente: el expediente espera a que el estudiante pague y avise.
-     * El detalle dice de qué es la deuda; el estudiante lo ve en su trámite y por correo.
+     * El cuadro tiene los pagos por ciclo; el saldo es la suma de sus saldos y el detalle, los ciclos que deben:
+     * el estudiante los ve en su trámite y por correo.
      */
-    public function conDeuda(Expediente $expediente, Usuario $usuario, float $monto, string $detalle, array $informe = []): Expediente
+    public function conDeuda(Expediente $expediente, Usuario $usuario, CuadroDeuda $cuadro, array $informe = []): Expediente
     {
         $area = $this->exigirArea($usuario, Area::CONTABILIDAD);
         $actor = Actor::personal($usuario);
-        $detalle = $this->texto($detalle, 1000, 'el detalle de la deuda', requerido: true);
+        $monto = $cuadro->total();
+        $detalle = $cuadro->resumen();
 
-        if ($monto <= 0 || $monto >= 100000) {
-            throw new TramiteException('Escribe el saldo pendiente, mayor que cero.');
-        }
-
-        $monto = round($monto, 2);
-
-        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor, $monto, $detalle, $informe) {
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor, $monto, $detalle, $informe, $cuadro) {
             $revision = $this->revisionEnTurno($expediente, $area, EstadoExpediente::RevisionPagos, 'registrar la deuda de');
 
             $revision->fill($this->columnasEvaluacion(EstadoEvaluacion::ConDeuda, $area, $usuario) + ['observacion' => $detalle, 'monto_deuda' => $monto]);
             $revision->veces_observado = (int) $revision->veces_observado + 1;
             $revision->save();
-            $generado = $this->informes->crear($expediente, ClaseInforme::Deuda, $usuario, $informe, $revision, $monto, $detalle);
+            $generado = $this->informes->crear($expediente, ClaseInforme::Deuda, $usuario, $informe, $revision, $cuadro);
             $nuevo = $this->cambiarEstado($expediente, EstadoExpediente::ConDeuda);
 
             $this->movimiento($expediente, $actor, AccionMovimiento::ConDeuda, EstadoExpediente::RevisionPagos, $nuevo,

@@ -29,13 +29,22 @@ use Illuminate\Support\Facades\Storage;
  * responsable, quien lo genera. Si el firmante tiene su firma cargada (Firma), sale firmado; si no, con el espacio
  * para firmar a mano. El PDF se guarda en el disco privado al confirmarse el paso, y ya no cambia.
  *
- * Formato del Informe Nº 657 que entregó Coordinación; el de Contabilidad, sin los cuadros de pagos por ciclo.
+ * Dos formatos:
+ *   - Contabilidad (tramite.pdf.informe-contable): el de los informes del Área contable, Nº 270 y 239. El número
+ *     lleva las iniciales de quien firma (271/JBDP) y el de deuda, el cuadro de pagos por ciclo (CuadroDeuda);
+ *   - Coordinación (tramite.pdf.informe): el del Informe Nº 657 que entregó Coordinación.
  */
 final class Informes
 {
     public const CARPETA = 'informes';
 
     public const MAXIMO_NUMERO = 9999;
+
+    /** Adonde se envía el comprobante de un pago que no figura, según el informe de deuda del Área contable. */
+    public const CORREO_CONTABILIDAD = 'contabilidad_epg@unu.edu.pe';
+
+    /** Lo que dice el informe de Contabilidad bajo el nombre de quien lo firma. */
+    public const AREA_CONTABLE = 'Área contable – Escuela de Posgrado';
 
     /** Campos que se pueden cambiar en el formulario, por clase. El número y la fecha, siempre. */
     public const EDITABLES = [
@@ -50,7 +59,7 @@ final class Informes
 
     /**
      * Lo que propone el formulario: el siguiente número del año, la fecha de hoy y el texto armado con los datos
-     * del expediente. En el de deuda, el análisis y la conclusión salen del saldo y el detalle que se escriban.
+     * del expediente. En el de deuda, el análisis y la conclusión salen del cuadro de pagos que se llene.
      *
      * @return array<string, string|bool>
      */
@@ -63,19 +72,70 @@ final class Informes
             + array_intersect_key($this->plantilla($expediente, $clase), array_flip(self::EDITABLES[$clase->value]));
     }
 
-    /** Siguiente número del año para los informes del área. Solo se reserva al generar el informe. */
+    /**
+     * Siguiente número libre del año para los informes del área. Solo se reserva al generar el informe.
+     */
     public function propuesto(ClaseInforme $clase, int $anio): int
     {
-        return (int) DB::table('tramite_correlativo')
-            ->where('serie', SerieCorrelativo::informeDe($clase->codigoArea())->value)
-            ->where('anio', $anio)
-            ->value('ultimo') + 1;
+        return $this->siguienteDelArea(Area::query()->where('codigo', $clase->codigoArea())->firstOrFail(), $anio);
     }
 
-    /** "-2026-CONT-EPG": lo que sigue al número en el formulario. */
-    public function sufijo(ClaseInforme $clase, ?int $anio = null): string
+    /** Siguiente número libre del año del área: salta los que ya se usaron. */
+    public function siguienteDelArea(Area $area, ?int $anio = null): int
     {
-        return SerieCorrelativo::informeDe($clase->codigoArea())->sufijo($anio ?? (int) now()->year);
+        $anio ??= (int) now()->year;
+        $numero = (int) DB::table('tramite_correlativo')
+            ->where('serie', SerieCorrelativo::informeDe($area->codigo)->value)
+            ->where('anio', $anio)
+            ->value('ultimo') + 1;
+
+        while ($this->numeroUsado($area, $anio, $numero)) {
+            $numero++;
+        }
+
+        return $numero;
+    }
+
+    /**
+     * Administración fija con qué número sigue el área este año, para continuar la numeración que llevaban en Word.
+     *
+     * @throws TramiteException si el número no es válido o ya se usó
+     */
+    public function fijarSiguiente(Area $area, int $numero, ?int $anio = null): void
+    {
+        $anio ??= (int) now()->year;
+        $serie = SerieCorrelativo::informeDe($area->codigo);
+
+        if ($numero < 1 || $numero > self::MAXIMO_NUMERO) {
+            throw new TramiteException('El número debe ser un entero entre 1 y '.self::MAXIMO_NUMERO.'.');
+        }
+
+        if ($this->numeroUsado($area, $anio, $numero)) {
+            throw new TramiteException("El número {$numero} ya se usó este año en {$area->nombre}. Elige uno libre.");
+        }
+
+        Correlativo::fijar($serie, $anio, $numero - 1);
+    }
+
+    /**
+     * "/JBDP" o "-2026-COORD-EPG": lo que sigue al número en el formulario. En Contabilidad son las iniciales de
+     * quien firmará: el responsable o, si no hay, quien genera el informe.
+     */
+    public function sufijo(ClaseInforme $clase, Usuario $elaborador, ?int $anio = null): string
+    {
+        $area = Area::query()->where('codigo', $clase->codigoArea())->firstOrFail();
+
+        return SerieCorrelativo::informeDe($area->codigo)->sufijo($anio ?? (int) now()->year, $this->inicialesDelNumero($area, $this->firmante($area, $elaborador)));
+    }
+
+    /** "Nº 271/JBDP": cómo saldrá el siguiente informe del área, para Administración. */
+    public function siguienteNumeroDelArea(Area $area): string
+    {
+        $anio = (int) now()->year;
+        $firmante = $area->responsable && (int) $area->responsable->usuario_estado === 1 ? $area->responsable : null;
+        $iniciales = $firmante ? $this->inicialesDelNumero($area, $firmante) : '';
+
+        return SerieCorrelativo::informeDe($area->codigo)->formatear($anio, $this->siguienteDelArea($area, $anio), $iniciales);
     }
 
     /**
@@ -83,6 +143,7 @@ final class Informes
      * si el paso falla, el número se devuelve. El PDF se guarda después, con guardarPdf().
      *
      * @param  array<string, mixed>  $datos  lo del formulario: correlativo, propuesto, fecha, confirmado y los EDITABLES
+     * @param  CuadroDeuda|null  $cuadro  los pagos por ciclo, en el de deuda
      *
      * @throws TramiteException si un dato no es válido o el número ya se usó
      */
@@ -92,8 +153,7 @@ final class Informes
         Usuario $elaborador,
         array $datos = [],
         ?Evaluacion $revision = null,
-        ?float $monto = null,
-        ?string $detalle = null,
+        ?CuadroDeuda $cuadro = null,
     ): Informe {
         $area = Area::query()->where('codigo', $clase->codigoArea())->firstOrFail();
         $fecha = $this->fecha($datos['fecha'] ?? null, $expediente);
@@ -103,7 +163,11 @@ final class Informes
             throw new TramiteException('Confirma que el estudiante no tiene documentos administrativos pendientes de regularizar.');
         }
 
-        $texto = $this->plantilla($expediente, $clase, $monto, $detalle);
+        if ($clase === ClaseInforme::Deuda && $cuadro === null) {
+            throw new TramiteException('Llena el cuadro de pagos por ciclo del informe de deuda.');
+        }
+
+        $texto = $this->plantilla($expediente, $clase, $cuadro);
         foreach (self::EDITABLES[$clase->value] as $campo) {
             if (! array_key_exists($campo, $datos)) {
                 continue; // sin formulario, queda lo que propone el sistema
@@ -118,9 +182,10 @@ final class Informes
             $texto[$campo] = $valor;
         }
 
-        $correlativo = $this->correlativo($clase, $area, $anio, $datos);
-        $serie = SerieCorrelativo::informeDe($clase->codigoArea());
         $firmante = $this->firmante($area, $elaborador);
+        $iniciales = $this->inicialesDelNumero($area, $firmante);
+        $correlativo = $this->correlativo($clase, $area, $anio, $datos, $iniciales);
+        $serie = SerieCorrelativo::informeDe($clase->codigoArea());
 
         return Informe::create($texto + [
             'id_tramite_expediente' => $expediente->id_tramite_expediente,
@@ -129,9 +194,10 @@ final class Informes
             'clase' => $clase->value,
             'anio' => $anio,
             'correlativo' => $correlativo,
-            'numero' => $serie->formatear($anio, $correlativo),
+            'numero' => $serie->formatear($anio, $correlativo, $iniciales),
             'fecha' => $fecha->toDateString(),
-            'monto_deuda' => $monto !== null ? round($monto, 2) : null,
+            'monto_deuda' => $cuadro?->total(),
+            'cuadro' => $cuadro?->filas(),
             'firmado_por' => $firmante->id_usuario,
             'firmante_nombre' => mb_substr($this->nombreConGrado($firmante), 0, 255),
             'firmante_documento' => $this->documento($firmante),
@@ -141,11 +207,13 @@ final class Informes
         ]);
     }
 
-    /** Arma y guarda el PDF del informe. Devuelve su ruta en el disco privado. */
+    /** Arma y guarda el PDF del informe. Devuelve su ruta en el disco privado: informes/2026/271-jbdp.pdf. */
     public function guardarPdf(Informe $informe): string
     {
-        $ruta = self::CARPETA.'/'.$informe->anio.'/'.strtolower($informe->numero).'.pdf';
-        $this->disco()->put($ruta, Pdf::loadView('tramite.pdf.informe', $this->datos($informe))->setPaper('a4')->output());
+        $ruta = self::CARPETA.'/'.$informe->anio.'/'.$informe->slug().'.pdf';
+
+        $pdf = Pdf::loadView($this->plantillaPdf($informe->clase), $this->datos($informe))->setPaper('a4');
+        $this->disco()->put($ruta, $pdf->output());
         $informe->forceFill(['ruta_pdf' => $ruta])->save();
 
         return $ruta;
@@ -166,7 +234,7 @@ final class Informes
     /** El HTML del PDF, para revisar el texto sin generar el archivo. */
     public function vista(Informe $informe): View
     {
-        return view('tramite.pdf.informe', $this->datos($informe));
+        return view($this->plantillaPdf($informe->clase), $this->datos($informe));
     }
 
     /**
@@ -180,13 +248,12 @@ final class Informes
         ClaseInforme $clase,
         Usuario $elaborador,
         array $datos,
-        ?float $monto = null,
-        ?string $detalle = null,
+        ?CuadroDeuda $cuadro = null,
     ): string {
         $area = Area::query()->where('codigo', $clase->codigoArea())->firstOrFail();
         $fecha = rescue(fn () => $this->fecha($datos['fecha'] ?? null, $expediente), CarbonImmutable::today(), false);
         $correlativo = filter_var($datos['correlativo'] ?? null, FILTER_VALIDATE_INT) ?: $this->propuesto($clase, $fecha->year);
-        $texto = $this->plantilla($expediente, $clase, $monto, $detalle);
+        $texto = $this->plantilla($expediente, $clase, $cuadro);
 
         foreach (self::EDITABLES[$clase->value] as $campo) {
             $valor = trim((string) ($datos[$campo] ?? ''));
@@ -197,8 +264,10 @@ final class Informes
         $informe = (new Informe())->forceFill($texto + [
             'clase' => $clase->value,
             'anio' => $fecha->year,
-            'numero' => SerieCorrelativo::informeDe($clase->codigoArea())->formatear($fecha->year, (int) $correlativo),
+            'numero' => SerieCorrelativo::informeDe($clase->codigoArea())->formatear($fecha->year, (int) $correlativo, $this->inicialesDelNumero($area, $firmante)),
             'fecha' => $fecha,
+            'monto_deuda' => $cuadro?->total(),
+            'cuadro' => $cuadro?->filas(),
             'firmado_por' => $firmante->id_usuario,
             'firmante_nombre' => $this->nombreConGrado($firmante),
             'firmante_documento' => $this->documento($firmante),
@@ -209,7 +278,7 @@ final class Informes
         $informe->setRelation('expediente', $expediente);
         $informe->setRelation('area', $area);
 
-        $html = view('tramite.pdf.informe', ['muestra' => true] + $this->datos($informe))->render();
+        $html = view($this->plantillaPdf($clase), ['muestra' => true] + $this->datos($informe))->render();
 
         return str_replace(public_path().DIRECTORY_SEPARATOR, url('/').'/', $html);
     }
@@ -221,28 +290,24 @@ final class Informes
      *
      * @return array{para: string, asunto: string, referencia: ?string, antecedentes: string, analisis: string, conclusion: string, recomendacion: string}
      */
-    private function plantilla(Expediente $expediente, ClaseInforme $clase, ?float $monto = null, ?string $detalle = null): array
+    private function plantilla(Expediente $expediente, ClaseInforme $clase, ?CuadroDeuda $cuadro = null): array
     {
-        $expediente->loadMissing(['tipo', 'persona', 'admitido.programa_proceso.programa_plan.programa', 'evaluaciones.area', 'informes']);
+        $expediente->loadMissing(['tipo', 'persona', 'admitido.programa_proceso.admision', 'admitido.programa_proceso.programa_plan.programa', 'evaluaciones.area', 'informes']);
         $persona = $expediente->persona;
         $femenino = (int) $persona?->id_genero === self::ID_GENERO_FEMENINO;
         $el = $femenino ? 'la' : 'el';
         $El = ucfirst($el);
         $nombre = Texto::titulo($persona?->nombre_completo);
-        $paraAsunto = mb_strtoupper(trim("{$persona?->apellido_paterno} {$persona?->apellido_materno}").", {$persona?->nombre}");
+        $apellidosNombres = mb_strtoupper(trim("{$persona?->apellido_paterno} {$persona?->apellido_materno}").", {$persona?->nombre}");
         $tipo = mb_strtolower(mb_substr($expediente->tipo->nombre, 0, 1)).mb_substr($expediente->tipo->nombre, 1);
-        $programa = ConstanciaPdf::programa($expediente->admitido?->programa_proceso?->programa_plan?->programa);
-        $codigo = $expediente->admitido?->admitido_codigo;
         $director = Ajuste::valor(Ajuste::DIRECTOR_NOMBRE);
-        $para = ($director ? $director."\n" : '').Ajuste::cargoDelDirector();
-        $saldo = 'S/ '.number_format((float) $monto, 2);
 
         if ($clase === ClaseInforme::Direccion) {
             $contabilidad = $expediente->informes->where('clase', ClaseInforme::NoAdeudo)->last();
 
             return [
-                'para' => $para,
-                'asunto' => mb_strtoupper($expediente->tipo->nombre).' – '.$paraAsunto,
+                'para' => ($director ? $director."\n" : '').Ajuste::cargoDelDirector(),
+                'asunto' => mb_strtoupper($expediente->tipo->nombre).' – '.$apellidosNombres,
                 'referencia' => ($contabilidad ? "Informe Nº {$contabilidad->numero} · " : '')."Expediente {$expediente->codigo}",
                 'antecedentes' => "Con el expediente {$expediente->codigo}, {$el} estudiante {$nombre} solicita una {$tipo}. "
                     .($contabilidad
@@ -254,63 +319,150 @@ final class Informes
             ];
         }
 
-        $aprobada = $expediente->evaluaciones->first(fn (Evaluacion $e) => $e->area?->codigo === Area::COORDINACION)?->evaluado_at;
-        $antecedentes = "Mediante el expediente {$expediente->codigo}, {$el} estudiante {$nombre}"
-            .($codigo ? ", con código {$codigo}," : '')
-            ." {$programa['de']} ".Texto::titulo($programa['nombre']).", solicita una {$tipo}. "
-            .($aprobada
-                ? 'Coordinación Académica aprobó la revisión académica el '.$aprobada->format('d/m/Y').' y derivó el expediente a esta área para verificar sus obligaciones económicas.'
-                : 'Se derivó el expediente a esta área para verificar sus obligaciones económicas.');
-        $revisados = 'Se revisaron los pagos registrados en SIEPG por matrícula y pensiones de enseñanza del programa.';
+        // Contabilidad, con el texto de los informes del Área contable (Nº 270 sin deuda, Nº 239 con deuda)
+        $admitido = $expediente->admitido;
+        $programa = $admitido?->programa_proceso?->programa_plan?->programa;
+        $delPrograma = $programa ? ' del Programa Académico de '.Texto::titulo(ConstanciaPdf::programa($programa)['nombre']) : '';
+        $constancia = Texto::titulo($expediente->tipo->nombre);
+        $sra = $femenino ? 'la Sra.' : 'el Sr.';
+        $codigo = trim((string) $admitido?->admitido_codigo);
+        $ingreso = substr((string) ConstanciaPdf::periodo($admitido?->programa_proceso?->admision?->admision), 0, 4);
+        $identificacion = array_filter([
+            $codigo !== '' ? ($femenino ? 'identificada' : 'identificado')." con código N.° {$codigo}" : null,
+            $ingreso !== '' ? "con año de ingreso {$ingreso}" : null,
+        ]);
+        $antecedentes = "Mediante el expediente {$expediente->codigo}, {$el} estudiante solicita una {$constancia}{$delPrograma}.";
 
         if ($clase === ClaseInforme::Deuda) {
+            $cuadro ??= CuadroDeuda::guardado([]);
+            $conSaldo = $cuadro->conSaldo();
+            $detalleSaldo = count($conSaldo) === 1
+                ? ' ('.$conSaldo[0]['ciclo'].')'
+                : (count($conSaldo) > 1 ? ' ('.implode('; ', array_map(fn (array $f) => $f['ciclo'].': S/ '.number_format($f['saldo'], 2), $conSaldo)).')' : '');
+
             return [
-                'para' => $para,
-                'asunto' => 'VERIFICACIÓN DE PAGOS EFECTUADOS – '.$paraAsunto,
-                'referencia' => "Expediente {$expediente->codigo}",
-                'antecedentes' => $antecedentes,
-                'analisis' => $revisados."\n".trim((string) $detalle)."\nSaldo pendiente: {$saldo}.",
-                'conclusion' => "{$El} estudiante mantiene un saldo pendiente de {$saldo}. No procede la emisión de la constancia hasta que regularice el pago.",
-                'recomendacion' => '1. Comunicar a'.($femenino ? ' la' : 'l').' estudiante el saldo pendiente para su regularización.'
-                    ."\n".'2. Si realizó algún pago que no figura en el sistema, enviar el comprobante a Contabilidad para una nueva verificación.',
+                'para' => $this->paraDirector($director),
+                'asunto' => 'VERIFICACIÓN DE PAGOS EFECTUADOS – '.$apellidosNombres,
+                'referencia' => null,
+                'antecedentes' => $antecedentes.' En atención a dicho trámite, corresponde verificar el cumplimiento de sus obligaciones económicas con la Escuela de Posgrado.',
+                'analisis' => 'De la revisión de los registros administrativos y de la información histórica de pagos disponible en el Área de Contabilidad de la Escuela de Posgrado, '
+                    .'se verificaron los pagos de'.($femenino ? ' la Sra.' : 'l Sr.')." {$apellidosNombres}"
+                    .($identificacion ? ', '.implode(', ', $identificacion) : '')
+                    .'. A continuación, se presentan los pagos realizados por ciclo:',
+                'conclusion' => "De acuerdo con la información revisada, {$el} estudiante {$apellidosNombres} mantiene deuda pendiente de S/ "
+                    .number_format($cuadro->total(), 2).$detalleSaldo.", por lo que no procede la emisión de la {$constancia} hasta la regularización o verificación de los pagos pendientes.",
+                'recomendacion' => 'Se recomienda comunicar a'.($femenino ? ' la' : 'l').' estudiante el resultado de la verificación efectuada. '
+                    .'Asimismo, en caso de que exista algún pago realizado que no se encuentre registrado en la base de datos utilizada para el presente informe, '
+                    .'se solicita remitir el comprobante correspondiente al correo electrónico '.self::CORREO_CONTABILIDAD
+                    .', a fin de proceder con la actualización de los registros y realizar una nueva evaluación para la emisión de la constancia solicitada.',
             ];
         }
 
         return [
-            'para' => $para,
-            'asunto' => mb_strtoupper($expediente->tipo->nombre).' – '.$paraAsunto,
-            'referencia' => "Expediente {$expediente->codigo}",
+            'para' => $this->paraDirector($director),
+            'asunto' => 'CONSTANCIA DE NO ADEUDO',
+            'referencia' => null,
             'antecedentes' => $antecedentes,
-            'analisis' => $revisados." {$El} estudiante no registra montos pendientes de pago.",
-            'conclusion' => "{$El} estudiante no mantiene deuda con la Escuela de Posgrado de la Universidad Nacional de Ucayali.",
-            'recomendacion' => "Continuar con el trámite para la emisión de la {$tipo} solicitada.",
+            'analisis' => 'De la revisión de los registros administrativos y del estado de cuenta de la Escuela de Posgrado, '
+                ."se verificó que {$sra} {$apellidosNombres}".($identificacion ? ', '.implode(', ', $identificacion).',' : '')
+                .' no registra deuda pendiente por concepto de pensiones de enseñanza.',
+            'conclusion' => "{$El} estudiante se encuentra al día en sus obligaciones económicas con la Escuela de Posgrado.",
+            'recomendacion' => "Se recomienda dar continuidad al trámite para la emisión de la {$constancia} solicitada.",
         ];
+    }
+
+    /** "Dr. DANIEL PRUEBA DIRECTOR\nDirector(e) de la Escuela de Posgrado": el nombre en mayúsculas, como en el Área contable. */
+    private function paraDirector(?string $director): string
+    {
+        return ($director ? self::enMayusculas($director)."\n" : '').Ajuste::cargoDelDirector();
+    }
+
+    /** "Bach. Jean Bruce Duran Perez" → "Bach. JEAN BRUCE DURAN PEREZ": el grado queda como está. */
+    public static function enMayusculas(string $nombre): string
+    {
+        $palabras = preg_split('/\s+/u', trim($nombre)) ?: [];
+        $grado = [];
+
+        while ($palabras && preg_match('/^\p{L}{1,6}\.$/u', $palabras[0]) && count($palabras) > 1) {
+            $grado[] = array_shift($palabras);
+        }
+
+        return trim(implode(' ', $grado).' '.mb_strtoupper(implode(' ', $palabras)));
+    }
+
+    /** La vista del PDF según quién hace el informe. */
+    private function plantillaPdf(ClaseInforme $clase): string
+    {
+        return $clase === ClaseInforme::Direccion ? 'tramite.pdf.informe' : 'tramite.pdf.informe-contable';
     }
 
     /** @return array<string, mixed> */
     private function datos(Informe $informe): array
     {
-        $informe->loadMissing(['expediente', 'area', 'elaboradoPor', 'firmadoPor']);
+        $informe->loadMissing(['expediente.persona', 'expediente.admitido', 'area', 'elaboradoPor', 'firmadoPor']);
         $firma = $informe->con_firma && $informe->firmadoPor ? $this->firmaDe($informe->firmadoPor) : null;
         $elaborador = $informe->elaboradoPor ? Texto::titulo(Actor::personal($informe->elaboradoPor)->nombre) : '';
         $recomendaciones = $this->parrafos($informe->recomendacion);
-
-        return [
+        $comunes = [
             'informe' => $informe,
             'expediente' => $informe->expediente,
             'nombreDelAnio' => Ajuste::nombreDelAnio($informe->anio),
-            'de' => $this->nombreEnDocumentos($informe->area).' – Escuela de Posgrado',
-            'secciones' => [
-                'I. ANTECEDENTES' => $this->parrafos($informe->antecedentes),
-                'II. ANÁLISIS' => $this->parrafos($informe->analisis),
-                'III. CONCLUSIÓN' => $this->parrafos($informe->conclusion),
-                (count($recomendaciones) > 1 ? 'IV. RECOMENDACIONES' : 'IV. RECOMENDACIÓN') => $recomendaciones,
-            ],
-            'fecha' => 'Pucallpa, '.$informe->fecha->locale('es')->isoFormat('D [de] MMMM [de] YYYY'),
             'firma' => $firma,
-            'iniciales' => $this->iniciales($informe->firmante_nombre).'/'.mb_strtolower($this->iniciales($elaborador ?: $informe->firmante_nombre)),
             'muestra' => false,
         ];
+
+        if ($informe->clase === ClaseInforme::Direccion) {
+            return $comunes + [
+                'de' => $this->nombreEnDocumentos($informe->area).' – Escuela de Posgrado',
+                'secciones' => [
+                    'I. ANTECEDENTES' => $this->parrafos($informe->antecedentes),
+                    'II. ANÁLISIS' => $this->parrafos($informe->analisis),
+                    'III. CONCLUSIÓN' => $this->parrafos($informe->conclusion),
+                    (count($recomendaciones) > 1 ? 'IV. RECOMENDACIONES' : 'IV. RECOMENDACIÓN') => $recomendaciones,
+                ],
+                'fecha' => 'Pucallpa, '.$informe->fecha->locale('es')->isoFormat('D [de] MMMM [de] YYYY'),
+                'iniciales' => $this->iniciales($informe->firmante_nombre).'/'.mb_strtolower($this->iniciales($elaborador ?: $informe->firmante_nombre)),
+            ];
+        }
+
+        // Contabilidad: en negrita el estudiante, su código y los montos, como en los informes del Área contable
+        $persona = $informe->expediente?->persona;
+        $resaltar = array_values(array_filter([
+            $persona ? mb_strtoupper(trim("{$persona->apellido_paterno} {$persona->apellido_materno}").", {$persona->nombre}") : null,
+            trim((string) $informe->expediente?->admitido?->admitido_codigo) ?: null,
+        ]));
+        $html = fn (?string $texto) => array_map(fn (string $p) => $this->resaltar($p, $resaltar), $this->parrafos($texto));
+        [$primera, $resto] = array_pad(explode("\n", (string) $informe->para, 2), 2, '');
+
+        return $comunes + [
+            'para' => ['nombre' => $resto !== '' ? $primera : null, 'cargo' => $resto !== '' ? $resto : $primera],
+            'de' => ['nombre' => self::enMayusculas($informe->firmante_nombre), 'cargo' => self::AREA_CONTABLE],
+            'secciones' => [
+                'I. ANTECEDENTES' => $html($informe->antecedentes),
+                'II. ANÁLISIS' => $html($informe->analisis),
+                'III. CONCLUSIONES' => $html($informe->conclusion),
+                'IV. RECOMENDACIONES' => $html($informe->recomendacion),
+            ],
+            'cuadro' => $informe->clase === ClaseInforme::Deuda ? CuadroDeuda::guardado($informe->cuadro)->filas() : [],
+            'fecha' => 'Pucallpa, '.$informe->fecha->locale('es')->isoFormat('DD [de] MMMM [del] YYYY'),
+            'firmante' => $informe->firmante_nombre,
+            'iniciales' => $this->iniciales($elaborador ?: $informe->firmante_nombre),
+        ];
+    }
+
+    /** El párrafo escapado, con las frases dadas y los montos (S/ 1,068.00) en negrita. */
+    private function resaltar(string $parrafo, array $frases): string
+    {
+        $html = e($parrafo);
+
+        foreach ($frases as $frase) {
+            $html = str_replace(e($frase), '<strong>'.e($frase).'</strong>', $html);
+        }
+
+        // El monto y el código no se parten al final de una línea (.junto, white-space: nowrap)
+        $html = preg_replace('/S\/ (\d[\d,]*(?:\.\d{2})?)/u', '<strong class="junto">S/ $1</strong>', $html);
+
+        return preg_replace('/N\.° (\S+)/u', '<span class="junto">N.° $1</span>', $html);
     }
 
     /** @return list<string> */
@@ -322,7 +474,7 @@ final class Informes
     /* ------------------------------------------------------------------ Reglas */
 
     /** @param  array<string, mixed>  $datos */
-    private function correlativo(ClaseInforme $clase, Area $area, int $anio, array $datos): int
+    private function correlativo(ClaseInforme $clase, Area $area, int $anio, array $datos, string $iniciales = ''): int
     {
         $serie = SerieCorrelativo::informeDe($clase->codigoArea());
         $pedido = trim((string) ($datos['correlativo'] ?? ''));
@@ -343,7 +495,7 @@ final class Informes
         }
 
         if ($this->numeroUsado($area, $anio, $numero)) {
-            throw new TramiteException('El Informe Nº '.$serie->formatear($anio, $numero).' ya existe. Usa otro número o deja el que propone el sistema.');
+            throw new TramiteException('El Informe Nº '.$serie->formatear($anio, $numero, $iniciales).' ya existe. Usa otro número o deja el que propone el sistema.');
         }
 
         // Si se adelanta, la numeración sigue desde ese número
@@ -411,6 +563,10 @@ final class Informes
     /** "Contador – Escuela de Posgrado": su cargo en el área o, si no tiene, el área. */
     private function cargo(Area $area, Usuario $usuario): string
     {
+        if ($area->codigo === Area::CONTABILIDAD) {
+            return self::AREA_CONTABLE; // el formato del Área contable no lleva el cargo de la persona
+        }
+
         $cargo = $area->usuarios()->where('usuario.id_usuario', $usuario->id_usuario)->value('cargo');
 
         return ($cargo ?: $this->nombreEnDocumentos($area)).' – Escuela de Posgrado';
@@ -425,11 +581,17 @@ final class Informes
         };
     }
 
+    /** Las iniciales que van en el número: las de quien firma, solo en los de Contabilidad (271/JBDP). */
+    private function inicialesDelNumero(Area $area, Usuario $firmante): string
+    {
+        return $area->codigo === Area::CONTABILIDAD ? $this->iniciales(Actor::personal($firmante)->nombre) : '';
+    }
+
     /** "Carlos Prueba Contabilidad" → "CPC"; sin el grado ni las partículas. */
     private function iniciales(string $nombre): string
     {
         $palabras = array_filter(preg_split('/\s+/u', trim($nombre)) ?: [],
-            fn (string $p) => $p !== '' && ! str_ends_with($p, '.') && ! in_array(mb_strtolower($p), ['de', 'del', 'la', 'las', 'los', 'y', 'e'], true));
+            fn (string $p) => preg_match('/^\p{L}/u', $p) && ! str_ends_with($p, '.') && ! in_array(mb_strtolower($p), ['de', 'del', 'la', 'las', 'los', 'y', 'e'], true));
 
         return mb_strtoupper(implode('', array_map(fn (string $p) => mb_substr($p, 0, 1), array_slice(array_values($palabras), 0, 4))));
     }

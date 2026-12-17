@@ -372,6 +372,34 @@
             };
         });
 
+        // Cuadro de deuda (personal/cuadro-deuda): suma los saldos mientras se escriben, sin ir al servidor. Los campos
+        // son wire:model.defer y Livewire los envía al pulsar un botón; el servidor vuelve a pintar el total entonces.
+        // Lee los montos como CuadroDeuda::monto: "1,068.00", "450,5" o "S/ 450"; uno mal escrito no suma.
+        //   <div x-data="tramiteCuadro" x-on:input="sumar"> ... <input data-saldo> ... <strong x-ref="total"> </div>
+        Alpine.data('tramiteCuadro', function () {
+            var monto = function (valor) {
+                var texto = String(valor || '').trim().replace(/^S\/\s*/i, '').replace(/\s+/g, '');
+                if (texto === '') {
+                    return 0;
+                }
+                texto = texto.indexOf('.') !== -1 ? texto.replace(/,/g, '') : texto.replace(/,/g, '.');
+                return /^\d{1,6}(\.\d{1,2})?$/.test(texto) ? Math.round(parseFloat(texto) * 100) : 0;
+            };
+
+            return {
+                sumar: function () {
+                    var centimos = 0;
+                    this.$root.querySelectorAll('[data-saldo]').forEach(function (campo) {
+                        centimos += monto(campo.value);
+                    });
+                    this.$refs.total.textContent = 'S/ ' + (centimos / 100).toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                    });
+                }
+            };
+        });
+
         // Formulario normal (sin Livewire): deshabilita el botón de envío y muestra la carga
         Alpine.data('tramiteFormulario', function () {
             return {

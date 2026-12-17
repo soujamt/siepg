@@ -15,20 +15,25 @@ enum SerieCorrelativo: string
     case InformeContabilidad = 'informe_contabilidad';
     case InformeCoordinacion = 'informe_coordinacion';
 
-    /** EXP-2026-0001 para expedientes, C2026-0039 para constancias (como el ejemplo de la EPG) y 012-2026-CONT-EPG para informes. */
-    public function formatear(int $anio, int $numero): string
+    /**
+     * EXP-2026-0001 para expedientes, C2026-0039 para constancias (como el ejemplo de la EPG), 271/JBDP para los
+     * informes de Contabilidad (como los del Área contable: el número y las iniciales de quien firma) y
+     * 012-2026-COORD-EPG para los de Coordinación.
+     */
+    public function formatear(int $anio, int $numero, string $iniciales = ''): string
     {
         return match ($this) {
             self::Expediente => sprintf('EXP-%d-%04d', $anio, $numero),
             self::Constancia => sprintf('C%d-%04d', $anio, $numero),
-            self::InformeContabilidad, self::InformeCoordinacion => sprintf('%03d-%d-%s-EPG', $numero, $anio, $this->sigla()),
+            self::InformeContabilidad => sprintf('%03d', $numero).($iniciales !== '' ? '/'.$iniciales : ''),
+            self::InformeCoordinacion => sprintf('%03d-%d-%s-EPG', $numero, $anio, $this->sigla()),
         };
     }
 
-    /** Lo que sigue al número: "-2026-CONT-EPG", para mostrarlo junto al campo del número. */
-    public function sufijo(int $anio): string
+    /** Lo que sigue al número: "/JBDP" o "-2026-COORD-EPG", para mostrarlo junto al campo del número. */
+    public function sufijo(int $anio, string $iniciales = ''): string
     {
-        return preg_replace('/^\d+/', '', $this->formatear($anio, 1));
+        return preg_replace('/^\d+/', '', $this->formatear($anio, 1, $iniciales));
     }
 
     /** Serie de los informes de un área. */
@@ -44,7 +49,6 @@ enum SerieCorrelativo: string
     private function sigla(): string
     {
         return match ($this) {
-            self::InformeContabilidad => 'CONT',
             self::InformeCoordinacion => 'COORD',
             default => '',
         };

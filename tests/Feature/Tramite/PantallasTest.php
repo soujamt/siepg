@@ -244,7 +244,7 @@ class PantallasTest extends TestCase
             ->assertDontSee('Por informar')
             ->assertDontSee('Observados');
 
-        $this->flujo->conDeuda($expediente, $this->contable, 200, 'Pensión de diciembre.');
+        $this->flujo->conDeuda($expediente, $this->contable, $this->deuda(200, 'Pensión de diciembre.'));
         Livewire::withQueryParams(['buscar' => $codigo, 'pestana' => 'con_deuda'])
             ->test(Bandeja::class, ['seccion' => 'evaluacion'])
             ->assertSee($codigo);
@@ -345,17 +345,27 @@ class PantallasTest extends TestCase
             ->assertDispatchedBrowserEvent('tramite-pendientes', fn ($evento, $datos) => $datos['bandejas']['evaluacion'] === $porRevisar - 1);
         $this->assertEstado(EstadoExpediente::RevisionPagos, $expediente);
 
-        // Contabilidad registra una deuda: saldo y detalle obligatorios
+        // Contabilidad registra una deuda en el cuadro por ciclo: montos válidos y al menos un saldo
         $this->en($this->contable);
-        Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+        $deuda = Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
             ->assertSee('Verifica sus pagos y genera el informe')
             ->call('abrir', 'con-deuda')
-            ->set('monto', 'abc')
-            ->set('texto', 'Corto')
+            ->assertSet('cuadro.0.ciclo', 'I ciclo')
+            ->assertSee('Pagos de enseñanza en SIEPG');
+        $filas = count($deuda->get('cuadro'));
+        $deuda->call('agregarFila')
+            ->assertCount('cuadro', $filas + 1)
+            ->call('quitarFila', 0)
+            ->assertSet('cuadro.0.ciclo', 'II ciclo')
+            ->set('cuadro.0.saldo', 'abc')
             ->call('enviar')
-            ->assertHasErrors(['monto' => 'numeric', 'texto' => 'min'])
-            ->set('monto', '450,50')
-            ->set('texto', 'Pensiones de enseñanza del ciclo 2025-II.')
+            ->assertHasErrors(['cuadro.0.saldo'])
+            ->set('cuadro.0.saldo', '')
+            ->set('cuadro.0.detalle', '4 mensualidades pagadas')
+            ->call('enviar')
+            ->assertHasErrors(['cuadro'])
+            ->set('cuadro.1.detalle', 'Pensiones de enseñanza.')
+            ->set('cuadro.1.saldo', '450,50')
             ->call('enviar')
             ->assertHasNoErrors()
             ->assertSet('formulario', null)
