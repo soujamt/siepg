@@ -87,9 +87,10 @@ class FlujoExpedienteTest extends TestCase
         $this->assertSame($this->coordinador->id_usuario, $expediente->informado_por);
         $this->assertNotNull($expediente->conforme_at);
 
-        $expediente = $this->flujo->emitir($expediente, $this->secretaria);
+        $expediente = $this->flujo->emitir($expediente, $this->secretaria, $this->record());
         $this->assertSame(EstadoExpediente::Emitido, $expediente->estado);
-        $this->assertMatchesRegularExpression('/^C\d{4}-\d{4}$/', $expediente->constancia->numero);
+        $this->assertMatchesRegularExpression('/^CE\d{3,}$/', $expediente->constancia->numero);
+        $this->assertSame(['fecha_egreso' => '2024-08-04'], $expediente->constancia->datos, 'Guarda solo lo que lleva el texto');
 
         $expediente = $this->flujo->firmar($expediente, $this->secretaria);
         $this->assertSame(EstadoExpediente::Listo, $expediente->estado);
@@ -252,7 +253,7 @@ class FlujoExpedienteTest extends TestCase
         $expediente = $this->registrar();
 
         $this->assertRechaza("No se puede emitir la constancia de el expediente {$expediente->codigo} porque está por recibir",
-            fn () => $this->flujo->emitir($expediente, $this->secretaria));
+            fn () => $this->flujo->emitir($expediente, $this->secretaria, $this->record()));
         $this->assertRechaza('porque está por recibir', fn () => $this->flujo->subsanar($expediente, $this->estudiante, ['record' => $this->pdf()]));
         $this->assertRechaza('porque está por recibir', fn () => $this->flujo->aprobar($expediente, $this->coordinador));
 

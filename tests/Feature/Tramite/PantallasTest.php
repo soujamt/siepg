@@ -421,7 +421,20 @@ class PantallasTest extends TestCase
         $this->en($this->secretaria);
         $nombre = mb_convert_case(mb_strtolower($expediente->persona->nombre_completo), MB_CASE_TITLE);
         Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])
+            ->assertSee('Fecha de egreso')
+            ->assertSee('récord académico')
             ->call('generarConstancia')
+            ->assertHasErrors(['aMano.fecha_egreso' => 'required'])
+            ->set('aMano.fecha_egreso', now()->addDay()->toDateString())
+            ->call('generarConstancia')
+            ->assertHasErrors(['aMano.fecha_egreso' => 'before_or_equal'])
+            ->set('aMano.fecha_egreso', '2024-08-04')
+            ->call('vistaPreviaConstancia')
+            ->assertDispatchedBrowserEvent('tramite-vista-previa', fn ($evento, $datos) => $datos['titulo'] === 'Constancia de egresado'
+                && str_contains($datos['html'], 'MUESTRA') && str_contains($datos['html'], 'el 04 de agosto del 2024')
+                && str_contains($datos['html'], 'N°CE'))
+            ->call('generarConstancia')
+            ->assertHasNoErrors()
             ->call('firmar')
             ->call('abrir', 'entregar')
             ->assertSet('texto', $nombre)

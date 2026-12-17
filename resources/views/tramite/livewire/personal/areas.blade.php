@@ -3,8 +3,8 @@
     Arriba, las reglas; luego una tarjeta por área con su color, lo que hace y quienes pertenecen a ella. Agregar a
     alguien es otra página (AgregarPersona); el cargo y el responsable se editan en el modal #modalPersonal.
     La tarjeta de Dirección muestra a quién van los informes y el nombre del año, que se editan en #modalDireccion:
-    el director no entra al módulo y firma a mano las constancias. Contabilidad y Coordinación muestran con qué número
-    sigue su informe ($numeracion), que se cambia en #modalNumeracion.
+    el director no entra al módulo y firma a mano las constancias. Secretaría muestra con qué número sigue la constancia
+    y Contabilidad y Coordinación, su informe ($numeracion); se cambia en #modalNumeracion.
 --}}
 @php
     use App\Models\Tramite\Area;
@@ -105,12 +105,17 @@
                         @if ($numeracion->has($area->id_tramite_area))
                             <div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mt-2 mb-3 py-3 border-top border-bottom border-gray-200">
                                 <div class="d-flex align-items-center gap-2 fs-7">
-                                    <x-tramite.icon name="file-detail" class="fs-4 text-gray-700" />
-                                    <span class="text-gray-700">Próximo informe:</span>
+                                    @php $deConstancia = $area->codigo === Area::SECRETARIA; @endphp
+                                    <x-tramite.icon :name="$deConstancia ? 'certification' : 'file-detail'" class="fs-4 text-gray-700" />
+                                    <span class="text-gray-700">{{ $deConstancia ? 'Próxima constancia:' : 'Próximo informe:' }}</span>
                                     <span class="fw-bold text-gray-900">{{ $numeracion[$area->id_tramite_area] }}</span>
+                                    @if ($deConstancia)
+                                        <span class="tramite-sub">con la sigla de su tipo</span>
+                                    @endif
                                 </div>
                                 <x-tramite.boton color="light" tamano="sm" icono="pencil" wire:click="editarNumeracion({{ $area->id_tramite_area }})"
-                                    data-bs-toggle="modal" data-bs-target="#modalNumeracion" aria-label="Cambiar el número del próximo informe de {{ $area->nombre }}">
+                                    data-bs-toggle="modal" data-bs-target="#modalNumeracion"
+                                    aria-label="{{ $deConstancia ? 'Cambiar el número de la próxima constancia' : 'Cambiar el número del próximo informe de '.$area->nombre }}">
                                     Cambiar número</x-tramite.boton>
                             </div>
                         @endif
@@ -321,14 +326,22 @@
         </x-slot>
     </x-tramite.modal>
 
-    <x-tramite.modal id="modalNumeracion" icono="file-detail" titulo="Numeración de informes" cargando="editarNumeracion" :estatico="true">
-        <p class="text-gray-700 fs-7 mb-6">
-            Con qué número sigue el informe de {{ $areaNumeracion?->nombre ?? 'el área' }} este año. Sirve para continuar la numeración
-            que llevaban en Word: si el último fue el 270, escribe 271.
-        </p>
+    @php $numeraConstancias = $areaNumeracion?->codigo === Area::SECRETARIA; @endphp
+    <x-tramite.modal id="modalNumeracion" icono="file-detail" titulo="Numeración" cargando="editarNumeracion" :estatico="true">
+        @if ($numeraConstancias)
+            <p class="text-gray-700 fs-7 mb-6">
+                Con qué número sigue la constancia este año. Es uno solo para todas y va después de la sigla de cada tipo (CM, CE, CNA,
+                CES). Sirve para continuar la numeración que llevaban en Word: si la última fue la CNA816, escribe 817.
+            </p>
+        @else
+            <p class="text-gray-700 fs-7 mb-6">
+                Con qué número sigue el informe de {{ $areaNumeracion?->nombre ?? 'el área' }} este año. Sirve para continuar la numeración
+                que llevaban en Word: si el último fue el 270, escribe 271.
+            </p>
+        @endif
         <x-tramite.campo label="Próximo número" campo="siguienteNumero" para="numeracion-siguiente" :requerido="true" class="mb-0"
-            ayuda="Después sigue solo, de uno en uno. Al generar un informe también se puede cambiar su número.">
-            <x-tramite.input id="numeracion-siguiente" wire:model.defer="siguienteNumero" inputmode="numeric" maxlength="4" />
+            :ayuda="$numeraConstancias ? 'Después sigue solo, de uno en uno.' : 'Después sigue solo, de uno en uno. Al generar un informe también se puede cambiar su número.'">
+            <x-tramite.input id="numeracion-siguiente" wire:model.defer="siguienteNumero" inputmode="numeric" :maxlength="$numeraConstancias ? 5 : 4" />
         </x-tramite.campo>
 
         <x-slot name="pie">

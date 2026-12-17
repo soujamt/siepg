@@ -10,6 +10,7 @@
     use App\Enums\Tramite\ClaseInforme;
     use App\Enums\Tramite\EstadoExpediente;
     use App\Models\Tramite\Area;
+    use App\Services\Tramite\PlantillaConstancia;
     use App\Services\Tramite\Ruta;
     use App\Services\Tramite\Texto;
     use Illuminate\Support\Facades\Gate;
@@ -178,7 +179,7 @@
 
         @elseif ($puede('emitir'))
             <x-tramite.ahora etiqueta="Te toca · Constancia" titulo="Genera la constancia" tono="tono-azul" icono="certification">
-                <p class="tramite-ahora-texto">Los dos informes son favorables. El sistema arma la constancia con los datos de SIEPG y le pone el siguiente número del año.</p>
+                <p class="tramite-ahora-texto">Los dos informes son favorables. El sistema arma la constancia con los datos de SIEPG y le pone la sigla de su tipo y el siguiente número del año.</p>
                 <div class="d-flex flex-column gap-2 mt-4">
                     @foreach ($expediente->informes->whereIn('clase', [ClaseInforme::NoAdeudo, ClaseInforme::Direccion])->groupBy(fn ($i) => $i->clase->value)->map->last() as $informe)
                         <div class="d-flex align-items-center gap-2 fs-6 text-gray-900">
@@ -188,10 +189,41 @@
                         </div>
                     @endforeach
                 </div>
+                @if ($aManoCampos)
+                    <div class="mt-5 pt-5 border-top border-gray-200">
+                        <p class="fs-7 text-gray-700 mb-4">
+                            La constancia lleva {{ count($aManoCampos) === 1 ? 'un dato' : 'datos' }} que SIEPG no tiene. Tóma{{ count($aManoCampos) === 1 ? 'lo' : 'los' }}
+                            del <strong class="text-gray-900">récord académico</strong> que adjuntó el estudiante, en Documentos.
+                        </p>
+                        <div class="row g-4">
+                            @foreach ($aManoCampos as $clave)
+                                <div class="col-sm-6">
+                                    @if ($clave === 'ciclo')
+                                        <x-tramite.campo label="Ciclo que cursa" campo="aMano.ciclo" :requerido="true" class="mb-0">
+                                            <x-tramite.select wire:model.defer="aMano.ciclo" placeholder="Elige el ciclo">
+                                                @foreach ($ciclos as $ciclo)
+                                                    <option value="{{ $ciclo }}">{{ $ciclo }} ciclo</option>
+                                                @endforeach
+                                            </x-tramite.select>
+                                        </x-tramite.campo>
+                                    @else
+                                        <x-tramite.campo :label="PlantillaConstancia::A_MANO[$clave][1]" campo="aMano.{{ $clave }}" para="constancia-{{ $clave }}"
+                                            :requerido="true" class="mb-0"
+                                            :ayuda="$clave === 'fecha_matricula' && filled($aMano['fecha_matricula'] ?? null) ? 'Viene de SIEPG: revísala con el récord.' : null">
+                                            <x-tramite.input id="constancia-{{ $clave }}" type="date" wire:model.defer="aMano.{{ $clave }}"
+                                                min="1990-01-01" max="{{ now()->toDateString() }}" />
+                                        </x-tramite.campo>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
                 <div class="d-flex flex-wrap gap-3 mt-5">
                     <x-tramite.boton icono="certification" target="generarConstancia" cargando="Generando..." x-data="{}"
                         x-on:click="$confirmar({ titulo: '¿Generar la constancia?', texto: 'Se le asignará el siguiente número del año y quedará en firma.', confirmar: 'Sí, generar', icono: 'question' }).then(ok => ok && $wire.generarConstancia())">
                         Generar constancia</x-tramite.boton>
+                    <x-tramite.boton color="light-primary" icono="eye" wire:click="vistaPreviaConstancia" cargando="Armando...">Vista previa</x-tramite.boton>
                 </div>
                 @include('tramite.livewire.personal.anular-aparte')
             </x-tramite.ahora>
@@ -260,12 +292,13 @@
         </div>
     </div>
 
-    {{-- Vista previa del informe: Alpine pone el HTML en el iframe (sin Livewire adentro) --}}
+    {{-- Vista previa del informe o de la constancia: Alpine pone el HTML en el iframe (sin Livewire adentro) --}}
     <div wire:ignore x-data="{ titulo: '', html: '' }"
         x-on:tramite-vista-previa.window="titulo = $event.detail.titulo; html = $event.detail.html; tramite.modal('modalVistaPrevia', 'abrir')">
-        <x-tramite.modal id="modalVistaPrevia" icono="eye" titulo="Vista previa del informe" ancho="mw-900px">
-            <p class="text-gray-700 fs-7 mb-4">Así quedará el <span x-text="titulo.toLowerCase()"></span> con lo que escribiste. Aún no se guarda ni se reserva el número.</p>
-            <iframe class="tramite-informe-vista" title="Vista previa del informe" sandbox="allow-same-origin" x-bind:srcdoc="html"></iframe>
+        <x-tramite.modal id="modalVistaPrevia" icono="eye" titulo="Vista previa" ancho="mw-900px">
+            <p class="text-gray-700 fs-7 mb-4">Así quedará <span x-text="(/^constancia/i.test(titulo) ? 'la ' : 'el ') + titulo.toLowerCase()"></span>
+                con lo que escribiste. Aún no se guarda ni se reserva el número.</p>
+            <iframe class="tramite-informe-vista" x-bind:title="'Vista previa: ' + titulo" sandbox="allow-same-origin" x-bind:srcdoc="html"></iframe>
             <x-slot name="pie">
                 <x-tramite.boton color="light" data-bs-dismiss="modal" :livewire="false">Cerrar</x-tramite.boton>
             </x-slot>

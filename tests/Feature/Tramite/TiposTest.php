@@ -86,6 +86,7 @@ class TiposTest extends TestCase
 
         $tipo = Tipo::query()->where('nombre', 'Constancia de Orden de Mérito')->firstOrFail();
         $this->assertSame('ordendemerito', $tipo->codigo, 'El código sale del nombre');
+        $this->assertSame('COM', $tipo->sigla, 'La sigla sale del nombre, como las de la Oficina');
         $this->assertSame($ultimo + 1, $tipo->orden, 'Va al final de la lista');
         $this->assertFalse($tipo->activo);
         $this->assertNull($tipo->id_concepto_pago);
@@ -100,6 +101,10 @@ class TiposTest extends TestCase
             ->set('nombre', 'Constancia de no-adeudo')
             ->call('guardar')->assertHasNoErrors();
         $this->assertSame('noadeudo2', Tipo::query()->where('nombre', 'Constancia de no-adeudo')->value('codigo'));
+        // y si la sigla ya existe ("CNA"), sigue con las letras de la última palabra
+        $this->assertSame('CNAD', Tipo::query()->where('nombre', 'Constancia de no-adeudo')->value('sigla'));
+        $this->assertSame('CES', EditarTipo::siglaDesde('Constancia de estudios', Tipo::query()->where('codigo', 'estudios')->value('id_tramite_tipo')));
+        $this->assertSame('CE', EditarTipo::siglaDesde('Constancia de egresado', $this->egresado->id_tramite_tipo));
     }
 
     public function test_valida_el_formulario(): void
@@ -110,6 +115,7 @@ class TiposTest extends TestCase
         $this->editor()
             ->set('nombre', 'Constancia de egresado')
             ->set('codigo', 'Con Espacios')
+            ->set('sigla', 'C-1')
             ->set('icono', 'no-existe')
             ->call('quitarRequisito', $solicitud)
             ->call('quitarRequisito', $record)
@@ -119,6 +125,7 @@ class TiposTest extends TestCase
             ->assertHasErrors([
                 'nombre' => 'unique',
                 'codigo' => 'regex',
+                'sigla' => 'regex',
                 'icono' => 'in',
                 'idConceptoPago' => 'required',
                 'requisitos' => 'required',
@@ -140,6 +147,7 @@ class TiposTest extends TestCase
         $this->editor($this->egresado)
             ->assertSet('idTipo', $this->egresado->id_tramite_tipo)
             ->assertSet('codigo', 'egresado')
+            ->assertSet('sigla', 'CE')
             ->assertSet('idConceptoPago', (string) $this->egresado->id_concepto_pago)
             ->assertSet('requisitos', [$solicitud, $record])
             ->assertSet('activo', true)
@@ -158,6 +166,9 @@ class TiposTest extends TestCase
         $this->assertSame('certification', $tipo->icono);
         $this->assertSame('Acredita que culminaste tu programa.', $tipo->descripcion);
         $this->assertSame(['solicitud', 'record', 'dni'], $tipo->requisitos->pluck('codigo')->all());
+
+        // La sigla es de cada constancia
+        $this->editor($this->egresado->fresh())->set('sigla', ' cna ')->call('guardar')->assertHasErrors(['sigla' => 'unique']);
 
         // Un concepto que SIEPG dio de baja se puede conservar, pero no elegir de nuevo
         $this->egresado->conceptoPago->update(['concepto_pago_estado' => 0]);
@@ -191,7 +202,7 @@ class TiposTest extends TestCase
         $this->editor($this->egresado)
             ->assertViewHas('constancia', fn (string $html) => str_contains($html, '<title>CONSTANCIA DE EGRESADO N°')
                 && str_contains($html, 'PRUEBA EJEMPLO, ANA LUCÍA')
-                && str_contains($html, url('/assets_pdf/unu.png')))
+                && str_contains($html, url('/assets-tramite/media/constancia/fondo.png')))
             ->assertSee('Así sale la constancia')
             ->set('nombre', 'Constancia de egresado de prueba')
             ->assertViewHas('constancia', fn (string $html) => str_contains($html, '<title>CONSTANCIA DE EGRESADO DE PRUEBA N°'));
@@ -215,7 +226,7 @@ class TiposTest extends TestCase
             ->assertHasNoErrors()
             ->assertSee('Volver al texto predeterminado')
             ->assertViewHas('constancia', fn (string $html) => str_contains($html, 'ex alumna de la <strong>MAESTRÍA EN GESTIÓN PÚBLICA</strong>')
-                && str_contains($html, '<strong class="subrayado">primer puesto</strong>'))
+                && str_contains($html, '<strong>primer puesto</strong>'))
             ->call('guardar')
             ->assertHasNoErrors();
         $this->assertSame('[ESTUDIANTE], [EX ALUMNO/A] de [PROGRAMA], tiene el _primer puesto_.', $this->egresado->fresh()->plantilla);

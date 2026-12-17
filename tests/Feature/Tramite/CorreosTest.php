@@ -89,7 +89,7 @@ class CorreosTest extends TestCase
     public function test_avisa_solo_cuando_la_constancia_esta_lista(): void
     {
         Mail::fake();
-        $expediente = $this->flujo->emitir($this->revisado(), $this->secretaria);
+        $expediente = $this->flujo->emitir($this->revisado(), $this->secretaria, $this->record());
         Mail::assertNothingSent();
 
         $expediente = $this->flujo->firmar($expediente, $this->secretaria);

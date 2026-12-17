@@ -6,6 +6,7 @@ use App\Exceptions\Tramite\TramiteException;
 use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\Tramite\Ajuste;
 use App\Models\Tramite\Area;
+use App\Models\Tramite\Constancia;
 use App\Models\Tramite\Firma;
 use App\Models\Usuario;
 use App\Services\Tramite\Actor;
@@ -40,8 +41,8 @@ class Areas extends Component
 
     private const TIPO_DOCENTE = 1;
 
-    /** Áreas que generan informes y numeran los suyos. */
-    private const AREAS_CON_INFORMES = [Area::CONTABILIDAD, Area::COORDINACION];
+    /** Áreas que numeran sus documentos: Secretaría, las constancias; Contabilidad y Coordinación, sus informes. */
+    private const AREAS_CON_NUMERACION = [Area::SECRETARIA, Area::CONTABILIDAD, Area::COORDINACION];
 
     private const TIPO_COORDINADOR = 2;
 
@@ -63,7 +64,7 @@ class Areas extends Component
 
     public string $nombreAnio = '';
 
-    /** Área cuyo siguiente número de informe se cambia, y ese número, en el modal de numeración. */
+    /** Área cuyo siguiente número (de constancia o de informe) se cambia, y ese número, en el modal de numeración. */
     public ?int $idAreaNumeracion = null;
 
     public string $siguienteNumero = '';
@@ -174,20 +175,24 @@ class Areas extends Component
 
     public function editarNumeracion(int $idArea, Informes $informes): void
     {
-        $area = $this->areaConInformes($idArea);
+        $area = $this->areaConNumeracion($idArea);
         $this->resetErrorBag();
         $this->idAreaNumeracion = $area->id_tramite_area;
-        $this->siguienteNumero = (string) $informes->siguienteDelArea($area);
+        $this->siguienteNumero = (string) ($area->codigo === Area::SECRETARIA ? Constancia::siguienteCorrelativo() : $informes->siguienteDelArea($area));
     }
 
     public function guardarNumeracion(Informes $informes): void
     {
-        $area = $this->areaConInformes((int) $this->idAreaNumeracion);
+        $area = $this->areaConNumeracion((int) $this->idAreaNumeracion);
+        $constancias = $area->codigo === Area::SECRETARIA;
         $this->siguienteNumero = trim($this->siguienteNumero);
-        $this->validate(['siguienteNumero' => ['required', 'integer', 'between:1,'.Informes::MAXIMO_NUMERO]], [], ['siguienteNumero' => 'número']);
+        $maximo = $constancias ? Constancia::MAXIMO_NUMERO : Informes::MAXIMO_NUMERO;
+        $this->validate(['siguienteNumero' => ['required', 'integer', 'between:1,'.$maximo]], [], ['siguienteNumero' => 'número']);
 
         try {
-            $informes->fijarSiguiente($area, (int) $this->siguienteNumero);
+            $constancias
+                ? Constancia::fijarSiguiente((int) $this->siguienteNumero)
+                : $informes->fijarSiguiente($area, (int) $this->siguienteNumero);
         } catch (TramiteException $e) {
             $this->addError('siguienteNumero', $e->getMessage());
 
@@ -197,7 +202,9 @@ class Areas extends Component
         $this->dispatchBrowserEvent('modal', ['id' => 'modalNumeracion', 'accion' => 'cerrar']);
         $this->dispatchBrowserEvent('toast', [
             'tipo' => 'success',
-            'mensaje' => "El próximo informe de {$area->nombre} será el {$informes->siguienteNumeroDelArea($area->fresh('responsable'))}.",
+            'mensaje' => $constancias
+                ? 'La próxima constancia será la '.self::numeroDeConstancia().', con la sigla de su tipo.'
+                : "El próximo informe de {$area->nombre} será el {$informes->siguienteNumeroDelArea($area->fresh('responsable'))}.",
         ]);
     }
 
@@ -271,9 +278,11 @@ class Areas extends Component
                 ? $miembros->get($areaModal->id_tramite_area, collect())->firstWhere('id', (int) $areaModal->id_usuario_responsable)['nombre'] ?? null
                 : null,
             'idSesion' => Auth::guard(AccesoPersonal::GUARD)->id(),
-            // Cómo saldrá el siguiente informe de las áreas que los hacen: "Nº 271/JBDP"
-            'numeracion' => $areas->filter(fn (Area $area) => in_array($area->codigo, self::AREAS_CON_INFORMES, true))
-                ->mapWithKeys(fn (Area $area) => [$area->id_tramite_area => 'Nº '.app(Informes::class)->siguienteNumeroDelArea($area)]),
+            // Cómo saldrá la siguiente constancia ("Nº 817", sin la sigla, que es del tipo) o el siguiente informe ("Nº 271/JBDP")
+            'numeracion' => $areas->filter(fn (Area $area) => in_array($area->codigo, self::AREAS_CON_NUMERACION, true))
+                ->mapWithKeys(fn (Area $area) => [$area->id_tramite_area => $area->codigo === Area::SECRETARIA
+                    ? self::numeroDeConstancia()
+                    : 'Nº '.app(Informes::class)->siguienteNumeroDelArea($area)]),
             'areaNumeracion' => $this->idAreaNumeracion ? $areas->firstWhere('id_tramite_area', $this->idAreaNumeracion) : null,
             'direccion' => [
                 'nombre' => Ajuste::valor(Ajuste::DIRECTOR_NOMBRE),
@@ -286,9 +295,15 @@ class Areas extends Component
 
     /* ------------------------------------------------------------------ Apoyo */
 
-    private function areaConInformes(int $idArea): Area
+    private function areaConNumeracion(int $idArea): Area
     {
-        return Area::query()->whereKey($idArea)->whereIn('codigo', self::AREAS_CON_INFORMES)->firstOrFail();
+        return Area::query()->whereKey($idArea)->whereIn('codigo', self::AREAS_CON_NUMERACION)->firstOrFail();
+    }
+
+    /** "Nº 817": el número de la siguiente constancia, que lleva antes la sigla de su tipo (CNA817). */
+    private static function numeroDeConstancia(): string
+    {
+        return sprintf('Nº %03d', Constancia::siguienteCorrelativo());
     }
 
     /**

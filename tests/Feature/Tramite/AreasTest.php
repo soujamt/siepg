@@ -7,6 +7,7 @@ use App\Http\Livewire\Tramite\Personal\Areas;
 use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\Tramite\Ajuste;
 use App\Models\Tramite\Area;
+use App\Models\Tramite\Constancia;
 use App\Models\Usuario;
 use App\Services\Tramite\Informes;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -234,9 +235,32 @@ class AreasTest extends TestCase
             ->assertSee('Nº 9271');
         $this->assertSame(9271, $informes->siguienteDelArea($contabilidad));
 
-        // Secretaría no hace informes
+        // Administración no numera nada
         $this->expectException(ModelNotFoundException::class);
-        Livewire::test(Areas::class)->call('editarNumeracion', Area::where('codigo', Area::SECRETARIA)->value('id_tramite_area'));
+        Livewire::test(Areas::class)->call('editarNumeracion', Area::where('codigo', Area::ADMINISTRACION)->value('id_tramite_area'));
+    }
+
+    public function test_fija_con_que_numero_sigue_la_constancia(): void
+    {
+        $this->en($this->administrador());
+        $secretaria = Area::where('codigo', Area::SECRETARIA)->firstOrFail();
+        $siguiente = Constancia::siguienteCorrelativo();
+
+        Livewire::test(Areas::class)
+            ->assertSee('Próxima constancia:')
+            ->assertSee(sprintf('Nº %03d', $siguiente))
+            ->call('editarNumeracion', $secretaria->id_tramite_area)
+            ->assertSet('siguienteNumero', (string) $siguiente)
+            ->assertSee('si la última fue la CNA816, escribe 817')
+            ->set('siguienteNumero', '0')
+            ->call('guardarNumeracion')
+            ->assertHasErrors(['siguienteNumero' => 'between'])
+            ->set('siguienteNumero', ' 817 ')
+            ->call('guardarNumeracion')
+            ->assertHasNoErrors()
+            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['mensaje'] === 'La próxima constancia será la Nº 817, con la sigla de su tipo.')
+            ->assertSee('Nº 817');
+        $this->assertSame(817, Constancia::siguienteCorrelativo());
     }
 
     public function test_registra_al_director_y_el_nombre_del_anio(): void

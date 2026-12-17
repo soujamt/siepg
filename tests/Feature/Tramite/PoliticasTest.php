@@ -107,7 +107,7 @@ class PoliticasTest extends TestCase
         $expediente = $this->flujo->informar($expediente, $this->coordinador);
         $soloPuede($expediente, ['emitir' => ['secretaria']], 'Por emitir');
 
-        $expediente = $this->flujo->emitir($expediente, $this->secretaria);
+        $expediente = $this->flujo->emitir($expediente, $this->secretaria, $this->record());
         $this->assertPueden('firmar', $expediente, ['secretaria']);
 
         $expediente = $this->flujo->firmar($expediente, $this->secretaria);

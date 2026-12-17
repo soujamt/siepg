@@ -112,6 +112,12 @@ trait PreparaTramite
         return $this->flujo->informar($expediente, $this->coordinador);
     }
 
+    /** Lo que Secretaría toma del récord al generar la constancia; cada tipo guarda solo lo que su texto lleva. */
+    private function record(): array
+    {
+        return ['fecha_egreso' => '2024-08-04', 'fecha_matricula' => '2024-03-27', 'ciclo' => 'II'];
+    }
+
     /** Cuadro de deuda de una fila: el VI ciclo con su saldo. */
     private function deuda(float $saldo, string $detalle = 'Pensiones de enseñanza.'): CuadroDeuda
     {

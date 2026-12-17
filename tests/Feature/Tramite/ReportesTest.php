@@ -260,7 +260,7 @@ class ReportesTest extends TestCase
         $this->flujo->sinDeuda($entregada->fresh(), $this->contable);
         $this->flujo->informar($entregada->fresh(), $this->coordinador);
         $this->travelTo(CarbonImmutable::parse('2031-01-18 09:00'));
-        $this->flujo->emitir($entregada->fresh(), $this->secretaria);
+        $this->flujo->emitir($entregada->fresh(), $this->secretaria, $this->record());
         $this->flujo->firmar($entregada->fresh(), $this->secretaria);
         $this->travelTo(CarbonImmutable::parse('2031-01-20 09:00'));
         $this->flujo->entregar($entregada->fresh(), $this->secretaria, 'El mismo estudiante');
@@ -276,7 +276,7 @@ class ReportesTest extends TestCase
     /** Lleva el expediente hasta "emitido" (en firma) o "entregado", el mismo día. */
     private function avanzar(Expediente $expediente, string $hasta): Expediente
     {
-        $expediente = $this->flujo->emitir($this->revisado($expediente), $this->secretaria);
+        $expediente = $this->flujo->emitir($this->revisado($expediente), $this->secretaria, $this->record());
 
         if ($hasta === 'entregado') {
             $expediente = $this->flujo->firmar($expediente, $this->secretaria);

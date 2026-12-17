@@ -42,6 +42,7 @@ class Tipo extends Model
 
     protected $fillable = [
         'codigo',
+        'sigla',
         'nombre',
         'descripcion',
         'plantilla',
@@ -144,6 +145,12 @@ class Tipo extends Model
             },
             $this->requisitos()->exists() ? null : 'al menos un requisito',
         ]));
+    }
+
+    /** Lo que va antes del número de su constancia: CNA816. Sin sigla, una C. */
+    public function siglaDelNumero(): string
+    {
+        return filled($this->sigla) ? $this->sigla : 'C';
     }
 
     /** Texto de la constancia (después de «HACE CONSTAR QUE:»): el que editó Administración, o el predeterminado. */

@@ -16,7 +16,8 @@ use Livewire\Component;
 
 /**
  * Crear o editar un tipo de constancia, solo Administración (TipoPolicy). A la izquierda los datos (lo que ve el
- * estudiante, el costo, los requisitos en el orden en que se piden, el texto de la constancia y si está publicada);
+ * estudiante, la sigla de su número, el costo, los requisitos en el orden en que se piden, el texto de la constancia
+ * y si está publicada);
  * a la derecha, la vista previa de su tarjeta y de la constancia con datos de ejemplo.
  *
  * El color no se elige: a un tipo nuevo le toca el primero libre (Tipo::colorLibre) y es el mismo en su tarjeta, en
@@ -29,6 +30,9 @@ class EditarTipo extends Component
 {
     use AuthorizesRequests;
 
+    /** Palabras que no dan letra a la sigla. */
+    private const SIN_SIGLA = ['DE', 'DEL', 'LA', 'LAS', 'EL', 'LOS', 'Y', 'E', 'EN', 'A', 'AL', 'POR', 'PARA', 'CON'];
+
     /** Requisitos con los que empieza un tipo nuevo: los que piden todas las constancias. */
     private const REQUISITOS_COMUNES = ['solicitud', 'record'];
 
@@ -38,6 +42,9 @@ class EditarTipo extends Component
 
     /** Solo al crear; si se deja vacío, se toma del nombre. */
     public string $codigo = '';
+
+    /** Va antes del número de la constancia: CNA816. Si se deja vacía, se toma del nombre. */
+    public string $sigla = '';
 
     public string $descripcion = '';
 
@@ -62,6 +69,7 @@ class EditarTipo extends Component
             $this->idTipo = $tipo->id_tramite_tipo;
             $this->nombre = $tipo->nombre;
             $this->codigo = $tipo->codigo;
+            $this->sigla = (string) $tipo->sigla;
             $this->descripcion = (string) $tipo->descripcion;
             $this->icono = $tipo->simbolo;
             $this->idConceptoPago = $tipo->id_concepto_pago !== null ? (string) $tipo->id_concepto_pago : null;
@@ -151,15 +159,21 @@ class EditarTipo extends Component
         $this->descripcion = trim($this->descripcion);
         $this->plantilla = trim(preg_replace('/[ \t]*\R[ \t]*/u', ' ', $this->plantilla));
         $this->codigo = $tipo ? $tipo->codigo : trim($this->codigo);
+        $this->sigla = mb_strtoupper(trim($this->sigla));
         $this->requisitos = array_values(array_unique(array_map('intval', $this->requisitos)));
 
         if ($tipo === null && $this->codigo === '' && $this->nombre !== '') {
             $this->codigo = self::codigoDesde($this->nombre);
         }
 
+        if ($this->sigla === '') {
+            $this->sigla = self::siglaDesde($this->nombre, $tipo?->id_tramite_tipo);
+        }
+
         $this->validate($this->reglas($tipo), $this->mensajes(), [
             'nombre' => 'nombre',
             'codigo' => 'código',
+            'sigla' => 'sigla',
             'descripcion' => 'descripción',
             'icono' => 'ícono',
             'idConceptoPago' => 'concepto de pago',
@@ -181,6 +195,7 @@ class EditarTipo extends Component
             ]);
             $tipo->fill([
                 'nombre' => $this->nombre,
+                'sigla' => $this->sigla,
                 'descripcion' => $this->descripcion !== '' ? $this->descripcion : null,
                 'icono' => $this->icono,
                 'id_concepto_pago' => filled($this->idConceptoPago) ? (int) $this->idConceptoPago : null,
@@ -232,7 +247,7 @@ class EditarTipo extends Component
                     ->when($this->idTipo, fn (Builder $q, int $id) => $q->whereKeyNot($id))
                     ->pluck('nombre')->all()
                 : [],
-            'constancia' => $pdf->ejemplo(trim($this->nombre) !== '' ? trim($this->nombre) : 'Constancia', $this->plantilla),
+            'constancia' => $pdf->ejemplo(trim($this->nombre) !== '' ? trim($this->nombre) : 'Constancia', $this->plantilla, $this->siglaDeLaVista()),
             'datosPlantilla' => PlantillaConstancia::DATOS,
             'parrafo' => PlantillaConstancia::html($this->plantilla, PlantillaConstancia::ejemplo()),
             'esPredeterminado' => trim($this->plantilla) === PlantillaConstancia::predeterminada($tipo?->codigo),
@@ -246,6 +261,7 @@ class EditarTipo extends Component
         return [
             'nombre' => ['required', 'string', 'max:150', Rule::unique('tramite_tipo', 'nombre')->ignore($tipo?->id_tramite_tipo, 'id_tramite_tipo')],
             'codigo' => $tipo ? [] : ['required', 'string', 'max:30', 'regex:/^[a-z0-9]+$/', Rule::unique('tramite_tipo', 'codigo')],
+            'sigla' => ['required', 'string', 'regex:/^[A-Z]{1,6}$/', Rule::unique('tramite_tipo', 'sigla')->ignore($tipo?->id_tramite_tipo, 'id_tramite_tipo')],
             'descripcion' => ['nullable', 'string', 'max:500'],
             'icono' => ['required', Rule::in(Tipo::ICONOS)],
             'idConceptoPago' => [
@@ -266,6 +282,9 @@ class EditarTipo extends Component
     {
         return [
             'codigo.regex' => 'Usa solo letras minúsculas y números, sin espacios ni tildes.',
+            'sigla.required' => 'Escribe la sigla que va antes del número, por ejemplo CNA.',
+            'sigla.regex' => 'Usa de una a seis letras, sin números, espacios ni tildes: CNA.',
+            'sigla.unique' => 'Otra constancia ya usa esa sigla: sus números no se distinguirían.',
             'idConceptoPago.required' => 'Para publicarla, elige su concepto de pago.',
             'requisitos.required' => 'Agrega al menos un requisito.',
             'plantilla.required' => 'Escribe el texto de la constancia.',
@@ -277,6 +296,39 @@ class EditarTipo extends Component
     {
         return (count($desconocidos) === 1 ? 'Este dato no existe: ' : 'Estos datos no existen: ').implode(', ', $desconocidos)
             .'. Usa los botones de «Insertar un dato».';
+    }
+
+    /** La sigla escrita o, si está vacía, la que se tomaría del nombre; si no es válida, ninguna (sale una C). */
+    private function siglaDeLaVista(): string
+    {
+        $sigla = trim($this->sigla) !== '' ? mb_strtoupper(trim($this->sigla)) : self::siglaDesde($this->nombre, $this->idTipo);
+
+        return preg_match('/^[A-Z]{1,6}$/', $sigla) ? $sigla : '';
+    }
+
+    /**
+     * Las iniciales del nombre, como las de la Oficina: "Constancia de no adeudo" → "CNA". Si otra constancia ya la
+     * tiene, sigue con las letras de la última palabra: "Constancia de estudios" → "CES", porque "CE" es la de egresado.
+     */
+    public static function siglaDesde(string $nombre, ?int $idTipo = null): string
+    {
+        $palabras = array_values(array_filter(preg_split('/[^A-Z]+/', mb_strtoupper(Str::ascii($nombre))),
+            fn (string $palabra) => $palabra !== '' && ! in_array($palabra, self::SIN_SIGLA, true)));
+
+        if ($palabras === []) {
+            return '';
+        }
+
+        $sigla = substr(implode('', array_map(fn (string $palabra) => $palabra[0], $palabras)), 0, 6);
+        $ultima = end($palabras);
+        $usada = fn (string $sigla) => Tipo::query()->where('sigla', $sigla)
+            ->when($idTipo, fn (Builder $q, int $id) => $q->whereKeyNot($id))->exists();
+
+        for ($letra = 1; $usada($sigla) && $letra < strlen($ultima) && strlen($sigla) < 6; $letra++) {
+            $sigla .= $ultima[$letra];
+        }
+
+        return $sigla;
     }
 
     /** "Constancia de no adeudo" → "noadeudo"; si ya existe, le agrega un número. */

@@ -2,10 +2,14 @@
 
 namespace App\Services\Tramite;
 
+use App\Enums\Tramite\ClaseInforme;
+use App\Enums\Tramite\SerieCorrelativo;
 use App\Models\Matricula;
 use App\Models\Programa;
 use App\Models\Tramite\Ajuste;
 use App\Models\Tramite\Constancia;
+use App\Models\Tramite\Expediente;
+use App\Models\Tramite\Informe;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Barryvdh\DomPDF\PDF as DocumentoPdf;
 use Illuminate\Contracts\View\View;
@@ -15,9 +19,10 @@ use Illuminate\Support\Carbon;
  * PDF de la constancia que Secretaría imprime para la firma del director. Se arma al momento con los datos
  * del expediente y no se guarda: la constancia válida es la firmada en papel.
  *
- * Las cuatro constancias tienen el formato de la de no adeudo que entregó la EPG (tramite/pdf/constancia.blade.php);
- * solo cambia el texto de cada tipo, que Administración edita en el tipo (PlantillaConstancia).
- * La firma es a mano: abajo va el nombre del director que registró Administración (Ajuste).
+ * Las constancias son iguales al Word de la Oficina de Posgrado (tramite/pdf/constancia.blade.php), con sus
+ * fuentes (FuentesConstancia) y su título en WordArt (TituloConstancia); solo cambian el título, el número y el
+ * texto de cada tipo, que Administración edita en el tipo (PlantillaConstancia). El director firma y pone su
+ * sello a mano en el espacio libre, como en el formato de la Oficina.
  */
 class ConstanciaPdf
 {
@@ -25,9 +30,18 @@ class ConstanciaPdf
 
     private const PROGRAMA_DOCTORADO = 2;
 
+    public function __construct(private readonly FuentesConstancia $fuentes)
+    {
+    }
+
     public function pdf(Constancia $constancia): DocumentoPdf
     {
-        return Pdf::loadView('tramite.pdf.constancia', $this->datos($constancia))->setPaper('a4');
+        $pdf = Pdf::loadView('tramite.pdf.constancia', $this->datos($constancia))->setPaper('a4');
+        // Solo las letras que usa: Carlito entera pesa 600 KB
+        $pdf->getDomPDF()->getOptions()->setIsFontSubsettingEnabled(true);
+        $this->fuentes->preparar($pdf->getDomPDF());
+
+        return $pdf;
     }
 
     /** El HTML del PDF, para revisar el texto sin generar el archivo. */
@@ -37,27 +51,48 @@ class ConstanciaPdf
     }
 
     /**
+     * Cómo saldrá la constancia del expediente con lo que escribió Secretaría, antes de generarla: con el número
+     * que le tocaría y la marca MUESTRA. No guarda nada ni reserva el número.
+     *
+     * @param  array<string, string>  $aMano  lo de PlantillaConstancia::A_MANO, como lo guarda FlujoExpediente::emitir
+     */
+    public function vistaPrevia(Expediente $expediente, array $aMano): string
+    {
+        $anio = (int) now()->year;
+        $correlativo = Constancia::siguienteCorrelativo($anio);
+        $constancia = (new Constancia())->forceFill([
+            'anio' => $anio,
+            'correlativo' => $correlativo,
+            'numero' => SerieCorrelativo::Constancia->formatear($anio, $correlativo, $expediente->tipo->siglaDelNumero()),
+            'datos' => array_intersect_key($aMano, PlantillaConstancia::A_MANO),
+        ]);
+        $constancia->setRelation('expediente', $expediente);
+
+        return $this->enElNavegador(view('tramite.pdf.constancia', $this->datos($constancia, true))->render());
+    }
+
+    /**
      * La constancia con un texto y una estudiante ficticia, para la vista previa del editor de tipos: el HTML del PDF
      * con las imágenes como URL, para mostrarlo en un iframe, y la marca MUESTRA.
      */
-    public function ejemplo(string $nombreTipo, string $plantilla): string
+    public function ejemplo(string $nombreTipo, string $plantilla, string $sigla = ''): string
     {
-        $anio = now()->year;
-        $html = view('tramite.pdf.constancia', [
-            'titulo' => mb_strtoupper($nombreTipo),
+        $titulo = mb_strtoupper($nombreTipo);
+        $numero = SerieCorrelativo::Constancia->formatear((int) now()->year, 0, $sigla);
+
+        return $this->enElNavegador(view('tramite.pdf.constancia', [
+            'titulo' => $titulo,
+            'numero' => $numero,
+            'tituloImagen' => $this->tituloImagen($titulo, $numero),
+            'suscribe' => self::suscribe(),
             'parrafo' => PlantillaConstancia::html($plantilla, PlantillaConstancia::ejemplo()),
-            'numero' => sprintf('C%d-0000', $anio),
             'interesado' => 'de la interesada',
             'fecha' => self::fecha(now()),
-            // Si Administración aún no registra al director, se ve dónde irá su nombre
-            'director' => ['nombre' => self::director()['nombre'] ?? 'Nombre del director'] + self::director(),
             'muestra' => true,
-        ])->render();
-
-        return str_replace(public_path().DIRECTORY_SEPARATOR, url('/').'/', $html);
+        ])->render());
     }
 
-    /** "constancia-c2026-0003.pdf" */
+    /** "constancia-cna816.pdf" */
     public static function nombreArchivo(Constancia $constancia): string
     {
         return 'constancia-'.strtolower($constancia->numero).'.pdf';
@@ -82,11 +117,12 @@ class ConstanciaPdf
     }
 
     /** @return array<string, mixed> */
-    private function datos(Constancia $constancia): array
+    private function datos(Constancia $constancia, bool $muestra = false): array
     {
         $constancia->loadMissing([
             'expediente.tipo',
             'expediente.persona',
+            'expediente.informes',
             'expediente.admitido.programa_proceso.admision',
             'expediente.admitido.programa_proceso.programa_plan.programa',
         ]);
@@ -95,6 +131,7 @@ class ConstanciaPdf
         $admitido = $expediente->admitido;
         $femenino = (int) $persona->id_genero === self::ID_GENERO_FEMENINO;
         $programa = self::programa($admitido?->programa_proceso?->programa_plan?->programa);
+        $aMano = (array) $constancia->datos;
 
         // Último semestre en que se matriculó, para la constancia de matrícula
         $semestre = $admitido ? Matricula::query()
@@ -103,8 +140,13 @@ class ConstanciaPdf
             ->orderByDesc('matricula_fecha_creacion')
             ->value('matricula_proceso') : null;
 
+        $titulo = mb_strtoupper($expediente->tipo->nombre);
+
         return [
-            'titulo' => mb_strtoupper($expediente->tipo->nombre),
+            'titulo' => $titulo,
+            'numero' => $constancia->numero,
+            'tituloImagen' => $this->tituloImagen($titulo, (string) $constancia->numero),
+            'suscribe' => self::suscribe(),
             'parrafo' => PlantillaConstancia::html($expediente->tipo->textoConstancia(), [
                 'estudiante' => mb_strtoupper(trim("{$persona->apellido_paterno} {$persona->apellido_materno}").", {$persona->nombre}"),
                 'codigo' => $admitido?->admitido_codigo,
@@ -112,19 +154,67 @@ class ConstanciaPdf
                 'femenino' => $femenino,
                 'semestre' => self::periodo($semestre),
                 'admision' => self::periodo($admitido?->programa_proceso?->admision?->admision),
+                'informe' => self::referenciaInforme($expediente->informes->where('clase', ClaseInforme::NoAdeudo)->last()),
+                'fecha_matricula' => self::fechaDelRecord($aMano['fecha_matricula'] ?? null),
+                'fecha_egreso' => self::fechaDelRecord($aMano['fecha_egreso'] ?? null),
+                'ciclo' => $aMano['ciclo'] ?? null,
             ]),
-            'numero' => $constancia->numero,
             'interesado' => $femenino ? 'de la interesada' : 'del interesado',
-            'fecha' => self::fecha($expediente->emitido_at ?? $constancia->created_at),
-            'director' => self::director(),
-            'muestra' => false,
+            'fecha' => self::fecha($expediente->emitido_at ?? $constancia->created_at ?? now()),
+            'muestra' => $muestra,
         ];
     }
 
-    /** @return array{nombre: ?string, cargo: string} */
-    private static function director(): array
+    /** El título en dos líneas, como el WordArt del Word: "CONSTANCIA DE EGRESADO" y "N°CE815". */
+    private function tituloImagen(string $titulo, string $numero): string
     {
-        return ['nombre' => Ajuste::valor(Ajuste::DIRECTOR_NOMBRE), 'cargo' => Ajuste::cargoDelDirector()];
+        return TituloConstancia::uri([$titulo, "N°{$numero}"], $this->fuentes->impact());
+    }
+
+    /**
+     * "EL QUE SUSCRIBE, DIRECTOR (e) DE LA ESCUELA DE POSGRADO DE LA UNIVERSIDAD NACIONAL DE UCAYALI.", con el cargo
+     * que registró Administración (Ajuste); si es directora, "LA QUE SUSCRIBE, DIRECTORA ...".
+     */
+    public static function suscribe(): string
+    {
+        $cargo = trim(Ajuste::cargoDelDirector(), " \t.");
+        $quien = preg_match('/^directora\b/iu', $cargo) ? 'LA QUE' : 'EL QUE';
+        $cargo = preg_replace('/\s*\(E\)/u', ' (e)', mb_strtoupper($cargo));
+
+        if (! str_contains($cargo, 'UNIVERSIDAD')) {
+            $cargo .= ' DE LA UNIVERSIDAD NACIONAL DE UCAYALI';
+        }
+
+        return "{$quien} SUSCRIBE, {$cargo}.";
+    }
+
+    /** El informe de Contabilidad como lo cita la Oficina de Posgrado: "001/JBDP" del 2026 → "001-2026-JBDP". */
+    public static function referenciaInforme(?Informe $informe): ?string
+    {
+        if ($informe === null) {
+            return null;
+        }
+
+        return preg_match('/^(\d+)\/(.+)$/u', $informe->numero, $partes) ? "{$partes[1]}-{$informe->anio}-{$partes[2]}" : $informe->numero;
+    }
+
+    /** "2026-08-04" → "04 de agosto del 2026", como las fechas del récord en las constancias de la Oficina. */
+    public static function fechaDelRecord(?string $fecha): ?string
+    {
+        if (blank($fecha)) {
+            return null;
+        }
+
+        $dia = rescue(fn () => Carbon::createFromFormat('!Y-m-d', $fecha), null, false);
+
+        // Sin fechas que se desbordan (2026-02-30 → marzo)
+        return $dia && $dia->format('Y-m-d') === $fecha ? $dia->locale('es')->isoFormat('DD [de] MMMM [del] YYYY') : null;
+    }
+
+    /** Las imágenes como URL, para ver el HTML del PDF en un iframe. */
+    private function enElNavegador(string $html): string
+    {
+        return str_replace(public_path().DIRECTORY_SEPARATOR, url('/').'/', $html);
     }
 
     /**

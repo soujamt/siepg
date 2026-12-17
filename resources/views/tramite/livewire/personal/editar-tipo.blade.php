@@ -69,6 +69,15 @@
                             </div>
                         </div>
                     </div>
+                    <div class="row g-6 mt-0">
+                        <div class="col-md-5">
+                            <x-tramite.campo label="Sigla del número" campo="sigla" para="tipo-sigla" class="mb-0"
+                                ayuda="Va antes del número de la constancia: N° CNA816. De una a seis letras, distinta en cada constancia. Si la dejas vacía, se toma del nombre.">
+                                <x-tramite.input id="tipo-sigla" wire:model.debounce.400ms="sigla" maxlength="6" placeholder="Se toma del nombre"
+                                    class="text-uppercase fw-bold" autocomplete="off" />
+                            </x-tramite.campo>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -183,8 +192,8 @@
                     </div>
                 </div>
                 <div class="card-body pt-4">
-                    <p class="fs-7 tramite-sub mb-3">Va después de «HACE CONSTAR QUE:». Las cuatro constancias usan el formato de la de
-                        no adeudo; solo cambia este texto.</p>
+                    <p class="fs-7 tramite-sub mb-3">Va después de «HACE CONSTAR QUE:». Todas las constancias usan el formato de la Oficina
+                        de Posgrado; solo cambian el título, el número y este texto.</p>
                     <label class="visually-hidden" for="tipo-plantilla">Texto de la constancia</label>
                     <x-tramite.input id="tipo-plantilla" tipo="textarea" wire:model.debounce.600ms="plantilla" rows="6" maxlength="1500"
                         class="tramite-plantilla" />
@@ -206,17 +215,20 @@
                         }
                     }">
                         <span class="fs-7 fw-semibold text-gray-800 me-1">Insertar un dato:</span>
-                        @foreach ($datosPlantilla as $clave => [$descripcion, $ejemplo])
+                        {{-- Sin $descripcion: es la del tipo, que usa la vista previa de la tarjeta --}}
+                        @foreach ($datosPlantilla as $clave => [$nombreDato, $ejemploDato])
                             <button type="button" class="tramite-chip tono-gris border-0 fs-8" x-on:click="insertar({{ Js::from($clave) }})"
-                                title="{{ $descripcion }}. Ejemplo: {{ $ejemplo }}">
+                                title="{{ $nombreDato }}. Ejemplo: {{ $ejemploDato }}">
                                 <x-tramite.icon name="plus" />{{ $clave }}
                             </button>
                         @endforeach
                     </div>
                     <div class="form-text mt-3">
                         Lo que va entre corchetes se llena con los datos de cada estudiante; el nombre y el programa salen en negrita.
-                        Entre guiones bajos se subraya: _no adeuda_. [PROGRAMA] ya lleva su artículo: escribe «de [PROGRAMA]» y saldrá
-                        «de la MAESTRÍA…» o «del DOCTORADO…». [O/A] es la letra según el estudiante: EGRESAD[O/A].
+                        Entre guiones bajos va en negrita: _no registra deuda pendiente_. [PROGRAMA] ya lleva su artículo: escribe
+                        «de [PROGRAMA]» y saldrá «de la MAESTRÍA…» o «del DOCTORADO…». [O/A] es la letra según el estudiante:
+                        egresad[O/A]. Las fechas de matrícula y de egreso y el ciclo no están en SIEPG: si el texto los lleva,
+                        Secretaría los toma del récord académico al generar la constancia.
                     </div>
                     <div class="fs-8 fw-bold text-uppercase text-gray-700 mt-5 mb-2">Así se lee, con una estudiante ficticia</div>
                     <p class="tramite-plantilla-vista mb-0" wire:loading.class="opacity-50" wire:target="plantilla">{!! $parrafo !!}</p>
@@ -300,8 +312,8 @@
                         <iframe srcdoc="{{ $constancia }}" sandbox="allow-same-origin" title="Vista previa de la constancia, con una estudiante ficticia" tabindex="-1"></iframe>
                     </div>
                     <p class="fs-7 tramite-sub mt-3 mb-0">
-                        Con una estudiante ficticia y el director que registró Administración. Al imprimirla, el código de abajo es el
-                        número de la constancia y el espacio sobre la línea queda libre para la firma a mano.
+                        Con una estudiante ficticia y el cargo del director que registró Administración. El número va bajo el título,
+                        con la sigla de esta constancia; el espacio después de la fecha queda libre para la firma y el sello del director.
                     </p>
                 </div>
             </div>

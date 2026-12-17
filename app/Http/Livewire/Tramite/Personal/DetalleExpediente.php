@@ -5,18 +5,22 @@ namespace App\Http\Livewire\Tramite\Personal;
 use App\Enums\Tramite\ClaseInforme;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Exceptions\Tramite\TramiteException;
+use App\Models\Matricula;
 use App\Models\Pago;
 use App\Models\Tramite\Ajuste;
 use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
 use App\Services\Tramite\Colas;
+use App\Services\Tramite\ConstanciaPdf;
 use App\Services\Tramite\CuadroDeuda;
 use App\Services\Tramite\FlujoExpediente;
 use App\Services\Tramite\Informes;
+use App\Services\Tramite\PlantillaConstancia;
 use App\Services\Tramite\Texto;
 use Closure;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Livewire\Component;
 
 /**
@@ -29,7 +33,8 @@ use Livewire\Component;
  * de acciones. Los de Contabilidad y el informe de Coordinación generan un informe (Informes): el formulario trae
  * lo que propone el sistema, se puede cambiar el número, la fecha y algunos párrafos, y ver cómo quedará.
  * El de deuda pide el cuadro de pagos por ciclo (CuadroDeuda) y muestra, de referencia, los pagos de enseñanza que
- * el estudiante tiene en SIEPG.
+ * el estudiante tiene en SIEPG. Al generar la constancia, Secretaría escribe lo que el texto del tipo toma del récord
+ * académico (la fecha de matrícula, la de egreso o el ciclo) y puede ver cómo quedará antes de reservar el número.
  */
 class DetalleExpediente extends Component
 {
@@ -66,9 +71,18 @@ class DetalleExpediente extends Component
      */
     public array $informe = [];
 
+    /**
+     * Lo que Secretaría toma del récord académico al generar la constancia, si el texto del tipo lo lleva
+     * (PlantillaConstancia::A_MANO): las fechas como "2026-08-04" y el ciclo en romanos.
+     *
+     * @var array<string, string>
+     */
+    public array $aMano = [];
+
     public function mount(): void
     {
         $this->authorize('view', $this->expediente);
+        $this->aMano = $this->aManoSugerido();
     }
 
     public function recibir(FlujoExpediente $flujo): void
@@ -88,7 +102,8 @@ class DetalleExpediente extends Component
             return;
         }
 
-        $this->ejecutar(fn () => $flujo->emitir($this->expediente, $this->usuario()),
+        $this->validarAMano();
+        $this->ejecutar(fn () => $flujo->emitir($this->expediente, $this->usuario(), $this->aMano),
             fn (Expediente $e) => "Se generó la constancia N° {$e->constancia->numero}. Imprímela y llévala a firma del director.");
     }
 
@@ -168,6 +183,19 @@ class DetalleExpediente extends Component
         $this->dispatchBrowserEvent('tramite-vista-previa', [
             'titulo' => $clase->etiqueta(),
             'html' => $informes->vistaPrevia($this->expediente, $clase, $this->usuario(), $this->informe, $cuadro),
+        ]);
+    }
+
+    /** Cómo saldrá la constancia con lo escrito, en el modal; no guarda nada ni reserva el número. */
+    public function vistaPreviaConstancia(ConstanciaPdf $pdf): void
+    {
+        if (! Gate::allows('emitir', $this->expediente)) {
+            return;
+        }
+
+        $this->dispatchBrowserEvent('tramite-vista-previa', [
+            'titulo' => $this->expediente->tipo->nombre,
+            'html' => $pdf->vistaPrevia($this->expediente, $this->aMano),
         ]);
     }
 
@@ -275,7 +303,66 @@ class DetalleExpediente extends Component
             'editables' => $clase ? Informes::EDITABLES[$clase->value] : [],
             'pagosEnsenanza' => $this->formulario === 'con-deuda' ? $this->pagosEnsenanza() : collect(),
             'faltaEnInforme' => $clase ? $this->faltaEnInforme() : [],
+            'aManoCampos' => $this->camposAMano(),
+            'ciclos' => $this->ciclos(),
         ]);
+    }
+
+    /** Lo que Secretaría escribe al generar la constancia: lo que el texto del tipo toma del récord académico. */
+    private function camposAMano(): array
+    {
+        return $this->expediente->estado === EstadoExpediente::PorEmitir
+            ? PlantillaConstancia::aMano($this->expediente->tipo->textoConstancia())
+            : [];
+    }
+
+    /** Los ciclos del programa (en SIEPG, tres en las maestrías y seis en los doctorados). */
+    private function ciclos(): array
+    {
+        $duracion = (int) $this->expediente->admitido?->programa_proceso?->programa_plan?->programa?->duracion_ciclos;
+
+        return array_slice(PlantillaConstancia::CICLOS, 0, $duracion > 0 ? $duracion : count(PlantillaConstancia::CICLOS));
+    }
+
+    /**
+     * Lo que se puede adelantar: la fecha de matrícula, si SIEPG tiene su última matrícula. Secretaría la revisa con
+     * el récord. La de egreso y el ciclo no están en SIEPG.
+     *
+     * @return array<string, string>
+     */
+    private function aManoSugerido(): array
+    {
+        $campos = $this->camposAMano();
+        $sugerido = array_fill_keys($campos, '');
+
+        if (in_array('fecha_matricula', $campos, true) && $this->expediente->id_admitido) {
+            $fecha = Matricula::query()
+                ->where('id_admitido', $this->expediente->id_admitido)
+                ->where('matricula_estado', 1)
+                ->orderByDesc('matricula_fecha_creacion')
+                ->value('matricula_fecha_creacion');
+            $sugerido['fecha_matricula'] = $fecha ? substr((string) $fecha, 0, 10) : '';
+        }
+
+        return $sugerido;
+    }
+
+    /** Lo del récord, campo por campo; FlujoExpediente::emitir lo vuelve a revisar. */
+    private function validarAMano(): void
+    {
+        $fecha = ['required', 'date_format:Y-m-d', 'after_or_equal:1990-01-01', 'before_or_equal:today'];
+        $reglas = [];
+
+        foreach ($this->camposAMano() as $clave) {
+            $reglas["aMano.{$clave}"] = $clave === 'ciclo' ? ['required', Rule::in($this->ciclos())] : $fecha;
+        }
+
+        $this->validate($reglas, [
+            'aMano.*.required' => 'Tómala del récord académico que adjuntó el estudiante.',
+            'aMano.ciclo.required' => 'Elige el ciclo que cursa, según el récord académico.',
+            'aMano.*.before_or_equal' => 'No puede ser posterior a hoy.',
+            'aMano.*.after_or_equal' => 'Revisa el año: debe ser desde 1990.',
+        ], collect(PlantillaConstancia::A_MANO)->mapWithKeys(fn ($dato, $clave) => ["aMano.{$clave}" => mb_strtolower($dato[1])])->all());
     }
 
     /**

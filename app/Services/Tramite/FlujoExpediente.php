@@ -15,6 +15,7 @@ use App\Exceptions\Tramite\TramiteException;
 use App\Models\Admitido;
 use App\Models\Pago;
 use App\Models\Tramite\Area;
+use App\Models\Tramite\Constancia;
 use App\Models\Tramite\Correlativo;
 use App\Models\Tramite\Evaluacion;
 use App\Models\Tramite\Expediente;
@@ -281,23 +282,33 @@ class FlujoExpediente
     }
 
     /**
-     * Secretaría genera la constancia con su número del año.
-     * El PDF se generará con los formatos de Secretaría; mientras tanto ruta_pdf queda vacía.
+     * Secretaría genera la constancia: la sigla del tipo y el siguiente número del año, que comparten todas
+     * (CNA816), y lo que tomó del récord académico si el texto del tipo lo lleva (PlantillaConstancia::A_MANO).
+     * El PDF se arma al imprimirla (ConstanciaPdf), así que ruta_pdf queda vacía.
+     *
+     * @param  array<string, mixed>  $aMano  la fecha de matrícula, la de egreso o el ciclo, según el texto
      */
-    public function emitir(Expediente $expediente, Usuario $usuario): Expediente
+    public function emitir(Expediente $expediente, Usuario $usuario, array $aMano = []): Expediente
     {
         $secretaria = $this->exigirArea($usuario, Area::SECRETARIA);
         $actor = Actor::personal($usuario);
 
-        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($secretaria, $usuario, $actor) {
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($secretaria, $usuario, $actor, $aMano) {
             $this->exigirEstado($expediente, EstadoExpediente::PorEmitir, 'emitir la constancia de');
+            $tipo = $expediente->tipo;
+            $datos = PlantillaConstancia::revisarAMano($tipo->textoConstancia(), $aMano);
 
+            // Salta los números que ya tiene otra constancia (si Administración fijó uno menor)
             $anio = (int) now()->year;
-            $numero = Correlativo::siguiente(SerieCorrelativo::Constancia, $anio);
+            do {
+                $numero = Correlativo::siguiente(SerieCorrelativo::Constancia, $anio);
+            } while (Constancia::correlativoUsado($anio, $numero));
+
             $constancia = $expediente->constancia()->create([
                 'anio' => $anio,
                 'correlativo' => $numero,
-                'numero' => SerieCorrelativo::Constancia->formatear($anio, $numero),
+                'numero' => SerieCorrelativo::Constancia->formatear($anio, $numero, $tipo->siglaDelNumero()),
+                'datos' => $datos !== [] ? $datos : null,
                 'emitido_por' => $usuario->id_usuario,
             ]);
 
