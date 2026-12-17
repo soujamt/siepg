@@ -4,8 +4,9 @@
     encabezado con el RUC, el nombre del año en mayúsculas y la firma con «ÁREA CONTABLE».
     Lo hace dompdf: CSS 2.1 y tablas para alinear. Con $muestra (vista previa en el navegador) va dentro de una hoja
     y con la marca «Vista previa».
-    En el PDF, Arial sale como Helvetica, la fuente estándar del PDF que mide igual (Windows la muestra en Arial);
-    line-height 1.15 da el interlineado sencillo de Word. Lo que no debe partirse va en .junto (white-space: nowrap).
+    En el PDF, Arial sale como Helvetica, la fuente estándar del PDF que mide igual (Windows la muestra en Arial).
+    Interlineado 1.4, más holgado que el sencillo del Word. Si no cabe en una hoja, la última sección pasa a la otra
+    junto con el cierre y la firma. Lo que no debe partirse va en .junto (white-space: nowrap).
 --}}
 @php
     $conPunto = fn (string $texto) => rtrim($texto, " .") . '.';
@@ -24,7 +25,7 @@
         body {
             font-family: Arial, Helvetica, sans-serif;
             font-size: 11pt;
-            line-height: 1.15;
+            line-height: 1.4;
             color: #000;
             margin: 0;
         }
@@ -70,6 +71,7 @@
             text-align: center;
             font-weight: bold;
             font-size: 12pt;
+            line-height: 1.25;
         }
 
         .anio {
@@ -80,21 +82,21 @@
         }
 
         .titulo {
-            margin-top: 14pt;
+            margin-top: 16pt;
             font-size: 11pt;
             font-weight: bold;
             text-decoration: underline;
         }
 
         .datos {
-            margin-top: 10pt;
+            margin-top: 12pt;
             border-collapse: collapse;
             width: 100%;
         }
 
         .datos td {
             vertical-align: top;
-            padding: 0 0 2pt;
+            padding: 0 0 3pt;
         }
 
         .datos .clave {
@@ -106,9 +108,10 @@
         }
 
         h4 {
-            margin: 8pt 0 2pt;
+            margin: 12pt 0 4pt;
             font-size: 11pt;
             font-weight: bold;
+            page-break-after: avoid;
         }
 
         p {
@@ -122,7 +125,7 @@
         }
 
         .cuadro li {
-            margin: 0 0 2pt;
+            margin: 0 0 3pt;
         }
 
         .junto {
@@ -141,6 +144,7 @@
             margin: 0 auto;
             width: 7cm;
             text-align: center;
+            line-height: 1.25;
         }
 
         .firma-espacio {
@@ -161,6 +165,7 @@
             margin-top: 0.4cm;
             font-size: 8pt;
             font-style: italic;
+            line-height: 1.25;
         }
     </style>
 </head>
@@ -218,6 +223,10 @@
         </table>
 
         @foreach ($secciones as $titulo => $parrafos)
+            @if ($loop->last)
+                {{-- La última sección va con el cierre y la firma: si no caben, pasan juntas a la otra hoja --}}
+                <div class="final">
+            @endif
             <h4>{{ $titulo }}</h4>
             @foreach ($parrafos as $parrafo)
                 <p>{!! $parrafo !!}</p>
@@ -240,7 +249,6 @@
             @endif
         @endforeach
 
-        <div class="final">
             <p class="cierre">Hago propicia la ocasión para reiterarle mi estima personal.</p>
             <p>Atentamente,</p>
 
