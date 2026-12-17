@@ -13,6 +13,7 @@ use App\Http\Livewire\Tramite\Personal\Bandeja;
 use App\Http\Livewire\Tramite\Personal\DetalleExpediente;
 use App\Http\Middleware\Tramite\AccesoEstudiante;
 use App\Http\Middleware\Tramite\AccesoPersonal;
+use App\Models\Tramite\Ajuste;
 use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
 use App\Models\UsuarioEstudiante;
@@ -432,6 +433,25 @@ class PantallasTest extends TestCase
         $this->assertSame($nombre, $expediente->entregado_a);
         $this->assertNotNull($expediente->constancia);
         Event::assertDispatched(ConstanciaLista::class);
+    }
+
+    public function test_al_generar_un_informe_avisa_si_falta_el_director_o_el_nombre_del_anio(): void
+    {
+        Ajuste::query()->delete();
+        $anio = now()->year;
+        $expediente = $this->flujo->aprobar($this->flujo->recibir($this->registrar(), $this->secretaria), $this->coordinador);
+        $this->en($this->contable);
+        $formulario = fn () => Livewire::test(DetalleExpediente::class, ['expediente' => $expediente->fresh()])->call('abrir', 'sin-deuda');
+
+        $formulario()->assertSee('Faltan datos de Administración.')
+            ->assertSee("Aún no registra el nombre del director ni el nombre del año {$anio} en");
+
+        Ajuste::guardar(Ajuste::DIRECTOR_NOMBRE, 'Dr. Daniel Prueba Director', $this->administrador());
+        $formulario()->assertSee('Falta un dato de Administración.')
+            ->assertSee("Aún no registra el nombre del año {$anio} en");
+
+        Ajuste::guardar(Ajuste::claveDelAnio($anio), 'Año de Prueba del Trámite', $this->administrador());
+        $formulario()->assertDontSee('de Administración.</strong>', false);
     }
 
     public function test_un_paso_que_ya_no_toca_avisa_sin_cambiar_nada(): void

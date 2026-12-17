@@ -1,6 +1,7 @@
 {{--
     Campos del informe en los formularios de DetalleExpediente que lo generan (sin deuda, con deuda, informe).
-    Usa $informe (Informes::borrador), $claseInforme, $sufijoInforme y $editables.
+    Usa $informe (Informes::borrador), $claseInforme, $sufijoInforme, $editables y $faltaEnInforme (lo que
+    Administración aún no registra: el informe saldría sin eso y ya no cambia).
 --}}
 @php
     $etiquetas = ['para' => 'Para', 'asunto' => 'Asunto', 'analisis' => 'Análisis', 'conclusion' => 'Conclusión', 'recomendacion' => 'Recomendación'];
@@ -8,6 +9,18 @@
     $largos = ['para' => 255, 'asunto' => 255, 'analisis' => 3000, 'conclusion' => 1500, 'recomendacion' => 1500];
 @endphp
 <div class="row g-5 mb-5" wire:key="campos-informe-{{ $claseInforme->value }}">
+    @if ($faltaEnInforme)
+        <div class="col-12">
+            <div class="tramite-nota tono-ambar" role="note">
+                <x-tramite.icon name="alert-triangle" />
+                <span>
+                    <strong>{{ count($faltaEnInforme) === 1 ? 'Falta un dato' : 'Faltan datos' }} de Administración.</strong> Aún no registra {{ implode(' ni ', $faltaEnInforme) }} en
+                    Personal por área. Si generas el informe ahora, saldrá sin {{ count($faltaEnInforme) === 1 ? 'él' : 'ellos' }}
+                    y ya no cambia.
+                </span>
+            </div>
+        </div>
+    @endif
     <div class="col-sm-6">
         <x-tramite.campo label="Número del informe" campo="informe.correlativo" :requerido="true" para="informe-numero" class="mb-0"
             ayuda="Lo propone el sistema: el siguiente del año. Puedes cambiarlo si continúas una numeración.">

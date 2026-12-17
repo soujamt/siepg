@@ -250,7 +250,10 @@
                                     @if ($direccion['nombre'])
                                         <span class="fw-bold text-gray-900">{{ $direccion['nombre'] }}</span>
                                     @else
-                                        <span class="text-gray-700">Sin registrar: los informes van solo al cargo</span>
+                                        <span class="badge badge-light-warning fw-bold d-inline-flex align-items-center gap-1">
+                                            <x-tramite.icon name="alert-triangle" />Falta registrarlo
+                                        </span>
+                                        <div class="tramite-sub fs-7 mt-1">Sin él, los informes van solo al cargo.</div>
                                     @endif
                                     <div class="tramite-sub fs-7">{{ $direccion['cargo'] }}</div>
                                 </dd>

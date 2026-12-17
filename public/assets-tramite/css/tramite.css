@@ -815,6 +815,16 @@ details.tramite-datos-grafico > summary {
     color: var(--bs-gray-700);
 }
 
+/* Nota de aviso: con un tono (tono-ambar), el fondo y el ícono lo toman; el texto sigue oscuro */
+.tramite-nota[class*="tono-"] {
+    color: var(--bs-gray-900);
+    background-color: var(--t-fondo);
+}
+
+.tramite-nota[class*="tono-"] > .tramite-icono {
+    color: var(--t);
+}
+
 /* Botones que se marcan (filtros, opciones): el elegido lleva aria-pressed="true" */
 .tramite-filtro:focus-visible,
 .tramite-opcion:focus-visible,

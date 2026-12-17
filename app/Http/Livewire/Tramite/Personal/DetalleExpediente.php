@@ -6,6 +6,7 @@ use App\Enums\Tramite\ClaseInforme;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Exceptions\Tramite\TramiteException;
 use App\Models\Pago;
+use App\Models\Tramite\Ajuste;
 use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
 use App\Services\Tramite\Colas;
@@ -273,7 +274,24 @@ class DetalleExpediente extends Component
             'sufijoInforme' => $clase ? app(Informes::class)->sufijo($clase, $this->usuario(), $this->anioDelInforme()) : null,
             'editables' => $clase ? Informes::EDITABLES[$clase->value] : [],
             'pagosEnsenanza' => $this->formulario === 'con-deuda' ? $this->pagosEnsenanza() : collect(),
+            'faltaEnInforme' => $clase ? $this->faltaEnInforme() : [],
         ]);
+    }
+
+    /**
+     * Lo que Administración aún no registra en Personal por área y el informe usa: el director va en «Para» y el
+     * nombre del año en el encabezado. El informe guarda el texto de ese día, así que conviene avisar antes.
+     *
+     * @return list<string>
+     */
+    private function faltaEnInforme(): array
+    {
+        $anio = $this->anioDelInforme();
+
+        return array_keys(array_filter([
+            'el nombre del director' => Ajuste::valor(Ajuste::DIRECTOR_NOMBRE) === null,
+            "el nombre del año {$anio}" => Ajuste::nombreDelAnio($anio) === null,
+        ]));
     }
 
     /* ------------------------------------------------------------------ Apoyo */
