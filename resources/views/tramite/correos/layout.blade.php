@@ -44,7 +44,7 @@
                         <td style="padding: 28px 32px 20px; border-bottom: 1px solid #F1F1F4;">
                             @php($logo = public_path('assets-tramite/media/correo/logo-texto-pg.png'))
                             <img src="{{ $vistaPrevia ? asset('assets-tramite/media/correo/logo-texto-pg.png') : $message->embed($logo) }}"
-                                alt="Escuela de Posgrado UNU" width="180" height="72" style="display: block; border: 0; height: 72px; width: 180px;">
+                                alt="Escuela de Posgrado UNU" width="187" height="72" style="display: block; border: 0; height: 72px; width: 187px;">
                         </td>
                     </tr>
 

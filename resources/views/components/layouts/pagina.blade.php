@@ -172,7 +172,7 @@
                     <div class="col-auto">
                         <div class="header-logo">
                             <a href="{{ route('pagina.inicio') }}">
-                                <img src="{{ asset('assets/media/logos/logo-texto-pg.png') }}" alt="Logo" width="180">
+                                <img src="{{ asset('assets/media/logos/logo-texto-pg.png') }}" alt="Logo" width="187">
                             </a>
                         </div>
                     </div>
@@ -226,7 +226,7 @@
                                 <div class="header-left d-flex align-items-center">
                                     <div class="header-logo d-block d-sm-none">
                                         <a href="{{ route('pagina.inicio') }}">
-                                            <img src="{{ asset('assets/media/logos/logo-texto-pg.png') }}" alt="Logo" width="120">
+                                            <img src="{{ asset('assets/media/logos/logo-texto-pg.png') }}" alt="Logo" width="125">
                                         </a>
                                     </div>
                                     <div class="header-button d-none d-sm-block">
