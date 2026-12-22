@@ -191,6 +191,8 @@ class Index extends Component
             $admitido->id_programa_proceso = $item->id_programa_proceso;
             $admitido->id_tipo_estudiante = 1;
             $admitido->admitido_estado = 1;
+            // sin esta marca la plataforma lo trata como alumno antiguo y no puede pagar ni generar su matricula
+            $admitido->ingresante = 1;
             $admitido->save();
 
             // creamos al usuario admitido en el ciclo 1
