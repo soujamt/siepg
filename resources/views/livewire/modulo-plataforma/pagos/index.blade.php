@@ -300,7 +300,8 @@
                                     @if($item->id_concepto_pago == 1 || $item->id_concepto_pago == 8) disabled @endif
                                     @if($constancia_ingreso && $item->id_concepto_pago == 2) disabled @endif
                                     @if ($es_ingresante)
-                                        @if (!$verificar_fecha_matricula_ingresantes) disabled @endif
+                                        {{-- la constancia de ingreso se paga antes de que abra la matricula --}}
+                                        @if (!$verificar_fecha_matricula_ingresantes && $item->id_concepto_pago != 2) disabled @endif
                                     @else
                                         @if($activarConceptosDeMatricula == false)
                                             @if($item->id_concepto_pago == 3 || $item->id_concepto_pago == 4 || $item->id_concepto_pago == 5 || $item->id_concepto_pago == 6) disabled @endif
