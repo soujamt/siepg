@@ -64,7 +64,7 @@ class ReporteDirectorTest extends TestCase
         $soloCicloUno = $this->alumno($this->actual, $this->grupoA);
         $cicloDos = $this->matricular($alumno, $this->grupoA, 2, $gestion->id_matricula_gestion);
 
-        $reporte = $this->assertReporte([$alumno], $this->actual, $this->grupoA)->assertSee('S/. 450,00');
+        $reporte = $this->assertReporte([$alumno], $this->actual, $this->grupoA)->assertSee('S/. 900,00');
         $this->assertEquals($cicloDos->id_matricula, $reporte->get('matriculados')->sole()->id_matricula);
 
         $reporte->set('gestionMatricula', '0');

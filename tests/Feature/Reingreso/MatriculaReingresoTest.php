@@ -8,6 +8,9 @@ use App\Http\Livewire\ModuloPlataforma\Pagos\Index as Pagos;
 use App\Http\Livewire\ModuloPlataforma\Perfil\Index as Perfil;
 use App\Models\Admitido;
 use App\Models\Matricula\Matricula;
+use App\Models\Matricula\MatriculaCurso;
+use App\Models\Matricula\PreMatriculaCurso;
+use App\Models\Mensualidad;
 use App\Models\Pago;
 use App\Services\Reingreso\MatriculaReingreso;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -194,6 +197,11 @@ class MatriculaReingresoTest extends TestCase
         // ya se matriculó: no vuelve a entrar al ciclo I
         $pantalla = $this->entrar($alumno, Matriculas::class)->call('abrir_modal');
         $this->assertAlerta($pantalla, 'alerta_generar_matricula', 'Ya estás matriculado en lo que te faltaba del ciclo I.');
+
+        // el que no marcó le sale en el ciclo II, como a todos; el seminario II no, porque todavía está llevando el I
+        $this->pagarEnsenanza($alumno);
+        $this->abrirCiclo(2);
+        $this->assertOfrecidos([$tres, $this->cursos($this->actual, 2)[0]], $alumno);
     }
 
     public function test_dos_clics_generan_una_sola_matricula(): void
@@ -236,6 +244,65 @@ class MatriculaReingresoTest extends TestCase
         $this->assertEquals([2, $gestion->id_matricula_gestion], [$matricula->ciclo, $matricula->id_matricula_gestion]);
         $this->assertEquals([$cicloDos, $this->grupoB->id_programa_proceso_grupo, '2098 - 2'], [$matricula->cursos->sole()->id_curso_programa_plan, $matricula->cursos->sole()->id_programa_proceso_grupo, $matricula->cursos->sole()->periodo]);
         $this->assertDeuda(450, 0, $alumno);
+    }
+
+    public function test_con_el_ciclo_dos_a_medias_solo_lleva_lo_que_no_aprobo(): void
+    {
+        [$curso, $seminario] = $this->cursos($this->actual, 2);
+        $gestion = $this->abrirCiclo(2);
+
+        // el seminario pide el anterior: con ese aprobado, lleva los dos cursos
+        $sinSeminario = $this->alumno($this->anterior, $this->grupoAnterior);
+        $this->reingresar($sinSeminario, $this->actual, $this->grupoB, [15, 16, 14, 17]);
+        $this->assertOfrecidos([$curso, $seminario], $sinSeminario);
+
+        // si ya aprobó el seminario no se le vuelve a ofrecer, ni aunque lo tuviera en su lista de antes
+        $alumno = $this->alumno($this->anterior, $this->grupoAnterior);
+        $this->reingresar($alumno, $this->actual, $this->grupoB, [15, 16, 14, 17, null, 15]);
+        $this->assertOfrecidos([$curso], $alumno);
+        $this->ofrecerAntes($alumno, $seminario);
+        $this->assertOfrecidos([$curso], $alumno);
+
+        // se matricula solo en el que le falta, y solo ese se le cobra
+        $this->matricularse($alumno, [$curso]);
+        $matricula = Matricula::where('id_matricula_gestion', $gestion->id_matricula_gestion)->sole();
+        $this->assertEquals([$alumno->id_admitido, 2, [$curso]], [$matricula->id_admitido, $matricula->ciclo, $matricula->cursos->pluck('id_curso_programa_plan')->all()]);
+        $this->assertDeuda(450, 0, $alumno);
+    }
+
+    public function test_lo_que_dejo_sin_nota_en_su_proceso_anterior_lo_lleva_de_nuevo(): void
+    {
+        // se retiró a mitad del ciclo II y vuelve a otro proceso del mismo plan
+        $alumno = $this->alumno($this->anterior, $this->grupoAnterior);
+        $this->matricular($alumno, $this->grupoAnterior, 2);
+        foreach ($this->cursos($this->anterior, 2) as $curso) {
+            $this->ofrecerAntes($alumno, $curso, 0);
+        }
+        $this->reingresar($alumno, $this->actual, $this->grupoB, [15, 16, 14, 17]);
+        $gestion = $this->abrirCiclo(2);
+
+        $cursos = $this->cursos($this->actual, 2);
+        $this->assertOfrecidos($cursos, $alumno);
+
+        $this->matricularse($alumno, $cursos);
+        $matricula = Matricula::where('id_matricula_gestion', $gestion->id_matricula_gestion)->sole();
+        $this->assertEquals([$cursos, [$this->grupoB->id_programa_proceso_grupo]], [$matricula->cursos->pluck('id_curso_programa_plan')->all(), $matricula->cursos->pluck('id_programa_proceso_grupo')->unique()->all()]);
+        $this->assertDeuda(900, 0, $alumno);
+    }
+
+    public function test_al_pasar_a_distancia_lleva_los_cursos_de_su_plan_nuevo(): void
+    {
+        // en presencial aprobó los ciclos I y II, y tenía ofrecida una lista que no llegó a llevar
+        $alumno = $this->alumno($this->actual, $this->grupoA);
+        $cicloDos = $this->matricular($alumno, $this->grupoA, 2);
+        MatriculaCurso::whereHas('matricula', fn ($query) => $query->where('id_admitido', $alumno->id_admitido))->update(['estado' => 2, 'nota_promedio_final' => 15, 'activo' => 0]);
+        $cicloDos->cursos->each(fn ($curso) => $this->ofrecerAntes($alumno, $curso->id_curso_programa_plan));
+
+        // del ciclo II, Posgrado solo le reconoce el seminario: el otro curso lo tiene que llevar
+        $this->reingresar($alumno, $this->aDistancia, $this->grupoDistancia, [15, 16, 14, 17, null, 15]);
+        $this->abrirCiclo(2, $this->aDistancia);
+
+        $this->assertOfrecidos([$this->cursos($this->aDistancia, 2)[0]], $alumno);
     }
 
     public function test_cada_ficha_sale_con_el_proceso_en_que_se_matriculo(): void
@@ -315,6 +382,37 @@ class MatriculaReingresoTest extends TestCase
 
         $habilitados = collect($opciones)->reject(fn ($opcion) => str_contains($opcion[2], 'disabled'))->map(fn ($opcion) => (int) $opcion[1])->reject(fn ($id) => $id == 2)->values()->all();
         $this->assertSame($conceptos, $habilitados);
+    }
+
+    /** Deja un curso en la lista del ciclo II que el alumno ya había abierto: 1 = no llegó a matricularse, 0 = se matriculó. */
+    private function ofrecerAntes(Admitido $alumno, int $curso, int $estado = 1): void
+    {
+        $this->crear(PreMatriculaCurso::class, ['id_admitido' => $alumno->id_admitido, 'id_curso_programa_plan' => $curso, 'id_ciclo' => 2, 'estado' => $estado]);
+    }
+
+    /** Se matricula en el ciclo abierto con un pago nuevo, ya validado. */
+    private function matricularse(Admitido $alumno, array $cursos): void
+    {
+        $pago = $this->pago($alumno, 3, 150, 2);
+        $this->entrar($alumno, Matriculas::class)->call('abrir_modal')->set('check_pago', [(string) $pago->id_pago])->set('check_cursos', array_map('strval', $cursos))
+            ->call('alerta_generar_matricula')->assertHasNoErrors()->call('generar_matricula');
+    }
+
+    /** Paga toda la enseñanza que debe. */
+    private function pagarEnsenanza(Admitido $alumno): void
+    {
+        $debe = calcularMontoTotalCostoPorEnsenhanzaEstudiante($alumno->id_admitido) - calcularMontoPagadoCostoPorEnsenhanzaEstudiante($alumno->id_admitido);
+        $this->crear(Mensualidad::class, [
+            'id_matricula' => Matricula::where('id_admitido', $alumno->id_admitido)->max('id_matricula'), 'id_admitido' => $alumno->id_admitido,
+            'id_pago' => $this->pago($alumno, 7, $debe, 2, 2)->id_pago, 'mensualidad_fecha_creacion' => now(), 'mensualidad_estado' => 1,
+        ]);
+    }
+
+    /** Cursos que puede marcar al abrir su matrícula. */
+    private function assertOfrecidos(array $cursos, Admitido $alumno): void
+    {
+        $ofrecidos = $this->entrar($alumno, Matriculas::class)->call('abrir_modal')->viewData('cursos_a_matricular');
+        $this->assertEquals($cursos, $ofrecidos->pluck('id_curso_programa_plan')->sort()->values()->all());
     }
 
     private function assertDeuda(float $total, float $pagado, Admitido $alumno): void

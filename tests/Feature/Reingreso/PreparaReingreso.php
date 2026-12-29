@@ -55,8 +55,9 @@ trait PreparaReingreso
     {
         $this->posgrado = Usuario::where('usuario_estado', 1)->firstOrFail();
 
-        $cursos = collect([['XX101', 'Curso uno', 1], ['XX102', 'Curso dos', 1], ['XX103', 'Curso tres', 1], ['XX104', 'Seminario de tesis I', 1], ['XX201', 'Curso del ciclo dos', 2]])
+        $cursos = collect([['XX101', 'Curso uno', 1], ['XX102', 'Curso dos', 1], ['XX103', 'Curso tres', 1], ['XX104', 'Seminario de tesis I', 1], ['XX201', 'Curso del ciclo dos', 2], ['XX204', 'Seminario de tesis II', 2]])
             ->map(fn ($curso) => $this->crear(Curso::class, ['curso_codigo' => $curso[0], 'curso_nombre' => $curso[1], 'id_ciclo' => $curso[2], 'curso_credito' => 4, 'curso_horas' => 64, 'curso_fecha_creacion' => now(), 'curso_estado' => 1]));
+        $cursos[5]->forceFill(['curso_prerequisito' => $cursos[3]->id_curso])->save(); // como en los planes reales, pide el seminario anterior
         $presencial = $this->crearPrograma(1, $cursos);
         $distancia = $this->crearPrograma(2, $cursos);
 
@@ -132,11 +133,12 @@ trait PreparaReingreso
     /**
      * Retira y reingresa a un alumno.
      *
-     * @param array<int, float|null> $notas de los cursos del ciclo I del proceso nuevo, en orden; null = sin nota
+     * @param array<int, float|null> $notas de los cursos de los ciclos I y II del proceso nuevo, en orden; null = sin nota
      */
     protected function reingresar(Admitido $admitido, ProgramaProceso $proceso, ProgramaProcesoGrupo $grupo, array $notas = [], ?string $fecha = null): Reingreso
     {
-        $convalidadas = collect($this->cursos($proceso))->combine(array_pad($notas, 4, null))
+        $cursos = [...$this->cursos($proceso), ...$this->cursos($proceso, 2)];
+        $convalidadas = collect($cursos)->combine(array_pad($notas, count($cursos), null))
             ->filter(fn ($nota) => $nota !== null)
             ->map(fn ($nota) => ['nota' => $nota, 'nsp' => false, 'periodo' => null, 'fecha' => null])
             ->all();
@@ -154,10 +156,12 @@ trait PreparaReingreso
     }
 
     /** Matrícula de un ciclo del proceso actual abierta para todos. */
-    protected function abrirCiclo(int $ciclo): MatriculaGestion
+    protected function abrirCiclo(int $ciclo, ?ProgramaProceso $proceso = null): MatriculaGestion
     {
+        $proceso ??= $this->actual;
+
         return $this->crear(MatriculaGestion::class, [
-            'id_programa_proceso' => $this->actual->id_programa_proceso, 'id_admision' => $this->actual->id_admision, 'id_ciclo' => $ciclo,
+            'id_programa_proceso' => $proceso->id_programa_proceso, 'id_admision' => $proceso->id_admision, 'id_ciclo' => $ciclo,
             'matricula_gestion_fecha_inicio' => now()->subDay()->toDateString(), 'matricula_gestion_fecha_fin' => now()->addDays(2)->toDateString(),
             'matricula_gestion_fecha_extemporanea_inicio' => now()->addDays(3)->toDateString(), 'matricula_gestion_fecha_extemporanea_fin' => now()->addDays(5)->toDateString(),
             'matricula_gestion_fecha_creacion' => now(), 'matricula_gestion_estado' => 1, 'matricula_gestion_minimo_alumnos' => 1,

@@ -604,16 +604,18 @@ class Index extends Component
 
         foreach ($cursos as $curso) {
             // verificamos si hay cursos que no estan en el historial de matriculas
-            $existe = ModelMatriculaCurso::query()
+            $existe = $this->historial($alumno)
                 ->where('id_curso_programa_plan', $curso->id_curso_programa_plan)
-                ->whereHas('matricula', function ($query) use ($alumno) {
-                    $query->where('id_admitido', $alumno->id_admitido);
-                })
                 ->count() > 0;
             if (!$existe) {
                 $cursosPrematricula->push($curso);
             }
         }
+
+        // lo que ya aprobo en su plan no se le vuelve a ofrecer, tenga o no prerequisito
+        $aprobados = $this->historial($alumno)
+            ->where('estado', 2) // 2 = aprobado
+            ->pluck('id_curso_programa_plan');
 
         // obtemos los cursos del ciclo actual al que se va a matricular
         $cursos = CursoProgramaPlan::query()
@@ -625,6 +627,7 @@ class Index extends Component
                 $query->where('id_ciclo', $id_ciclo);
             })
             ->where('id_programa_plan', $alumno->programa_proceso->id_programa_plan)
+            ->whereNotIn('id_curso_programa_plan', $aprobados)
             ->get();
 
         foreach ($cursos as $curso) {
@@ -655,28 +658,22 @@ class Index extends Component
                         }
                     }
                 } else {
-                    // verificamos si el curso se aprobo
-                    $matriculaCurso = ModelMatriculaCurso::query()
-                        ->with([
-                            'matricula',
-                            'cursoProgramaPlan' => function ($query) use ($curso) {
-                                $query->with('curso');
-                            }
-                        ])
-                        ->whereHas('matricula', function ($query) use ($alumno) {
-                            $query->where('id_admitido', $alumno->id_admitido);
-                        })
-                        ->whereHas('cursoProgramaPlan', function ($query) use ($curso) {
-                            $query->where('id_curso', $curso->curso->id_curso);
-                        })
-                        ->where('estado', 2) // 0 = aprobado
-                        ->first();
-                    if (!$matriculaCurso) {
-                        $cursosPrematricula->push($curso);
-                    }
+                    $cursosPrematricula->push($curso);
                 }
             }
         }
+
+        // de la lista que ya tenia se retira lo que aprobo y lo que no es de su plan actual
+        ModelPreMatriculaCurso::query()
+            ->where('id_admitido', $alumno->id_admitido)
+            ->where('estado', 1) // 1 = activo
+            ->where(function ($query) use ($alumno, $aprobados) {
+                $query->whereIn('id_curso_programa_plan', $aprobados)
+                    ->orWhereDoesntHave('cursoProgramaPlan', function ($query) use ($alumno) {
+                        $query->where('id_programa_plan', $alumno->programa_proceso->id_programa_plan);
+                    });
+            })
+            ->update(['estado' => 0]);
 
         // verificamos si el alumno tiene cursos de la prematricula
         $tienePreMatricula = ModelPreMatriculaCurso::query()
@@ -725,23 +722,12 @@ class Index extends Component
                 ->where('estado', 0) // 0 = desaprobado
                 ->first();
             if ($prematriculaCurso) {
-                // verificamos si el curso prematriculado con estado 0, esta pendiente de aprobacion
-                $matriculaCurso = ModelMatriculaCurso::query()
-                    ->with([
-                        'matricula',
-                        'cursoProgramaPlan' => function ($query) use ($curso) {
-                            $query->with('curso');
-                        }
-                    ])
-                    ->whereHas('matricula', function ($query) use ($alumno) {
-                        $query->where('id_admitido', $alumno->id_admitido);
-                    })
-                    ->whereHas('cursoProgramaPlan', function ($query) use ($curso) {
-                        $query->where('id_curso_programa_plan', $curso->id_curso_programa_plan);
-                    })
-                    ->where('estado', 1) // 2 = aprobado
+                // verificamos si lo esta llevando: la ultima vez que lo llevo sigue sin nota
+                $matriculaCurso = $this->historial($alumno)
+                    ->where('id_curso_programa_plan', $curso->id_curso_programa_plan)
+                    ->orderBy('id_matricula_curso', 'desc')
                     ->first();
-                if (!$matriculaCurso) {
+                if (!$matriculaCurso || $matriculaCurso->estado != 1) { // 1 = sin nota
                     $prematriculaCurso = new ModelPreMatriculaCurso();
                     $prematriculaCurso->estado = 1; // 1 = activo
                     $prematriculaCurso->id_admitido = $alumno->id_admitido;
@@ -767,6 +753,22 @@ class Index extends Component
                 $prematriculaCurso->save();
             }
         }
+    }
+
+    // cursos que llevo o esta llevando el alumno
+    // lo que dejo sin nota en el proceso del que reingreso no cuenta: ya no lo esta llevando
+    private function historial($alumno)
+    {
+        return ModelMatriculaCurso::query()
+            ->whereHas('matricula', function ($query) use ($alumno) {
+                $query->where('id_admitido', $alumno->id_admitido);
+            })
+            ->where(function ($query) use ($alumno) {
+                $query->where('estado', '<>', 1) // 1 = sin nota
+                    ->orWhereHas('programaProcesoGrupo', function ($query) use ($alumno) {
+                        $query->where('id_programa_proceso', $alumno->id_programa_proceso);
+                    });
+            });
     }
 
     public function cargarCursosPrematriculados($id_ciclo, $id_admitido)
