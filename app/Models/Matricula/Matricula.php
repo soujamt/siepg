@@ -6,6 +6,7 @@ use App\Models\Admitido;
 use App\Models\Matricula\MatriculaCurso;
 use App\Models\MatriculaGestion;
 use App\Models\Pago;
+use App\Models\ProgramaProceso;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -49,5 +50,15 @@ class Matricula extends Model
     public function cursos()
     {
         return $this->hasMany(MatriculaCurso::class, 'id_matricula', 'id_matricula');
+    }
+
+    /** Proceso en el que se hizo. El que reingresó pudo matricularse en procesos distintos. */
+    public function proceso(): ProgramaProceso
+    {
+        $proceso = $this->admitido->id_programa_proceso_antiguo
+            ? $this->cursos->first()?->programaProcesoGrupo?->programa_proceso
+            : null;
+
+        return $proceso ?? $this->admitido->programa_proceso;
     }
 }

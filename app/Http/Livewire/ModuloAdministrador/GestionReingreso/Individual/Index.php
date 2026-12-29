@@ -3,21 +3,24 @@
 namespace App\Http\Livewire\ModuloAdministrador\GestionReingreso\Individual;
 
 use App\Models\Admitido;
-use App\Models\Ciclo;
+use App\Models\ConceptoPago;
 use App\Models\CursoProgramaPlan;
-use App\Models\Matricula;
 use App\Models\Matricula\Matricula as ModelMatricula;
-use App\Models\MatriculaCurso;
 use App\Models\Matricula\MatriculaCurso as ModelMatriculaCurso;
-use App\Models\NotaMatriculaCurso;
 use App\Models\ProgramaPlan;
 use App\Models\ProgramaProceso;
 use App\Models\ProgramaProcesoGrupo;
 use App\Models\Reingreso;
-use App\Models\Retiro;
+use App\Services\Matricula\CuposDeGrupo;
+use App\Services\Reingreso\AvanceCiclos;
+use App\Services\Reingreso\MatriculaReingreso;
+use App\Services\Reingreso\RegistroReingreso;
+use DomainException;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 class Index extends Component
@@ -25,6 +28,13 @@ class Index extends Component
     use WithFileUploads;
     use WithPagination;
     protected $paginationTheme = 'bootstrap'; // tema de paginacion
+
+    // al cambiar un dato se vuelve a elegir lo que depende de el: las notas son de los cursos del proceso elegido
+    private const DEPENDIENTES = [
+        'estudiante' => ['plan', 'proceso', 'grupo', 'selects'],
+        'plan' => ['proceso', 'grupo', 'selects'],
+        'proceso' => ['grupo', 'selects'],
+    ];
 
     public $search = ''; // variable para la busqueda
 
@@ -35,12 +45,11 @@ class Index extends Component
     public $estudiante;
     public $detalle_estudiante;
     public $plan;
-    public $proceso;
+    public $proceso; // id_programa_proceso
     public $grupo;
-    public $notas = [];
-    public $nsp = [];
     public $resolucion;
     public $resolucion_file;
+    public $fecha_limite; // hasta cuando puede matricularse en lo que le falta del ciclo I
 
     public array $selects = [];
 
@@ -53,6 +62,13 @@ class Index extends Component
     protected $queryString = [ // para que la paginacion se mantenga con el buscador
         'search' => ['except' => '', 'as' => 's'],
     ];
+
+    public function updating($propertyName, $value)
+    {
+        if (isset(self::DEPENDIENTES[$propertyName]) && $value != $this->{$propertyName}) {
+            $this->reset(self::DEPENDIENTES[$propertyName]);
+        }
+    }
 
     public function updated($propertyName)
     {
@@ -67,24 +83,31 @@ class Index extends Component
 
         if ($this->paso == 2) {
             $this->validateOnly($propertyName, [
-                // 'notas' => 'required|array|min:1',
-                'notas.*' => 'nullable|numeric|min:0|max:20',
+                'selects.*.nota' => 'nullable|numeric|min:0|max:20',
             ]);
         }
 
         if ($this->paso == 3) {
-            $this->validateOnly($propertyName, [
-                'resolucion' => 'required',
-                'resolucion_file' => 'nullable|file|mimes:pdf|max:10240',
-            ]);
+            $this->validateOnly($propertyName, $this->reglasResolucion(), $this->mensajesFechaLimite());
         }
+    }
 
-        foreach ($this->notas as $key => $nota) {
-            if ($nota == null || $nota == '') {
-                // elimianr la nota del array
-                unset($this->notas[$key]);
-            }
-        }
+    private function reglasResolucion(): array
+    {
+        return [
+            'resolucion' => 'required',
+            'resolucion_file' => 'nullable|file|mimes:pdf|max:10240',
+            'fecha_limite' => $this->avance()->completo(1) ? 'nullable' : 'required|date|after_or_equal:today',
+        ];
+    }
+
+    private function mensajesFechaLimite(): array
+    {
+        return [
+            'fecha_limite.required' => 'Elige hasta cuándo puede matricularse.',
+            'fecha_limite.date' => 'Elige hasta cuándo puede matricularse.',
+            'fecha_limite.after_or_equal' => 'La fecha no puede ser anterior a hoy.',
+        ];
     }
 
     public function modo()
@@ -107,9 +130,10 @@ class Index extends Component
             'plan',
             'proceso',
             'grupo',
-            'notas',
+            'selects',
             'resolucion',
             'resolucion_file',
+            'fecha_limite',
         ]);
     }
 
@@ -135,37 +159,23 @@ class Index extends Component
         }
 
         if ($this->paso == 2) {
+            foreach ($this->cursos() as $curso) {
+                $item = $this->selects[$curso->id_curso_programa_plan] ?? [];
+                $error = null;
 
-            // // validamos si el array selects esta vacio
-            // if (count($this->selects) == 0) {
-            //     $this->dispatchBrowserEvent('alerta-basica', [
-            //         'title' => '¡Error!',
-            //         'text' => 'Debe ingresar al menos una nota, para continuar con el proceso de reingreso.',
-            //         'icon' => 'error',
-            //         'confirmButtonText' => 'Aceptar',
-            //         'color' => 'danger'
-            //     ]);
-            //     return;
-            // }
-
-            // validamos si se selecciono nsp pero sin su fecha de nota
-            $hayNsp = false;
-            foreach ($this->selects as $key => $item) {
-                // verificamos si existe nsp y no tiene fecha de nota en el array
-                if (isset($item['nsp']) && $item['nsp'] == $key && !isset($item['fecha_nota'])) {
-                    $hayNsp = true;
-                    break;
+                // la fecha de la nota es obligatoria en un NSP
+                if (!empty($item['nsp']) && empty($item['fecha_nota'])) {
+                    $error = 'Debe ingresar la fecha de la nota de NSP, para continuar con el proceso de reingreso.';
                 }
-            }
-            if ($hayNsp) {
-                $this->dispatchBrowserEvent('alerta-basica', [
-                    'title' => '¡Error!',
-                    'text' => 'Debe ingresar la fecha de la nota de NSP, para continuar con el proceso de reingreso.',
-                    'icon' => 'error',
-                    'confirmButtonText' => 'Aceptar',
-                    'color' => 'danger'
-                ]);
-                return;
+                // periodo o fecha sin nota: no se sabe si aprobo
+                if (!$this->tieneNota($item) && (filled($item['periodo'] ?? null) || filled($item['fecha_nota'] ?? null))) {
+                    $error = 'Escribe la nota de ' . $curso->curso->curso_nombre . ' o marca NSP.';
+                }
+
+                if ($error) {
+                    $this->alerta('¡Error!', $error, 'error', 'danger');
+                    return;
+                }
             }
 
             $this->validate([
@@ -175,6 +185,8 @@ class Index extends Component
                 'selects.*.fecha_nota' => 'nullable|date',
                 'selects.*.nsp' => 'nullable',
             ]);
+
+            $this->fecha_limite ??= MatriculaReingreso::fechaLimitePorDefecto();
         }
 
         if ($this->paso < $this->total_paso) {
@@ -196,128 +208,90 @@ class Index extends Component
         unset($this->selects[$key]);
     }
 
+    private function tieneNota(array $item): bool
+    {
+        return !empty($item['nsp']) || filled($item['nota'] ?? null);
+    }
+
+    // notas de los cursos del proceso elegido, como las recibe el registro del reingreso
+    private function notas(): array
+    {
+        return collect($this->selects)
+            ->only($this->cursos()->pluck('id_curso_programa_plan'))
+            ->filter(fn ($item) => $this->tieneNota($item))
+            ->map(fn ($item) => [
+                'nota' => (float) ($item['nota'] ?? 0),
+                'nsp' => !empty($item['nsp']),
+                'periodo' => $item['periodo'] ?? null,
+                'fecha' => $item['fecha_nota'] ?? null,
+            ])
+            ->all();
+    }
+
+    private function cursos(): Collection
+    {
+        return CursoProgramaPlan::query()
+            ->with('curso')
+            ->where('id_programa_plan', $this->procesoElegido()?->id_programa_plan)
+            ->get()
+            ->sortBy('curso.curso_codigo');
+    }
+
+    // que cursos ya tiene, contando las notas que se estan escribiendo
+    private function avance(): AvanceCiclos
+    {
+        return new AvanceCiclos($this->estudiante, $this->procesoElegido(), $this->notas());
+    }
+
+    private function procesoElegido(): ?ProgramaProceso
+    {
+        if (!$this->estudiante || !$this->plan || !$this->proceso) {
+            return null;
+        }
+
+        return RegistroReingreso::procesosDestino(Admitido::find($this->estudiante), $this->plan)
+            ->firstWhere('id_programa_proceso', $this->proceso);
+    }
+
+    private function alerta($title, $text, $icon, $color)
+    {
+        $this->dispatchBrowserEvent('alerta-basica', [
+            'title' => $title,
+            'text' => $text,
+            'icon' => $icon,
+            'confirmButtonText' => 'Aceptar',
+            'color' => $color
+        ]);
+    }
+
     public function guardar_reingreso()
     {
-        $this->validate([
-            'resolucion' => 'required',
-            'resolucion_file' => 'nullable|file|mimes:pdf|max:10240',
-        ]);
+        $this->validate($this->reglasResolucion(), $this->mensajesFechaLimite());
 
-        // generar codigo de reingreso
-        $codigo = date('YmdHis');
-        $codigo = 'R' . $codigo . 'I';
-
-        // obtener el estudiante
-        $estudiante = Admitido::find($this->estudiante);
-
-        // obtener el programa del estudiante
-        $programa = ProgramaProceso::join('programa_plan', 'programa_proceso.id_programa_plan', 'programa_plan.id_programa_plan')
-                ->join('programa', 'programa_plan.id_programa', 'programa.id_programa')
-                ->join('plan', 'programa_plan.id_plan', 'plan.id_plan')
-                ->join('admision', 'programa_proceso.id_admision', 'admision.id_admision')
-                ->where('programa.programa_tipo', $estudiante->programa_proceso->programa_plan->programa->programa_tipo)
-                ->where('programa.id_programa', $estudiante->programa_proceso->programa_plan->programa->id_programa)
-                ->where('plan.id_plan', $this->plan)
-                ->where('admision.id_admision', $this->proceso)
-                ->first();
-
-        // registrar reingreso
-        $reingreso = new Reingreso();
-        $reingreso->reingreso_codigo = $codigo;
-        $reingreso->id_admitido = $estudiante->id_admitido;
-        $reingreso->id_programa_proceso = $programa->id_programa_proceso;
-        $reingreso->id_programa_proceso_antiguo = $estudiante->id_programa_proceso;
-        $reingreso->id_tipo_reingreso = 1; // Individual
-        $reingreso->reingreso_resolucion = $this->resolucion;
+        $url = null;
         if ($this->resolucion_file) {
-            $slug_resolucion = Str::slug($this->resolucion);
             $path = 'Posgrado/Reingreso/Resolucion/';
-            $filename = 'reingreso-' . $slug_resolucion . '-' . date('YmdHis') . '.pdf';
-            $nombre_db = $path.$filename;
-            $data = $this->resolucion_file;
-            $data->storeAs($path, $filename, 'files_publico');
-            $reingreso->reingreso_resolucion_url = $nombre_db;
-        }
-        $reingreso->reingreso_fecha_creacion = date('Y-m-d H:i:s');
-        $reingreso->reingreso_estado = 1; // Pendiente
-        $reingreso->save();
-
-        // actualizar programa del admitido (estudiante) y el estado
-        $estudiante->id_programa_proceso_antiguo = $estudiante->id_programa_proceso;
-        $estudiante->save();
-        $estudiante->id_programa_proceso = $programa->id_programa_proceso;
-        $estudiante->admitido_estado = 1;  // 1 = admitido normal | 2 = retirado | 0 = desactivado
-        $estudiante->save();
-
-        // Desactivar el registro de retirado del alumno que esta reingresando
-        $retiro = Retiro::where('id_admitido', $estudiante->id_admitido)->orderBy('id_retiro', 'desc')->first();
-        if ($retiro) {
-            $retiro->retiro_estado = 0;
-            $retiro->save();
+            $filename = 'reingreso-' . Str::slug($this->resolucion) . '-' . date('YmdHis') . '.pdf';
+            $this->resolucion_file->storeAs($path, $filename, 'files_publico');
+            $url = $path . $filename;
         }
 
-        // volvemos a octener el estudiante con su nuevo programa
-        $estudiante = Admitido::find($this->estudiante);
-
-        // guardar las notas de los cursos en una matricula cero (0)
-        // generar codigo de matricula
-        $codigo = 'M' . date('Y') . str_pad(1, 5, "0", STR_PAD_LEFT);
-
-        // obtener el ultimo registro de matricula
-        $matricula = ModelMatricula::orderBy('id_matricula', 'desc')->first();
-
-        if ($matricula) {
-            $codigo = $matricula->codigo;
-            $codigo = substr($codigo, 5);
-            $codigo = (int)$codigo + 1;
-            $codigo = 'M' . date('Y') . str_pad($codigo, 5, "0", STR_PAD_LEFT);
-        } else {
-            $codigo = 'M' . date('Y') . str_pad(1, 5, "0", STR_PAD_LEFT);
-        }
-
-        $grupo = $this->grupo;
-
-        // obtener ultima matricula del admitido
-        $ultimaMatricula = $estudiante->ultimaMatriculaNuevo;
-        if ($ultimaMatricula) {
-            $grupo = obtenerIdGrupoDeMatricula($ultimaMatricula->id_matricula);
-        }
-
-        // verificamos si hay notas seleccionadas
-        if (count($this->selects) > 0) {
-
-            // registrar matricula
-            $matricula = new ModelMatricula();
-            $matricula->id_matricula_gestion = null;
-            $matricula->id_admitido = $estudiante->id_admitido;
-            $matricula->ciclo = 0;
-            $matricula->codigo = $codigo;
-            $matricula->fecha_matricula = date('Y-m-d');
-            $matricula->id_pago = null;
-            $matricula->save();
-
-            // registramos los cursos de la matricula
-            foreach ($this->selects as $key => $item) {
-                // convertimos la nota a float
-                $nota = isset($item['nota']) ? (float)$item['nota'] : 0;
-                $estado = $nota >= 14 ? 2 : 0;
-                if (isset($item['nsp']) && $item['nsp'] == $key) {
-                    $nota = 0;
-                    $estado = 3;
-                }
-                $matriculaCurso = new ModelMatriculaCurso();
-                $matriculaCurso->id_matricula = $matricula->id_matricula;
-                $matriculaCurso->id_curso_programa_plan = $key;
-                $matriculaCurso->id_programa_proceso_grupo = $grupo;
-                $matriculaCurso->id_docente = null;
-                $matriculaCurso->periodo = isset($item['periodo']) ? $item['periodo'] : calcularPeriodo($matricula->id_matricula);
-                $matriculaCurso->nota_promedio_final = $nota;
-                $matriculaCurso->fecha_ingreso_nota = date('Y-m-d');
-                $matriculaCurso->estado = $estado;
-                $matriculaCurso->activo = 0;
-                $matriculaCurso->save();
+        try {
+            $reingreso = RegistroReingreso::guardar(
+                Admitido::findOrFail($this->estudiante),
+                $this->procesoElegido() ?? throw new DomainException('El proceso elegido no es del programa del estudiante.'),
+                (int) $this->grupo,
+                $this->notas(),
+                $this->resolucion,
+                $url,
+                $this->fecha_limite
+            );
+        } catch (DomainException $error) {
+            if ($url) {
+                Storage::disk('files_publico')->delete($url);
             }
-
+            $this->alerta('¡Error!', $error->getMessage(), 'error', 'danger');
+            return;
         }
 
         // cerrar modal
@@ -327,31 +301,136 @@ class Index extends Component
         ]);
 
         // emitir evento para mostrar mensaje de confirmacion
-        $this->dispatchBrowserEvent('alerta-basica', [
-            'title' => '¡Éxito!',
-            'text' => 'Reingreso individual registrado correctamente.',
-            'icon' => 'success',
-            'confirmButtonText' => 'Aceptar',
-            'color' => 'success'
-        ]);
+        $matricula = MatriculaReingreso::de(Admitido::find($reingreso->id_admitido));
+        $this->alerta('¡Éxito!', 'Reingreso registrado. ' . match ($matricula->estado()) {
+            MatriculaReingreso::PENDIENTE => 'El alumno ya puede pagar y matricularse hasta el ' . $matricula->fechaLimite() . '.',
+            MatriculaReingreso::SIN_CURSOS => 'El alumno podrá matricularse cuando el proceso tenga sus cursos del ciclo I.',
+            default => 'No le falta nada del ciclo I.',
+        }, 'success', 'success');
 
         // limpiar variables
         $this->limpiar_modal();
+    }
+
+    public function abrirModalFecha($idReingreso)
+    {
+        $reingreso = Reingreso::findOrFail($idReingreso);
+        $this->id_reingreso = $reingreso->id_reingreso;
+        $this->fecha_limite = $reingreso->reingreso_fecha_limite >= now()->toDateString()
+            ? $reingreso->reingreso_fecha_limite
+            : MatriculaReingreso::fechaLimitePorDefecto();
+        $this->resetErrorBag();
+
+        $this->dispatchBrowserEvent('modal', [
+            'modal' => '#modal_fecha_matricula',
+            'action' => 'show',
+        ]);
+    }
+
+    public function guardarFecha()
+    {
+        $this->validate(['fecha_limite' => 'required|date|after_or_equal:today'], $this->mensajesFechaLimite());
+
+        Reingreso::findOrFail($this->id_reingreso)->update(['reingreso_fecha_limite' => $this->fecha_limite]);
+
+        $this->dispatchBrowserEvent('modal', [
+            'modal' => '#modal_fecha_matricula',
+            'action' => 'hide',
+        ]);
+        $this->alerta('¡Éxito!', 'La fecha se cambió correctamente.', 'success', 'success');
+        $this->reset('id_reingreso', 'fecha_limite');
+    }
+
+    // columna «Matrícula del ciclo I»: solo en los reingresos con grupo guardado, y en el ultimo de cada alumno
+    private function estadoMatricula(Reingreso $reingreso): ?array
+    {
+        $matricula = MatriculaReingreso::de($reingreso->admitido);
+        if ($matricula?->reingreso->id_reingreso !== $reingreso->id_reingreso) {
+            return null;
+        }
+
+        [$color, $texto, $detalle, $cambiaFecha] = match ($matricula->estado()) {
+            MatriculaReingreso::MATRICULADO => ['success', 'Matriculado', '', false],
+            MatriculaReingreso::COMPLETO => ['secondary', 'No le falta nada', '', false],
+            MatriculaReingreso::PENDIENTE => ['warning', 'Pendiente', 'Hasta el ' . $matricula->fechaLimite(), true],
+            MatriculaReingreso::VENCIDA => ['danger', 'Venció', 'El ' . $matricula->fechaLimite(), true],
+            MatriculaReingreso::SIN_FECHA => ['danger', 'Falta la fecha', '', true],
+            MatriculaReingreso::SIN_CURSOS => ['warning', 'Sin cursos', 'Falta cargarlos en su proceso', false],
+        };
+
+        return compact('color', 'texto', 'detalle', 'cambiaFecha');
+    }
+
+    // que hara cuando no le falta nada del ciclo I
+    private function siguienteMatricula(AvanceCiclos $avance): string
+    {
+        $ciclo = $avance->ciclosCompletos() + 1;
+
+        return $ciclo > $this->procesoElegido()->programa_plan->programa->duracion_ciclos
+            ? 'Ya tiene todos los cursos de su plan.'
+            : 'Se matricula cuando abras el ciclo ' . convertirNumeroARomano($ciclo) . ', como siempre.';
+    }
+
+    // lo que pagara el alumno: su matricula y la enseñanza de los cursos que le faltan
+    private function costos(ProgramaProceso $proceso, AvanceCiclos $avance): array
+    {
+        $soles = fn ($monto) => 'S/. ' . number_format($monto, 2, ',', '.');
+        $monto = fn ($concepto) => $soles(ConceptoPago::find($concepto)->concepto_pago_monto);
+        $extemporanea = $monto(MatriculaReingreso::CONCEPTO_EXTEMPORANEA);
+        $fin = date('d/m/Y', strtotime($proceso->admision->admision_fecha_fin_matricula));
+        $creditos = $avance->faltantes(1)->sum('curso.curso_credito');
+
+        return [
+            'matricula' => MatriculaReingreso::conceptoDelProceso($proceso, now()->toDateString()) === MatriculaReingreso::CONCEPTO_MATRICULA
+                ? $monto(MatriculaReingreso::CONCEPTO_MATRICULA) . " hasta el $fin. Después, extemporánea: $extemporanea."
+                : "Extemporánea, $extemporanea. La normal terminó el $fin.",
+            'ensenanza' => $creditos ? $soles(MatriculaReingreso::costoEnseñanza($proceso, $creditos)) . " por $creditos créditos." : null,
+        ];
+    }
+
+    // lo que le queda por llevar del ciclo I segun las notas que se van escribiendo
+    private function resumen(AvanceCiclos $avance): array
+    {
+        $cursos = $avance->cursos(1)->count();
+        $aprobados = $avance->aprobados(1)->count();
+        $llevando = $avance->llevando(1)->count();
+        $faltan = $avance->faltantes(1)->pluck('curso.curso_nombre');
+
+        if (!$cursos) {
+            return ['color' => 'warning', 'titulo' => 'Este proceso todavía no tiene cursos del ciclo I.', 'texto' => 'El alumno podrá matricularse cuando estén cargados.'];
+        }
+
+        $siLleva = $llevando ? ($llevando == 1 ? ' El otro ya lo está llevando.' : " Los otros $llevando ya los está llevando.") : '';
+        if ($faltan->isEmpty()) {
+            return [
+                'color' => 'success',
+                'titulo' => $llevando ? "Aprobó $aprobados de $cursos cursos del ciclo I." : "Aprobó los $cursos cursos del ciclo I.",
+                'texto' => trim($siLleva . ' No le falta nada. ' . $this->siguienteMatricula($avance)),
+            ];
+        }
+        if (!$aprobados && !$llevando) {
+            return ['color' => 'warning', 'titulo' => 'No tiene cursos aprobados.', 'texto' => "Llevará los $cursos del ciclo I."];
+        }
+
+        return [
+            'color' => 'primary',
+            'titulo' => "Aprobó $aprobados de $cursos cursos del ciclo I.",
+            'texto' => ($faltan->count() == 1 ? 'Le falta: ' : 'Le faltan: ') . $faltan->join(', ', ' y ') . '.' . $siLleva,
+        ];
     }
 
     public function render()
     {
         $reingresos = Reingreso::join('admitido', 'reingreso.id_admitido', 'admitido.id_admitido')
             ->join('persona', 'admitido.id_persona', 'persona.id_persona')
-            ->join('programa_proceso', 'admitido.id_programa_proceso', 'programa_proceso.id_programa_proceso')
-            ->join('programa_plan', 'programa_proceso.id_programa_plan', 'programa_plan.id_programa_plan')
-            ->join('programa', 'programa_plan.id_programa', 'programa.id_programa')
+            ->with('admitido.persona', 'programa_proceso.admision', 'programa_proceso.programa_plan.plan', 'programa_proceso.programa_plan.programa')
             ->where(function ($query) {
                 $query->where('reingreso.reingreso_codigo', 'like', '%' . $this->search . '%')
                     ->orWhere('persona.nombre_completo', 'like', '%' . $this->search . '%');
             })
             ->where('reingreso.id_tipo_reingreso', 1) // Individual
             ->orderBy('id_reingreso', 'desc')
+            ->select('reingreso.*')
             ->paginate(20);
 
         $estudiantes = Admitido::join('programa_proceso', 'admitido.id_programa_proceso', 'programa_proceso.id_programa_proceso')
@@ -362,88 +441,40 @@ class Index extends Component
             ->orderBy('persona.nombre_completo', 'asc')
             ->get();
 
-        // obtener planes y proceso
-        if ($this->estudiante) {
-            $estudiante = Admitido::find($this->estudiante);
+        // obtener planes y procesos del programa del estudiante, en cualquier modalidad
+        $planes = $this->estudiante ? ProgramaPlan::join('programa', 'programa_plan.id_programa', 'programa.id_programa')
+            ->join('plan', 'programa_plan.id_plan', 'plan.id_plan')
+            ->orderBy('plan.plan', 'asc')
+            ->select('plan.id_plan', 'plan.plan')
+            ->distinct()
+            ->get() : collect();
+        $procesos = $this->estudiante && $this->plan
+            ? RegistroReingreso::procesosDestino(Admitido::find($this->estudiante), $this->plan)
+            : collect();
 
-            $planes = ProgramaPlan::join('programa', 'programa_plan.id_programa', 'programa.id_programa')
-                ->join('plan', 'programa_plan.id_plan', 'plan.id_plan')
-                ->orderBy('plan.plan', 'asc')
-                ->select('plan.id_plan', 'plan.plan')
-                ->distinct()
-                ->get();
+        // grupos del proceso con sus cupos
+        $proceso_elegido = $procesos->firstWhere('id_programa_proceso', $this->proceso);
+        $cupos = $proceso_elegido ? CuposDeGrupo::libres($proceso_elegido->id_programa_proceso) : [];
+        $grupos = ProgramaProcesoGrupo::whereIn('id_programa_proceso_grupo', array_keys($cupos))->orderBy('grupo_detalle')->get();
 
-            if ($this->plan) {
-                // if ($this->plan == $estudiante->programa_proceso->programa_plan->id_plan) {
-                //     // emitir alerta de que el estudiante no puede reingresar al mismo plan de estudios
-                //     $this->dispatchBrowserEvent('alerta-basica', [
-                //         'title' => '¡Alerta!',
-                //         'text' => 'El estudiante no puede reingresar al mismo plan de estudios',
-                //         'icon' => 'warning',
-                //         'confirmButtonText' => 'Aceptar',
-                //         'color' => 'warning'
-                //     ]);
-                //     $procesos = collect();
-                // } else {
-                    $procesos = ProgramaProceso::join('programa_plan', 'programa_proceso.id_programa_plan', 'programa_plan.id_programa_plan')
-                        ->join('programa', 'programa_plan.id_programa', 'programa.id_programa')
-                        ->join('plan', 'programa_plan.id_plan', 'plan.id_plan')
-                        ->join('admision', 'programa_proceso.id_admision', 'admision.id_admision')
-                        ->where('programa.programa_tipo', $estudiante->programa_proceso->programa_plan->programa->programa_tipo)
-                        ->where('plan.id_plan', $this->plan)
-                        ->orderBy('admision.admision', 'asc')
-                        ->select('admision.id_admision', 'admision.admision')
-                        ->distinct()
-                        ->get();
-                // }
-            } else {
-                $procesos = collect();
-            }
-        } else {
-            $planes = collect();
-            $procesos = collect();
-        }
-
-        // cargar los cursos del nuevo plan de estudios
-        if ($this->proceso) {
-            $programa = ProgramaProceso::join('programa_plan', 'programa_proceso.id_programa_plan', 'programa_plan.id_programa_plan')
-                ->join('programa', 'programa_plan.id_programa', 'programa.id_programa')
-                ->join('plan', 'programa_plan.id_plan', 'plan.id_plan')
-                ->join('admision', 'programa_proceso.id_admision', 'admision.id_admision')
-                ->where('programa.programa_tipo', $estudiante->programa_proceso->programa_plan->programa->programa_tipo)
-                ->where('plan.id_plan', $this->plan)
-                ->where('admision.id_admision', $this->proceso)
-                ->where('programa.id_programa', $estudiante->programa_proceso->programa_plan->programa->id_programa)
-                ->first();
-            if ($programa) {
-                $cursos = CursoProgramaPlan::join('curso', 'curso_programa_plan.id_curso', 'curso.id_curso')
-                    ->where('curso_programa_plan.id_programa_plan', $programa->id_programa_plan)
-                    ->orderBy('curso.curso_codigo', 'asc')
-                    ->orderBy('curso.id_ciclo', 'asc')
-                    ->get();
-                $ciclos = $cursos->unique('id_ciclo')->pluck('id_ciclo');
-                $grupos = ProgramaProcesoGrupo::where('id_programa_proceso', $programa->id_programa_proceso)->get();
-            } else {
-                $cursos = collect();
-                $ciclos = collect();
-                $grupos = collect();
-            }
-        } else {
-            $cursos = collect();
-            $ciclos = collect();
-            $grupos = collect();
-        }
-
-
+        // cursos del proceso y lo que le falta del ciclo I
+        $avance = $proceso_elegido && $this->paso > 1 ? $this->avance() : null;
 
         return view('livewire.modulo-administrador.gestion-reingreso.individual.index', [
             'reingresos' => $reingresos,
+            'reingreso_fecha' => Reingreso::find($this->id_reingreso),
+            'estados_matricula' => $reingresos->mapWithKeys(fn ($reingreso) => [$reingreso->id_reingreso => $this->estadoMatricula($reingreso)]),
             'estudiantes' => $estudiantes,
             'planes' => $planes,
             'procesos' => $procesos,
-            'cursos' => $cursos,
-            'ciclos' => $ciclos,
+            'proceso_elegido' => $proceso_elegido,
             'grupos' => $grupos,
+            'cupos' => $cupos,
+            'cursos' => $this->paso == 2 ? $this->cursos() : collect(),
+            'avance' => $avance,
+            'resumen' => $avance ? $this->resumen($avance) : null,
+            'siguiente_matricula' => $avance ? $this->siguienteMatricula($avance) : null,
+            'costos' => $avance ? $this->costos($proceso_elegido, $avance) : null,
         ]);
     }
 

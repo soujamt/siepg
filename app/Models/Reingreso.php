@@ -17,10 +17,12 @@ class Reingreso extends Model
         'id_admitido',
         'id_programa_proceso',
         'id_programa_proceso_antiguo',
+        'id_programa_proceso_grupo',
         'id_tipo_reingreso',
         'reingreso_resolucion',
         'reingreso_resolucion_url',
         'reingreso_fecha_creacion',
+        'reingreso_fecha_limite',
         'reingreso_estado',
     ];
 
@@ -42,6 +44,12 @@ class Reingreso extends Model
     public function programa_proceso_antiguo(): BelongsTo
     {
         return $this->belongsTo(ProgramaProceso::class, 'id_programa_proceso_antiguo', 'id_programa_proceso');
+    }
+
+    // grupo que eligió Posgrado; null en los reingresos anteriores a este dato
+    public function programa_proceso_grupo(): BelongsTo
+    {
+        return $this->belongsTo(ProgramaProcesoGrupo::class, 'id_programa_proceso_grupo', 'id_programa_proceso_grupo');
     }
 
     // tipo reingreso

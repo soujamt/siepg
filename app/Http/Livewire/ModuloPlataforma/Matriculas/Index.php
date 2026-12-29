@@ -27,6 +27,9 @@ use App\Models\Matricula\PreMatriculaCurso as ModelPreMatriculaCurso;
 use App\Models\MatriculaGestion;
 use App\Models\Programa;
 use App\Models\ProgramaProceso;
+use App\Services\Reingreso\AvisoReingreso;
+use App\Services\Reingreso\MatriculaReingreso;
+use DomainException;
 use Illuminate\Support\Facades\DB;
 
 class Index extends Component
@@ -85,12 +88,22 @@ class Index extends Component
         $this->cursosPrematriculados = collect();
     }
 
+    // reingresante que ahora puede matricularse en lo que le falta del ciclo I, con el plazo que le dio Posgrado
+    private function reingresoHabilitado(): ?MatriculaReingreso
+    {
+        $reingreso = MatriculaReingreso::de($this->alumno);
+
+        return $reingreso?->habilitada() ? $reingreso : null;
+    }
+
     public function abrir_modal()
     {
-        if (!$this->gestion) {
+        $reingreso = $this->reingresoHabilitado();
+
+        if (!$this->gestion && !$reingreso) {
             $this->dispatchBrowserEvent('alerta_generar_matricula', [
                 'title' => '¡Error!',
-                'text' => 'No existe una matrícula activa en estos momentos.',
+                'text' => MatriculaReingreso::de($this->alumno)?->impedimento() ?? 'No existe una matrícula activa en estos momentos.',
                 'icon' => 'error',
                 'confirmButtonText' => 'Aceptar',
                 'color' => 'danger'
@@ -99,7 +112,7 @@ class Index extends Component
         }
 
         // verificamos si estamos en fechas de matricula
-        if (!$this->verificarFechasMatriculaGestion($this->gestion)) {
+        if (!$reingreso && !$this->verificarFechasMatriculaGestion($this->gestion)) {
             $this->dispatchBrowserEvent('alerta_generar_matricula', [
                 'title' => '¡Error!',
                 'text' => 'No se encuentra en fechas de matrícula.',
@@ -124,6 +137,17 @@ class Index extends Component
             return;
         }
 
+        // el que reingreso solo lleva lo que le falta: ya viene marcado, con su pago
+        if ($reingreso) {
+            $this->limpiar_modal();
+            $pagos = $reingreso->pagosValidados();
+            $this->check_pago = $pagos->count() == 1 ? [(string) $pagos->first()->id_pago] : [];
+            $this->check_cursos = $reingreso->faltantes()->map(fn ($curso) => (string) $curso->id_curso_programa_plan)->all();
+            $this->creditosSeleccionados = $reingreso->faltantes()->sum('curso.curso_credito');
+            $this->dispatchBrowserEvent('modal_matricula', ['action' => 'show']);
+            return;
+        }
+
         // generamos la prematricula
         $this->generarPrematricula($this->id_ciclo, $this->alumno);
 
@@ -136,16 +160,14 @@ class Index extends Component
 
     public function alerta_generar_matricula()
     {
-        // validamos el formulario
-        $matriculasCount = $this->alumno->matriculas()
-            ->where('estado', 1)
-            ->count();
-
-        $this->validate([
-            'grupo' => $matriculasCount == 0 ? 'required|numeric' : 'nullable|numeric',
-            'check_pago' => 'required|array|min:1|max:1',
-            'check_cursos' => 'required|array|min:1',
-        ]);
+        // validamos el formulario; al que reingreso se le avisa abajo que le falta marcar
+        if (!$this->reingresoHabilitado()) {
+            $this->validate([
+                'grupo' => $this->eligeGrupo() ? 'required|numeric' : 'nullable|numeric',
+                'check_pago' => 'required|array|min:1|max:1',
+                'check_cursos' => 'required|array|min:1',
+            ]);
+        }
 
         if (count($this->check_cursos) == 0) {
             $this->dispatchBrowserEvent('alerta_generar_matricula', [
@@ -202,8 +224,46 @@ class Index extends Component
         ]);
     }
 
+    // el grupo se elige en la primera matricula; el que reingreso ya lo tiene asignado
+    private function eligeGrupo(): bool
+    {
+        return !MatriculaReingreso::de($this->alumno) && $this->alumno->matriculas()->where('estado', 1)->count() == 0;
+    }
+
+    private function matricular_reingresante(MatriculaReingreso $reingreso)
+    {
+        try {
+            $reingreso->matricular($this->check_cursos, (int) ($this->check_pago[0] ?? 0));
+        } catch (DomainException $error) {
+            $this->dispatchBrowserEvent('alerta_generar_matricula', [
+                'title' => '¡Error!',
+                'text' => $error->getMessage(),
+                'icon' => 'error',
+                'confirmButtonText' => 'Aceptar',
+                'color' => 'danger'
+            ]);
+            return;
+        }
+
+        $this->dispatchBrowserEvent('alerta_generar_matricula', [
+            'title' => '¡Éxito!',
+            'text' => 'Se ha generado su matrícula correctamente',
+            'icon' => 'success',
+            'confirmButtonText' => 'Aceptar',
+            'color' => 'success'
+        ]);
+        $this->dispatchBrowserEvent('modal_matricula', ['action' => 'hide']);
+        $this->limpiar_modal();
+        $this->emit('actualizar_sidebar'); // recien aparece su estado de cuenta
+    }
+
     public function generar_matricula()
     {
+        $reingreso = MatriculaReingreso::de($this->alumno);
+        if ($reingreso && ($reingreso->habilitada() || !$this->gestion)) {
+            return $this->matricular_reingresante($reingreso);
+        }
+
         // buscamos el grupo
         $grupo = $this->grupo;
 
@@ -236,6 +296,11 @@ class Index extends Component
                 $curso->activo = 0;
                 $curso->save();
             }
+        }
+
+        // el que reingreso sigue en el grupo que le asigno Posgrado
+        if ($reingreso) {
+            $grupo = $reingreso->reingreso->id_programa_proceso_grupo;
         }
 
         // registrar matricula
@@ -305,28 +370,29 @@ class Index extends Component
             ->with('programaProcesoGrupo')
             ->get();
 
+        $proceso = $matricula->proceso();
         $programa = null;
         $subprograma = null;
         $mencion = null;
-        if ($admitido->programa_proceso->programa_plan->programa->mencion == null) {
-            $programa = $admitido->programa_proceso->programa_plan->programa->programa;
-            $subprograma = $admitido->programa_proceso->programa_plan->programa->subprograma;
+        if ($proceso->programa_plan->programa->mencion == null) {
+            $programa = $proceso->programa_plan->programa->programa;
+            $subprograma = $proceso->programa_plan->programa->subprograma;
             $mencion = null;
         } else {
-            $programa = $admitido->programa_proceso->programa_plan->programa->programa;
-            $subprograma = $admitido->programa_proceso->programa_plan->programa->subprograma;
-            $mencion = $admitido->programa_proceso->programa_plan->programa->mencion;
+            $programa = $proceso->programa_plan->programa->programa;
+            $subprograma = $proceso->programa_plan->programa->subprograma;
+            $mencion = $proceso->programa_plan->programa->mencion;
         }
         $fecha = date('d/m/Y', strtotime($pago->pago_fecha));
         $numero_operacion = $pago->pago_operacion;
-        $plan = $admitido->programa_proceso->programa_plan->plan->plan;
+        $plan = $proceso->programa_plan->plan->plan;
         $codigo = $admitido->admitido_codigo;
         $nombre = $admitido->persona->nombre_completo;
         $domicilio = $admitido->persona->direccion;
         $celular = $admitido->persona->celular;
         $grupo = obtenerGrupoDeMatricula($matricula->id_matricula);
-        $admision = $admitido->programa_proceso->admision->admision;
-        $modalidad = $admitido->programa_proceso->programa_plan->programa->id_modalidad == 1 ? 'PRESENCIAL' : 'DISTANCIA';
+        $admision = $proceso->admision->admision;
+        $modalidad = $proceso->programa_plan->programa->id_modalidad == 1 ? 'PRESENCIAL' : 'DISTANCIA';
         $data = [
             'programa' => $programa,
             'subprograma' => $subprograma,
@@ -368,11 +434,16 @@ class Index extends Component
             ->where('id_programa_proceso', $this->alumno->id_programa_proceso)
             ->get();
 
+        // la de las notas convalidadas en un reingreso no tiene pago ni ficha: no es una matricula que haya hecho el alumno
         $matriculas = $this->alumno->matriculas()
             ->where('estado', 1)
+            ->whereNotNull('id_pago')
             ->get();
 
-        $pagos = Pago::query()
+        $reingreso = MatriculaReingreso::de($this->alumno);
+        $soloLoQueFalta = $reingreso && $reingreso->habilitada();
+
+        $pagos = $soloLoQueFalta ? $reingreso->pagosValidados() : Pago::query()
             ->where('pago_documento', $this->alumno->persona->numero_documento)
             ->where('pago_estado', 1)
             ->where('pago_verificacion', 2)
@@ -388,7 +459,12 @@ class Index extends Component
         return view('livewire.modulo-plataforma.matriculas.index', [
             'pagos' => $pagos,
             'grupos' => $grupos,
-            'matriculas' => $matriculas
+            'matriculas' => $matriculas,
+            'elige_grupo' => $this->eligeGrupo(),
+            'cursos_a_matricular' => $soloLoQueFalta ? $reingreso->faltantes() : $this->cursosPrematriculados->map(fn ($curso) => $curso->cursoProgramaPlan),
+            'reingreso' => $reingreso,
+            'solo_lo_que_falta' => $soloLoQueFalta,
+            'aviso_reingreso' => $reingreso ? AvisoReingreso::enMatricula($reingreso) : null,
         ]);
     }
 
@@ -414,6 +490,9 @@ class Index extends Component
         $totalCiclos = $programa->duracion_ciclos;
         $this->id_ciclo = $this->id_ciclo + 1;
         $this->id_ciclo = $this->id_ciclo > $totalCiclos ? $totalCiclos : $this->id_ciclo;
+
+        // al que reingreso le toca el ciclo que no tiene completo
+        $this->id_ciclo = MatriculaReingreso::de($this->alumno)?->siguienteCiclo() ?? $this->id_ciclo;
 
         // primero verificamos si hay una gestion de matricula activa
         $this->gestion = MatriculaGestion::query()

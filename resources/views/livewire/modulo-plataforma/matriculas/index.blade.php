@@ -36,23 +36,31 @@
         <div id="kt_app_content_container" class="app-container container-fluid">
             <div class="row mb-5 mb-xl-10">
                 <div class="col-md-12 mb-md-5 mb-xl-10">
+                    @include('modulo-plataforma.reingreso.aviso', ['aviso' => $aviso_reingreso])
                     @if ( $matriculas->count() > 0 )
-                        {{-- alerta  --}}
-                        <div
-                            class="alert bg-light-primary border border-3 border-primary d-flex align-items-center p-5 mb-5">
-                            <i class="ki-duotone ki-information-5 fs-2qx me-4 text-primary">
-                                <i class="path1"></i>
-                                <i class="path2"></i>
-                                <i class="path3"></i>
-                            </i>
-                            <div class="d-flex flex-column">
-                                <span class="fw-bold fs-5">
-                                    Recuerde que solo puede generar su matricula una vez haya terminado de pagar el monton total de su costo por enseñanza.
-                                </span>
+                        {{-- alerta: no va junto al aviso del que reingreso, porque a el no se le pide pagar antes su enseñanza anterior  --}}
+                        @if (!$aviso_reingreso)
+                            <div
+                                class="alert bg-light-primary border border-3 border-primary d-flex align-items-center p-5 mb-5">
+                                <i class="ki-duotone ki-information-5 fs-2qx me-4 text-primary">
+                                    <i class="path1"></i>
+                                    <i class="path2"></i>
+                                    <i class="path3"></i>
+                                </i>
+                                <div class="d-flex flex-column">
+                                    <span class="fw-bold fs-5">
+                                        Recuerde que solo puede generar su matricula una vez haya terminado de pagar el monton total de su costo por enseñanza.
+                                    </span>
+                                </div>
                             </div>
-                        </div>
+                        @endif
                         {{-- lista de matriculas registradas --}}
                         @foreach ($matriculas as $item)
+                            @php
+                                // el que reingreso pudo matricularse en procesos distintos: cada matricula muestra el suyo
+                                $curso_reingreso = $alumno->id_programa_proceso_antiguo ? $item->cursos->first() : null;
+                                $proceso_matricula = $item->proceso();
+                            @endphp
                             <div wire:ignore.self class="accordion shadow rounded rounded-3 hover-elevate-up mb-5" id="acordion_ciclos_{{ $item->id_matricula }}">
                                 <div class="accordion-item">
                                     <h2 class="accordion-header" id="acordion_ciclos_{{ $item->id_matricula }}_header_{{ $item->id_matricula }}">
@@ -87,7 +95,7 @@
                                                         </div>
                                                         <div class="col-7 col-md-8">
                                                             <span class="fw-bold text-gray-800">
-                                                                {{ $item->admitido->programa_proceso->admision->admision_año }} - {{ $loop->iteration }}
+                                                                {{ $curso_reingreso->periodo ?? $proceso_matricula->admision->admision_año . ' - ' . $loop->iteration }}
                                                             </span>
                                                         </div>
                                                     </div>
@@ -106,7 +114,7 @@
                                                         </div>
                                                         <div class="col-7 col-md-8">
                                                             <span class="fw-bold text-gray-800">
-                                                                @if ($item->admitido->programa_proceso->programa_plan->programa->id_modalidad == 1)
+                                                                @if ($proceso_matricula->programa_plan->programa->id_modalidad == 1)
                                                                     PRESENCIAL
                                                                 @else
                                                                     DISTANCIA
@@ -115,6 +123,46 @@
                                                         </div>
                                                     </div>
                                                 </div>
+                                                @if ($curso_reingreso)
+                                                    <div class="col-12">
+                                                        <div class="row">
+                                                            <div class="col-4 col-md-3">
+                                                                <span>
+                                                                    Cursos
+                                                                </span>
+                                                            </div>
+                                                            <div class="col-1">
+                                                                <span>
+                                                                    :
+                                                                </span>
+                                                            </div>
+                                                            <div class="col-7 col-md-8">
+                                                                <span class="fw-bold text-gray-800">
+                                                                    {{ $item->cursos->pluck('cursoProgramaPlan.curso.curso_nombre')->join(', ', ' y ') }}
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                    <div class="col-12">
+                                                        <div class="row">
+                                                            <div class="col-4 col-md-3">
+                                                                <span>
+                                                                    Grupo
+                                                                </span>
+                                                            </div>
+                                                            <div class="col-1">
+                                                                <span>
+                                                                    :
+                                                                </span>
+                                                            </div>
+                                                            <div class="col-7 col-md-8">
+                                                                <span class="fw-bold text-gray-800">
+                                                                    GRUPO {{ $curso_reingreso->programaProcesoGrupo->grupo_detalle }}
+                                                                </span>
+                                                            </div>
+                                                        </div>
+                                                    </div>
+                                                @endif
                                                 <div class="col-12">
                                                     <div class="row">
                                                         <div class="col-4 col-md-3">
@@ -196,21 +244,32 @@
                 <div class="modal-body">
                     <form autocomplete="off" class="row g-3">
                         <!-- alerta -->
-                        <div class="col-12">
-                            <div class="alert bg-light-primary border border-3 border-primary d-flex align-items-center p-5">
-                                <i class="ki-duotone ki-information-5 fs-2qx me-4 text-primary">
-                                    <i class="path1"></i>
-                                    <i class="path2"></i>
-                                    <i class="path3"></i>
-                                </i>
-                                <div class="d-flex flex-column">
-                                    <span class="fw-bold fs-5">
-                                        Recuerde que tiene un maximo de <b>22</b> creditos para matricularse.
-                                    </span>
+                        @if (!$solo_lo_que_falta)
+                            <div class="col-12">
+                                <div class="alert bg-light-primary border border-3 border-primary d-flex align-items-center p-5">
+                                    <i class="ki-duotone ki-information-5 fs-2qx me-4 text-primary">
+                                        <i class="path1"></i>
+                                        <i class="path2"></i>
+                                        <i class="path3"></i>
+                                    </i>
+                                    <div class="d-flex flex-column">
+                                        <span class="fw-bold fs-5">
+                                            Recuerde que tiene un maximo de <b>22</b> creditos para matricularse.
+                                        </span>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
-                        @if ($matriculas->count() == 0)
+                        @endif
+                        @if ($reingreso)
+                            {{-- el grupo lo eligio Posgrado al registrar el reingreso --}}
+                            <div class="col-md-12">
+                                <label for="grupo_reingreso" class="form-label">
+                                    Grupo
+                                </label>
+                                <input type="text" class="form-control" id="grupo_reingreso" value="GRUPO {{ $reingreso->reingreso->programa_proceso_grupo->grupo_detalle }}" disabled />
+                            </div>
+                        @endif
+                        @if ($elige_grupo)
                             @if ($grupos->count() > 0)
                                 <div class="col-md-12">
                                     <label for="grupo" class="required form-label">
@@ -305,21 +364,23 @@
                             </div>
                         </div>
                         <!-- alerta -->
-                        <div class="col-12">
-                            <div class="alert bg-light-warning border border-3 border-warning d-flex align-items-center p-5 mb-0 mt-2">
-                                <i class="ki-duotone ki-information-5 fs-2qx me-4 text-warning">
-                                    <i class="path1"></i>
-                                    <i class="path2"></i>
-                                    <i class="path3"></i>
-                                </i>
-                                <div class="d-flex flex-column">
-                                    <span class="fw-bold fs-5">
-                                        Si tienes cursos pendientes o no aprobados (NSP), es posible que no estén disponibles para matrícula en este periodo.
-                                        Por favor, consulta con el administrador del sistema para más información.
-                                    </span>
+                        @if (!$solo_lo_que_falta)
+                            <div class="col-12">
+                                <div class="alert bg-light-warning border border-3 border-warning d-flex align-items-center p-5 mb-0 mt-2">
+                                    <i class="ki-duotone ki-information-5 fs-2qx me-4 text-warning">
+                                        <i class="path1"></i>
+                                        <i class="path2"></i>
+                                        <i class="path3"></i>
+                                    </i>
+                                    <div class="d-flex flex-column">
+                                        <span class="fw-bold fs-5">
+                                            Si tienes cursos pendientes o no aprobados (NSP), es posible que no estén disponibles para matrícula en este periodo.
+                                            Por favor, consulta con el administrador del sistema para más información.
+                                        </span>
+                                    </div>
                                 </div>
                             </div>
-                        </div>
+                        @endif
                         <div class="col-12">
                             <div class="d-flex justify-content-between">
                                 <label for="pagos" class="required form-label">
@@ -342,22 +403,22 @@
                                         </tr>
                                     </thead>
                                     <tbody class="fw-semibold text-gray-700">
-                                        @forelse ($cursosPrematriculados as $item)
+                                        @forelse ($cursos_a_matricular as $item)
                                             <tr class="fs-6 text-gray-700 fw-semibold">
                                                 <td>
-                                                    {{ $item->cursoProgramaPlan->curso->curso_codigo }}
+                                                    {{ $item->curso->curso_codigo }}
                                                 </td>
                                                 <td>
-                                                    {{ $item->cursoProgramaPlan->curso->curso_nombre }}
+                                                    {{ $item->curso->curso_nombre }}
                                                 </td>
                                                 <td align="center">
                                                     {{ calcularCantidadVecesLlevaCurso($alumno->id_admitido, $item->id_curso_programa_plan) }}
                                                 </td>
                                                 <td align="center">
-                                                    {{ $item->cursoProgramaPlan->curso->curso_credito }}
+                                                    {{ $item->curso->curso_credito }}
                                                 </td>
                                                 <td align="center">
-                                                    CICLO {{ $item->cursoProgramaPlan->curso->ciclo->ciclo }}
+                                                    CICLO {{ $item->curso->ciclo->ciclo }}
                                                 </td>
                                                 <td class="text-end">
                                                     <div class="form-check">

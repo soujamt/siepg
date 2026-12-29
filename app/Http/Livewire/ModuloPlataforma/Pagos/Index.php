@@ -18,6 +18,8 @@ use App\Models\PagoObservacion;
 use App\Models\Persona;
 use App\Models\ProgramaProceso;
 use App\Models\ProgramaProcesoGrupo;
+use App\Services\Reingreso\AvisoReingreso;
+use App\Services\Reingreso\MatriculaReingreso;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
@@ -295,6 +297,31 @@ class Index extends Component
                 }
             }
 
+            // el reingresante paga la matricula de lo que le falta del ciclo I con su propio plazo, no con la gestion de matricula
+            $reingreso = $this->reingresoConPlazoPropio();
+            if ($reingreso && in_array($this->concepto_pago, [3, 4, 5, 6])) {
+                $error = null;
+                if (!$reingreso->habilitada()) {
+                    $error = AvisoReingreso::notaConcepto($reingreso) ?? $reingreso->impedimento();
+                } else if (!$reingreso->conceptosHabilitados()) {
+                    $error = AvisoReingreso::notaConcepto($reingreso);
+                } else if (!in_array($reingreso->conceptoSegunFecha($this->fecha_pago), $reingreso->conceptosHabilitados())) {
+                    $error = 'Revisa la fecha de pago: tu matrícula va con un pago nuevo.';
+                } else if ($this->concepto_pago != $reingreso->conceptoSegunFecha($this->fecha_pago)) {
+                    $error = 'El concepto de pago seleccionado no corresponde a la fecha de pago, por favor seleccione el concepto de pago correcto.';
+                }
+                if ($error) {
+                    $this->dispatchBrowserEvent('alerta_pago_plataforma', [
+                        'title' => '¡Error!',
+                        'text' => $error,
+                        'icon' => 'error',
+                        'confirmButtonText' => 'Aceptar',
+                        'color' => 'danger'
+                    ]);
+                    return;
+                }
+            }
+
             // validamos si el admitido tiene no tiene un proceso antiguo y validar constancia de ingreso
             $persona = Persona::where('numero_documento', $this->documento_identidad)->first();
             $admitido = Admitido::where('id_persona', $persona->id_persona)->orderBy('id_admitido', 'desc')->first();
@@ -395,7 +422,7 @@ class Index extends Component
             }
 
             // validamos si el monto de pago pertenece a la matricula extemporanea de acuerdo a las fechas establecidas en la gestion de matricula
-            $matriculaGestion = $this->getMatriculaGestion($admitido->id_admitido);
+            $matriculaGestion = $reingreso ? null : $this->getMatriculaGestion($admitido->id_admitido);
             if ($this->concepto_pago == 3 || $this->concepto_pago == 5) {
                 if ($matriculaGestion) {
                     $fechaInicio = $matriculaGestion->matricula_gestion_fecha_inicio;
@@ -604,6 +631,15 @@ class Index extends Component
 
             // registrar tipo de pago
             $this->registrar_tipo_pago($pago->id_pago);
+
+            // emitir alerta de exito
+            $this->dispatchBrowserEvent('alerta_pago_plataforma', [
+                'title' => '¡Éxito!',
+                'text' => 'Tu pago se registró. Contabilidad lo va a revisar.',
+                'icon' => 'success',
+                'confirmButtonText' => 'Aceptar',
+                'color' => 'success'
+            ]);
         } else {
             $pago = Pago::find($this->id_pago);
             $pago->pago_documento = $this->documento_identidad;
@@ -715,7 +751,7 @@ class Index extends Component
         // si el pago es de concepto de mensualidad
         if ($pago->id_concepto_pago == 7) {
             // buscar la matricula del admitido
-            $matricula = $this->admitido->ultimaMatriculaNuevo;
+            $matricula = obtenerMatriculaVigente($this->admitido);
             // registrar mensualidad
             $mensualidad = new Mensualidad();
             $mensualidad->id_matricula = $matricula->id_matricula;
@@ -755,6 +791,13 @@ class Index extends Component
 
         $matricula_count = $this->admitido ? $this->admitido->matriculas()->where('estado', 1)->count() : 0;
 
+        // el que reingreso recien paga su enseñanza cuando se matricula en el nuevo proceso
+        $reingreso = MatriculaReingreso::de($this->admitido);
+        if ($reingreso && !$reingreso->matriculaVigente()) {
+            $matricula_count = 0;
+        }
+        $reingresoConPlazoPropio = $this->reingresoConPlazoPropio();
+
         if ($admision) {
             $constancia_ingreso = ConstanciaIngreso::where('id_admitido', $this->admitido->id_admitido)->first(); // constancia de ingreso del usuario logueado
         } else {
@@ -783,7 +826,22 @@ class Index extends Component
             'deuda' => $deuda,
             'es_ingresante' => $es_ingresante,
             'verificar_fecha_matricula_ingresantes' => $verificar_fecha_matricula_ingresantes,
+            'aviso_reingreso' => $reingreso ? AvisoReingreso::enPagos($reingreso) : null,
+            'conceptos_reingreso' => $reingresoConPlazoPropio?->conceptosHabilitados(),
+            'nota_concepto' => $reingresoConPlazoPropio ? AvisoReingreso::notaConcepto($reingresoConPlazoPropio) : null,
         ]);
+    }
+
+    // reingresante que se matricula en lo que le falta del ciclo I con el plazo que le dio Posgrado.
+    // null si no reingreso o si le toca una gestion de matricula abierta, como a todos
+    private function reingresoConPlazoPropio(): ?MatriculaReingreso
+    {
+        $reingreso = MatriculaReingreso::de($this->admitido);
+        if (!$reingreso || (!$reingreso->habilitada() && $this->verificarSiHayMatriculaActiva($this->admitido->id_admitido))) {
+            return null;
+        }
+
+        return $reingreso;
     }
 
     public function getMatriculaGestion($id_admitido)

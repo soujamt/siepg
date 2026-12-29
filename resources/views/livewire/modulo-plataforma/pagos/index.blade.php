@@ -37,6 +37,7 @@
                             </span>
                         </div>
                     </div>
+                    @include('modulo-plataforma.reingreso.aviso', ['aviso' => $aviso_reingreso])
                     {{-- header de la tabla --}}
                     <div class="card p-4 mb-5">
                         <div class="d-flex flex-column flex-md-row align-items-center w-100">
@@ -299,7 +300,10 @@
                                 <option value="{{ $item->id_concepto_pago }}"
                                     @if($item->id_concepto_pago == 1 || $item->id_concepto_pago == 8) disabled @endif
                                     @if($constancia_ingreso && $item->id_concepto_pago == 2) disabled @endif
-                                    @if ($es_ingresante)
+                                    @if ($conceptos_reingreso !== null)
+                                        {{-- el que reingreso solo puede elegir el concepto de matricula que le toca --}}
+                                        @if (in_array($item->id_concepto_pago, [3, 4, 5, 6]) && !in_array($item->id_concepto_pago, $conceptos_reingreso)) disabled @endif
+                                    @elseif ($es_ingresante)
                                         {{-- la constancia de ingreso se paga antes de que abra la matricula --}}
                                         @if (!$verificar_fecha_matricula_ingresantes && $item->id_concepto_pago != 2) disabled @endif
                                     @else
@@ -315,6 +319,11 @@
                                 </option>
                                 @endforeach
                             </select>
+                            @if ($nota_concepto && $modo == 'create')
+                                <span class="form-text text-muted mt-2">
+                                    {{ $nota_concepto }}
+                                </span>
+                            @endif
                             @error('concepto_pago')
                                 <span class="text-danger">{{ $message }}</span>
                             @enderror

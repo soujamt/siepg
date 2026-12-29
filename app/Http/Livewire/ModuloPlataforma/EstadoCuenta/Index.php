@@ -8,6 +8,8 @@ use App\Models\Matricula\Matricula;
 use App\Models\Matricula\MatriculaCurso;
 use App\Models\Mensualidad;
 use App\Models\Persona;
+use App\Services\Reingreso\AvisoReingreso;
+use App\Services\Reingreso\MatriculaReingreso;
 use Livewire\Component;
 use Livewire\WithPagination;
 
@@ -46,7 +48,7 @@ class Index extends Component
         }
 
         // asuganamos la ultima matricula al filtro
-        $this->filtro_matricula = $this->admitido->ultimaMatriculaNuevo->id_matricula ?? null;
+        $this->filtro_matricula = obtenerMatriculaVigente($this->admitido)->id_matricula ?? null;
         $this->data_matricula = $this->filtro_matricula;
 
         // buscar cursos de la ultima matricula
@@ -122,6 +124,8 @@ class Index extends Component
 
         $deuda = $monto_total - $monto_pagado;
 
+        $reingreso = MatriculaReingreso::de($this->admitido);
+
         // buscar matriculas del admitido
         $matriculas = Matricula::where('id_admitido', $this->admitido->id_admitido)->orderBy('id_matricula', 'asc')->get();
 
@@ -130,7 +134,8 @@ class Index extends Component
             'monto_total' => $monto_total,
             'monto_pagado' => $monto_pagado,
             'deuda' => $deuda,
-            'matriculas' => $matriculas
+            'matriculas' => $matriculas,
+            'nota_reingreso' => $reingreso ? AvisoReingreso::enEstadoDeCuenta($reingreso) : null,
         ]);
     }
 }

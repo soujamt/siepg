@@ -15,6 +15,7 @@ use App\Models\Matricula\Matricula as ModelMatricula;
 use App\Models\Matricula\MatriculaCurso as ModelMatriculaCurso;
 use App\Models\Reincorporacion;
 use App\Models\Reingreso;
+use App\Services\Reingreso\MatriculaReingreso;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -639,6 +640,14 @@ function dataPagoMatricula($id_admitido, $id_matricula = null)
     ];
 }
 
+// matricula por la que el estudiante paga su enseñanza: la ultima, o la del proceso al que reingreso
+function obtenerMatriculaVigente($admitido)
+{
+    $reingreso = MatriculaReingreso::de($admitido);
+
+    return $reingreso ? $reingreso->matriculaVigente() : $admitido->ultimaMatriculaNuevo;
+}
+
 function calcularMontoTotalCostoPorEnsenhanzaEstudiante($id_admitido, $id_matricula = null)
 {
     $admitido = Admitido::query()
@@ -649,11 +658,16 @@ function calcularMontoTotalCostoPorEnsenhanzaEstudiante($id_admitido, $id_matric
         $ultima_matricula = ModelMatricula::query()
             ->find($id_matricula);
     } else {
-        $ultima_matricula = $admitido->ultimaMatriculaNuevo;
+        $ultima_matricula = obtenerMatriculaVigente($admitido);
     }
 
     if (!$ultima_matricula) {
         return 0;
+    }
+
+    // la matricula de las notas convalidadas en un reingreso no tiene pago: esos cursos ya se aprobaron y no se cobran de nuevo
+    if (!$ultima_matricula->id_pago) {
+        return calcularMontoPagadoCostoPorEnsenhanzaEstudiante($id_admitido, $ultima_matricula->id_matricula);
     }
 
     $cursos = $ultima_matricula->cursos()
@@ -690,7 +704,7 @@ function calcularMontoPagadoCostoPorEnsenhanzaEstudiante($id_admitido, $id_matri
         $ultima_matricula = ModelMatricula::query()
             ->find($id_matricula);
     } else {
-        $ultima_matricula = $admitido->ultimaMatriculaNuevo;
+        $ultima_matricula = obtenerMatriculaVigente($admitido);
     }
 
     if (!$ultima_matricula) {
@@ -728,6 +742,10 @@ function calcularCicloEstudiante($id_admitido)
     $admitido = Admitido::query()
         ->with('ultimaMatriculaNuevo')
         ->find($id_admitido);
+
+    if ($reingreso = MatriculaReingreso::de($admitido)) {
+        return $reingreso->siguienteCiclo();
+    }
 
     $ultima_matricula = $admitido->ultimaMatriculaNuevo;
 
@@ -895,6 +913,10 @@ function calcularPeriodo($id_matricula)
 
     if (!$matricula) {
         return '';
+    }
+
+    if ($reingreso = MatriculaReingreso::de($matricula->admitido)) {
+        return $reingreso->periodo($matricula->ciclo);
     }
 
     $admision = $matricula->admitido->programa_proceso->admision;

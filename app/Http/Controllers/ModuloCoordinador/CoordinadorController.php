@@ -11,9 +11,9 @@ use Illuminate\Http\Request;
 use App\Models\ProgramaProceso;
 use Barryvdh\DomPDF\Facade\Pdf;
 use App\Http\Controllers\Controller;
-use App\Models\Matricula\Matricula as ModelMatricula;
 use App\Models\Mensualidad;
 use App\Models\ProgramaProcesoGrupo;
+use App\Services\Matricula\MatriculadosDelGrupo;
 use App\Models\TrabajadorTipoTrabajador;
 use Illuminate\Support\Str;
 
@@ -303,41 +303,16 @@ class CoordinadorController extends Controller
             ->where('programa_proceso.id_programa_proceso', $id_programa_proceso)
             ->first();
         $tipo_programa = $programa_proceso->programa_tipo;
-        $matriculados = ModelMatricula::query()
-            ->join('admitido', 'admitido.id_admitido', '=', 'tbl_matricula.id_admitido')
-            ->join('persona', 'persona.id_persona', '=', 'admitido.id_persona')
-            ->join('programa_proceso', 'programa_proceso.id_programa_proceso', '=', 'admitido.id_programa_proceso')
-            ->join('programa_plan', 'programa_plan.id_programa_plan', '=', 'programa_proceso.id_programa_plan')
-            ->join('programa', 'programa.id_programa', '=', 'programa_plan.id_programa')
-            ->join('pago', 'pago.id_pago', '=', 'tbl_matricula.id_pago')
-            ->where('programa_proceso.id_programa_proceso', $id_programa_proceso)
-            ->where('tbl_matricula.id_matricula_gestion', $id_gestion_matricula)
-            //->where('id_programa_proceso_grupo', $id_grupo)
-            ->where('tbl_matricula.estado', 1)
-            ->orderBy('persona.nombre_completo', 'asc')
-            ->get();
-
-        $matriculadosNew = collect();
+        $matriculados = MatriculadosDelGrupo::lista($id_programa_proceso, $id_grupo, $id_gestion_matricula);
 
         $mayor = 0;
         foreach ($matriculados as $matriculado) {
-            ///
-            $grupo = obtenerGrupoDeMatricula($matriculado->id_matricula);
-            $grupoDetalle = ProgramaProcesoGrupo::query()
-                ->where('id_programa_proceso_grupo', $id_grupo)
-                ->first()
-                ->grupo_detalle;
-            if ($grupo == $grupoDetalle) {
-                $matriculadosNew->push($matriculado);
-
-                ///
-                $mensualiadad = Mensualidad::query()
+            $mensualiadad = Mensualidad::query()
                 ->where('id_matricula', $matriculado->id_matricula)
                 ->where('id_admitido', $matriculado->id_admitido)
                 ->where('mensualidad_estado', 1)
                 ->get();
-                $mayor = count($mensualiadad) > $mayor ? count($mensualiadad) : $mayor;
-            }
+            $mayor = count($mensualiadad) > $mayor ? count($mensualiadad) : $mayor;
         }
 
         $programa = $programa_proceso->programa . ' EN ' . $programa_proceso->subprograma . ($programa_proceso->mencion ? ' CON MENCION EN ' . $programa_proceso->mencion : '');
@@ -351,7 +326,7 @@ class CoordinadorController extends Controller
 
         $pdf = Pdf::loadView('modulo-coordinador.reporte-pagos.reporte_pagos_pdf', [
             'programa_proceso' => $programa_proceso,
-            'matriculados' => $matriculadosNew,
+            'matriculados' => $matriculados,
             'programa' => $programa,
             'grupo' => $grupo,
             'mayor' => $mayor

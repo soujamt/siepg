@@ -118,17 +118,20 @@
                                     @forelse ($estudiantesModel as $item)
                                         <tr>
                                             @php
-                                                $admitido = App\Models\Admitido::where('id_persona', $item->id_persona)->first();
+                                                $admitido = $item;
                                                 if ($admitido) {
                                                     $constancia = App\Models\ConstanciaIngreso::where(
                                                         'id_admitido',
                                                         $admitido->id_admitido,
                                                     )->first();
-                                                    $matricula = App\Models\Matricula\Matricula::where(
+                                                    $matriculas = App\Models\Matricula\Matricula::where(
                                                         'id_admitido',
                                                         $admitido->id_admitido,
                                                     )->orderBy('id_matricula', 'desc')
-                                                    ->first();
+                                                    ->get();
+                                                    // la de las notas convalidadas en un reingreso no tiene pago ni ficha
+                                                    $matricula = $matriculas->whereNotNull('id_pago')->first();
+                                                    $tiene_grupo = $matriculas->isNotEmpty() || App\Models\Reingreso::where('id_admitido', $admitido->id_admitido)->whereNotNull('id_programa_proceso_grupo')->exists();
                                                 }
                                             @endphp
                                             <td align="center" class="fw-bold fs-5">{{ $item->id_persona }}</td>
@@ -281,10 +284,10 @@
                                                         </a>
                                                     </div>
                                                     @if ($admitido)
-                                                        @if ($matricula)
+                                                        @if ($tiene_grupo)
                                                             <div class="menu-item px-3">
                                                                 <a style="cursor: pointer"
-                                                                    wire:click="cargar_cambiar_grupo({{ $matricula->id_matricula }})"
+                                                                    wire:click="cargar_cambiar_grupo({{ $admitido->id_admitido }})"
                                                                     class="menu-link px-3" data-bs-toggle="modal"
                                                                     data-bs-target="#modal_cambiar_grupo">
                                                                     Cambiar Grupo
@@ -903,44 +906,87 @@
                     </div>
                 </div>
                 <div class="modal-body">
-                    <form autocomplete="off" class="row g-5">
-                        <div class="col-md-12">
-                            <label for="grupo" class="required form-label">
-                                Grupo
-                            </label>
-                            <select class="form-select @error('grupo') is-invalid @enderror"
-                                wire:model="grupo" id="grupo" data-control="select2"
-                                data-placeholder="Seleccione su grupo" data-allow-clear="true"
-                                data-dropdown-parent="#modal_cambiar_grupo">
-                                <option></option>
-                                @foreach ($grupos as $item)
-                                @php
-                                    $contador_matriculados_grupos = App\Models\Matricula::where('id_programa_proceso_grupo', $item->id_programa_proceso_grupo)->where('matricula_primer_ciclo', 1)->count();
-                                @endphp
-                                <option value="{{ $item->id_programa_proceso_grupo }}" @if($item->grupo_cantidad <= $contador_matriculados_grupos) disabled @endif>
-                                    GRUPO {{ $item->grupo_detalle }} - CUPOS: {{ $item->grupo_cantidad - $contador_matriculados_grupos }}
-                                </option>
-                                @endforeach
-                            </select>
-                            @error('grupo')
-                                <span class="text-danger">{{ $message }}</span>
-                            @enderror
-                        </div>
-                    </form>
+                    <div class="w-100 text-center text-muted py-5" wire:loading wire:target="cargar_cambiar_grupo">
+                        Cargando <span class="spinner-border spinner-border-sm align-middle ms-2"></span>
+                    </div>
+                    @if ($cambio_grupo)
+                        @php
+                            $grupo_actual = $cambio_grupo->grupo();
+                            $impedimento = $cambio_grupo->impedimento();
+                        @endphp
+                        <table class="mb-5 fs-5" wire:loading.remove wire:target="cargar_cambiar_grupo">
+                            <tbody>
+                                <tr>
+                                    <td class="fw-bold align-top text-nowrap">Estudiante</td>
+                                    <td class="align-top" style="width: 25px;" align="center">:</td>
+                                    <td>{{ $cambio_grupo->admitido->persona->nombre_completo }}</td>
+                                </tr>
+                                <tr>
+                                    <td class="fw-bold align-top text-nowrap">Proceso</td>
+                                    <td class="align-top" style="width: 25px;" align="center">:</td>
+                                    <td>{{ formatearAdmisionVisual($cambio_grupo->admitido->programa_proceso->admision->admision) }}</td>
+                                </tr>
+                                <tr>
+                                    <td class="fw-bold align-top text-nowrap">Cursos</td>
+                                    <td class="align-top" style="width: 25px;" align="center">:</td>
+                                    <td>{{ $cambio_grupo->cursos()->join(', ', ' y ') ?: 'Los elegirá en su próxima matrícula' }}</td>
+                                </tr>
+                                <tr>
+                                    <td class="fw-bold align-top text-nowrap">Grupo actual</td>
+                                    <td class="align-top" style="width: 25px;" align="center">:</td>
+                                    <td>{{ $grupo_actual ? 'GRUPO ' . $grupo_actual->grupo_detalle : '-' }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        @if ($impedimento)
+                            <div class="alert bg-light-danger border border-3 border-danger d-flex align-items-center p-5 mb-0" wire:loading.remove wire:target="cargar_cambiar_grupo">
+                                <i class="ki-outline ki-information-5 fs-2qx me-4 text-danger"></i>
+                                <span class="fw-bold fs-5">{{ $impedimento }}</span>
+                            </div>
+                        @else
+                            <form autocomplete="off" class="row g-5" wire:loading.remove wire:target="cargar_cambiar_grupo">
+                                <div class="col-md-12">
+                                    <label for="grupo" class="required form-label">
+                                        Grupo nuevo
+                                    </label>
+                                    <select class="form-select @error('grupo') is-invalid @enderror"
+                                        wire:model="grupo" id="grupo" data-control="select2"
+                                        data-placeholder="Seleccione su grupo" data-allow-clear="true"
+                                        data-dropdown-parent="#modal_cambiar_grupo">
+                                        <option></option>
+                                        @foreach ($cambio_grupo->opciones() as $item)
+                                            @php $es_actual = $item->id_programa_proceso_grupo == $grupo_actual->id_programa_proceso_grupo; @endphp
+                                            <option value="{{ $item->id_programa_proceso_grupo }}" @if ($es_actual || $item->cupos <= 0) disabled @endif>
+                                                GRUPO {{ $item->grupo_detalle }} - {{ $es_actual ? 'ACTUAL' : ($item->cupos > 0 ? 'CUPOS: ' . $item->cupos : 'LLENO') }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                    @error('grupo')
+                                        <span class="text-danger">{{ $message }}</span>
+                                    @enderror
+                                    <div class="form-text">
+                                        Pasa a la lista del docente del grupo nuevo. Sus pagos no cambian.
+                                    </div>
+                                </div>
+                            </form>
+                        @endif
+                    @endif
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-light" data-bs-dismiss="modal" wire:click="limpiar_modal_cambiar_grupo">
                         Cerrar
                     </button>
-                    <button type="button" wire:click="alerta_cambiar_grupo" class="btn btn-primary"
-                        style="width: 150px" wire:loading.attr="disabled" wire:target="alerta_cambiar_grupo">
-                        <div wire:loading.remove wire:target="alerta_cambiar_grupo">
-                            Guardar
-                        </div>
-                        <div wire:loading wire:target="alerta_cambiar_grupo">
-                            Procesando <span class="spinner-border spinner-border-sm align-middle ms-2">
-                        </div>
-                    </button>
+                    @if ($cambio_grupo && !$impedimento)
+                        <button type="button" wire:click="alerta_cambiar_grupo" class="btn btn-primary"
+                            style="width: 150px" wire:loading.attr="disabled" wire:target="cargar_cambiar_grupo, alerta_cambiar_grupo">
+                            <div wire:loading.remove wire:target="alerta_cambiar_grupo">
+                                Guardar
+                            </div>
+                            <div wire:loading wire:target="alerta_cambiar_grupo">
+                                Procesando <span class="spinner-border spinner-border-sm align-middle ms-2"></span>
+                            </div>
+                        </button>
+                    @endif
                 </div>
             </div>
         </div>

@@ -123,11 +123,10 @@
                                         <tr class="fw-bold fs-5 text-gray-900 border-bottom-2 border-gray-200">
                                             <th>#</th>
                                             <th>Codigo Reingreso</th>
-                                            <th>Codigo Alumno</th>
                                             <th>Apellidos y Nombres</th>
                                             <th>Programa</th>
                                             <th>Proceso</th>
-                                            <th>Fecha</th>
+                                            <th>Matrícula del ciclo I</th>
                                             <th></th>
                                         </tr>
                                     </thead>
@@ -139,21 +138,21 @@
                                                 </td>
                                                 <td class="fs-6">
                                                     {{ $item->reingreso_codigo }}
+                                                    <div class="text-muted">
+                                                        {{ date('d/m/Y h:i A', strtotime($item->reingreso_fecha_creacion)) }}
+                                                    </div>
                                                 </td>
                                                 <td class="fs-6">
-                                                    {{ $item->admitido_codigo }}
+                                                    {{ $item->admitido->persona->apellido_paterno }}
+                                                    {{ $item->admitido->persona->apellido_materno }},
+                                                    {{ $item->admitido->persona->nombre }}
+                                                    <div class="text-muted">
+                                                        {{ $item->admitido->admitido_codigo }}
+                                                    </div>
                                                 </td>
                                                 <td class="fs-6">
-                                                    {{ $item->apellido_paterno }}
-                                                    {{ $item->apellido_materno }},
-                                                    {{ $item->nombre }}
-                                                </td>
-                                                <td class="fs-6">
-                                                    @if ($item->mencion)
-                                                        {{ $item->programa }} EN {{ $item->subprograma }} CON MENCION EN {{ $item->admitido->mencion }}
-                                                    @else
-                                                        {{ $item->programa }} EN {{ $item->subprograma }}
-                                                    @endif
+                                                    @php $programa = $item->programa_proceso->programa_plan->programa; @endphp
+                                                    {{ $programa->programa }} EN {{ $programa->subprograma }}{{ $programa->mencion ? ' CON MENCION EN ' . $programa->mencion : '' }}
                                                 </td>
                                                 <td class="">
                                                     <span class="badge badge-light-info fs-6 px-3 py-2 my-1">
@@ -162,9 +161,24 @@
                                                     <span class="badge badge-light-secondary fs-6 px-3 py-2 text-gray-700 my-1">
                                                         PLAN {{ $item->programa_proceso->programa_plan->plan->plan }}
                                                     </span>
+                                                    <div class="text-muted fs-6">
+                                                        {{ $programa->id_modalidad == 2 ? 'A distancia' : 'Presencial' }}
+                                                    </div>
                                                 </td>
                                                 <td class="fs-6">
-                                                    {{ date('d/m/Y h:i A', strtotime($item->reingreso_fecha_creacion)) }}
+                                                    @php $estado = $estados_matricula[$item->id_reingreso]; @endphp
+                                                    @if ($estado)
+                                                        <span class="badge badge-light-{{ $estado['color'] }} @if ($estado['color'] == 'secondary') text-gray-700 @endif fs-6 px-3 py-2">
+                                                            {{ $estado['texto'] }}
+                                                        </span>
+                                                        @if ($estado['detalle'])
+                                                            <div class="text-muted mt-1">
+                                                                {{ $estado['detalle'] }}
+                                                            </div>
+                                                        @endif
+                                                    @else
+                                                        -
+                                                    @endif
                                                 </td>
                                                 <td class="text-center">
                                                     <button type="button"
@@ -190,6 +204,15 @@
                                                     </button>
                                                     <div class="dropdown-menu dropdown-menu-end menu menu-sub menu-sub-dropdown menu-column menu-rounded menu-gray-600 menu-state-bg-light-primary fw-semibold fs-6 w-150px py-4"
                                                         data-kt-menu="true">
+                                                        @if ($estado && $estado['cambiaFecha'])
+                                                            <div class="menu-item px-3">
+                                                                <a href="javascript:;"
+                                                                    wire:click="abrirModalFecha({{ $item->id_reingreso }})"
+                                                                    class="menu-link px-3 fs-6">
+                                                                    Cambiar fecha
+                                                                </a>
+                                                            </div>
+                                                        @endif
                                                         <div class="menu-item px-3">
                                                             <a href="javascript:;"
                                                                 wire:click="abrirModalAsignarResolucion({{ $item->id_reingreso }})"
@@ -203,14 +226,14 @@
                                         @empty
                                             @if ($search != '')
                                                 <tr>
-                                                    <td colspan="8" class="text-center text-muted">
+                                                    <td colspan="7" class="text-center text-muted">
                                                         No se encontraron resultados para la busqueda
                                                         "{{ $search }}"
                                                     </td>
                                                 </tr>
                                             @else
                                                 <tr>
-                                                    <td colspan="8" class="text-center text-muted">
+                                                    <td colspan="7" class="text-center text-muted">
                                                         No hay registros
                                                     </td>
                                                 </tr>
@@ -338,6 +361,17 @@
                                     </tr>
                                     <tr>
                                         <td class="fw-bold">
+                                            Modalidad
+                                        </td>
+                                        <td style="width: 25px;" align="center">
+                                            :
+                                        </td>
+                                        <td>
+                                            {{ $detalle_estudiante ? ($detalle_estudiante->programa_proceso->programa_plan->programa->id_modalidad == 2 ? 'A distancia' : 'Presencial') : '-' }}
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td class="fw-bold">
                                             Código Estudiante
                                         </td>
                                         <td style="width: 25px;" align="center">
@@ -390,8 +424,8 @@
                                 data-dropdown-parent="#modal_reingreso">
                                 <option></option>
                                 @foreach ($procesos as $item)
-                                    <option value="{{ $item->id_admision }}">
-                                        {{ formatearAdmisionVisual($item->admision) }}
+                                    <option value="{{ $item->id_programa_proceso }}">
+                                        {{ formatearAdmisionVisual($item->admision->admision) }} · {{ $item->programa_plan->programa->id_modalidad == 2 ? 'A distancia' : 'Presencial' }}
                                     </option>
                                 @endforeach
                             </select>
@@ -409,11 +443,16 @@
                                 data-dropdown-parent="#modal_reingreso">
                                 <option></option>
                                 @foreach ($grupos as $item)
-                                    <option value="{{ $item->id_programa_proceso_grupo }}">
-                                        GRUPO {{ $item->grupo_detalle }}
+                                    <option value="{{ $item->id_programa_proceso_grupo }}" @if ($cupos[$item->id_programa_proceso_grupo] <= 0) disabled @endif>
+                                        GRUPO {{ $item->grupo_detalle }} - {{ $cupos[$item->id_programa_proceso_grupo] > 0 ? 'CUPOS: ' . $cupos[$item->id_programa_proceso_grupo] : 'LLENO' }}
                                     </option>
                                 @endforeach
                             </select>
+                            @if ($proceso_elegido && $grupos->isEmpty())
+                                <span class="form-text text-danger">
+                                    Este proceso todavía no tiene grupos. Pide al administrador del sistema que los cree.
+                                </span>
+                            @endif
                             @error('grupo')
                                 <span class="text-danger">{{ $message }}</span>
                             @enderror
@@ -436,22 +475,17 @@
                                     </span>
                                 </div>
                             </div>
-                            @foreach ($ciclos as $ciclo)
-                            {{-- @php
-                                $cursos = App\Models\CursoProgramaPlan::join('curso', 'curso_programa_plan.id_curso', 'curso.id_curso')
-                                            ->where('curso_programa_plan.id_programa_plan', $programa->id_programa_plan)
-                                            ->where('curso.id_ciclo', $ciclo)
-                                            ->orderBy('curso.curso_codigo', 'asc')
-                                            ->orderBy('curso.id_ciclo', 'asc')
-                                            ->get();
-                            @endphp --}}
+                            @if ($avance->cursos(1)->isEmpty())
+                                @include('modulo-administrador.gestion-reingreso.individual.resumen')
+                            @endif
+                            @foreach ($cursos->groupBy('curso.id_ciclo')->sortKeys() as $ciclo => $cursos_ciclo)
                             <div class="table-responsive mb-5">
                                 <table class="table table-hover align-middle table-rounded border mb-0 gy-1 gs-1">
                                     <thead class="bg-light-warning">
                                         <tr class="fw-bold fs-5 text-gray-900 border-bottom-2 border-gray-200">
                                             <th class="text-center">#</th>
                                             <th class="text-center">Código</th>
-                                            <th>Cursos - Ciclo {{ $ciclo }}</th>
+                                            <th>Cursos - Ciclo {{ convertirNumeroARomano($ciclo) }}</th>
                                             <th></th>
                                             <th class="text-center" class="col-md-2">Nota</th>
                                             <th class="text-center">Periodo</th>
@@ -460,26 +494,21 @@
                                         </tr>
                                     </thead>
                                     <tbody class="fw-semibold text-gray-700">
-                                        @forelse ($cursos->where('curso.id_ciclo', $ciclo) as $item)
+                                        @foreach ($cursos_ciclo as $item)
                                             <tr wire:key="{{ $item->id_curso_programa_plan }}">
                                                 <td align="center" class="fw-bold fs-6">
                                                     {{ $loop->iteration }}
                                                 </td>
                                                 <td align="center" class="fs-6">
-                                                    {{ $item->curso_codigo }}
+                                                    {{ $item->curso->curso_codigo }}
                                                 </td>
                                                 <td class="fs-6">
-                                                    {{ $item->curso_nombre }}
+                                                    {{ $item->curso->curso_nombre }}
                                                 </td>
                                                 <td class="fs-6">
                                                     ->
                                                 </td>
                                                 <td class="fs-6">
-                                                    {{-- <input
-                                                        type="text"
-                                                        class="form-control form-control-sm @error('notas.'.$item->id_curso_programa_plan) is-invalid @enderror"
-                                                        wire:model="notas.{{ $item->id_curso_programa_plan }}"
-                                                    /> --}}
                                                     <input
                                                         type="number"
                                                         class="form-control form-control-sm @error('selects.'.$item->id_curso_programa_plan.'.nota') is-invalid @enderror"
@@ -488,11 +517,6 @@
                                                     />
                                                 </td>
                                                 <td align="center" class="fs-6">
-                                                    {{-- <input
-                                                        type="text"
-                                                        class="form-control form-control-sm @error('notas.'.$item->id_curso_programa_plan) is-invalid @enderror"
-                                                        wire:model="notas.{{ $item->id_curso_programa_plan }}"
-                                                    /> --}}
                                                     <input
                                                         type="text"
                                                         class="form-control form-control-sm @error('selects.'.$item->id_curso_programa_plan.'.periodo') is-invalid @enderror"
@@ -501,11 +525,6 @@
                                                     />
                                                 </td>
                                                 <td align="center" class="fs-6">
-                                                    {{-- <input
-                                                        type="date"
-                                                        class="form-control form-control-sm @error('notas.'.$item->id_curso_programa_plan) is-invalid @enderror"
-                                                        wire:model="notas.{{ $item->id_curso_programa_plan }}"
-                                                    /> --}}
                                                     <input
                                                         type="date"
                                                         class="form-control form-control-sm @error('selects.'.$item->id_curso_programa_plan.'.fecha_nota') is-invalid @enderror"
@@ -534,16 +553,13 @@
                                                     </div>
                                                 </td>
                                             </tr>
-                                        @empty
-                                            <tr>
-                                                <td colspan="6" class="text-center text-muted">
-                                                    No hay registros
-                                                </td>
-                                            </tr>
-                                        @endforelse
+                                        @endforeach
                                     </tbody>
                                 </table>
                             </div>
+                            @if ($ciclo == 1)
+                                @include('modulo-administrador.gestion-reingreso.individual.resumen')
+                            @endif
                             @endforeach
                         </div>
                         @endif
@@ -574,6 +590,87 @@
                                 <span class="text-danger">{{ $message }}</span>
                             @enderror
                         </div>
+                        <div class="col-md-12">
+                            <div class="separator my-5"></div>
+                            <span class="fs-3 fw-bold">
+                                Matrícula del ciclo I
+                            </span>
+                        </div>
+                        @if ($avance->completo(1))
+                        <div class="col-md-12 fs-5">
+                            No le falta nada del ciclo I. {{ $siguiente_matricula }}
+                        </div>
+                        @else
+                        <div class="col-md-12">
+                            <table>
+                                <tbody class="fs-5">
+                                    @if ($avance->faltantes(1)->isNotEmpty())
+                                    <tr>
+                                        <td class="fw-bold align-top text-nowrap">
+                                            {{ $avance->faltantes(1)->count() == 1 ? 'Le falta' : 'Le faltan' }}
+                                        </td>
+                                        <td class="align-top" style="width: 25px;" align="center">
+                                            :
+                                        </td>
+                                        <td>
+                                            @foreach ($avance->faltantes(1) as $item)
+                                                <div>{{ $item->curso->curso_nombre }}</div>
+                                            @endforeach
+                                        </td>
+                                    </tr>
+                                    @endif
+                                    <tr>
+                                        <td class="fw-bold align-top text-nowrap">
+                                            Grupo
+                                        </td>
+                                        <td class="align-top" style="width: 25px;" align="center">
+                                            :
+                                        </td>
+                                        <td>
+                                            GRUPO {{ $grupos->firstWhere('id_programa_proceso_grupo', $grupo)?->grupo_detalle }} de {{ formatearAdmisionVisual($proceso_elegido->admision->admision) }}
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td class="fw-bold align-top text-nowrap">
+                                            Matrícula
+                                        </td>
+                                        <td class="align-top" style="width: 25px;" align="center">
+                                            :
+                                        </td>
+                                        <td>
+                                            {{ $costos['matricula'] }}
+                                        </td>
+                                    </tr>
+                                    @if ($costos['ensenanza'])
+                                    <tr>
+                                        <td class="fw-bold align-top text-nowrap">
+                                            Enseñanza
+                                        </td>
+                                        <td class="align-top" style="width: 25px;" align="center">
+                                            :
+                                        </td>
+                                        <td>
+                                            {{ $costos['ensenanza'] }}
+                                        </td>
+                                    </tr>
+                                    @endif
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="fecha_limite" class="required form-label">
+                                Puede matricularse hasta
+                            </label>
+                            <input type="date" wire:model="fecha_limite" min="{{ now()->toDateString() }}"
+                                class="form-control @error('fecha_limite') is-invalid @enderror" id="fecha_limite" />
+                            <span class="form-text text-muted mt-2">
+                                Por defecto son {{ App\Services\Reingreso\MatriculaReingreso::DIAS }} días. Después la puedes cambiar.
+                            </span>
+                            @error('fecha_limite')
+                                <div class="text-danger">{{ $message }}</div>
+                            @enderror
+                        </div>
+                        @endif
                         @endif
                     </form>
                 </div>
@@ -598,6 +695,64 @@
                         </div>
                     </button>
                     @endif
+                </div>
+            </div>
+        </div>
+    </div>
+    <div wire:ignore.self class="modal fade" tabindex="-1" id="modal_fecha_matricula">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title">
+                        Cambiar fecha de matrícula
+                    </h2>
+
+                    <div class="btn btn-icon btn-sm btn-active-light-danger ms-2" data-bs-dismiss="modal"
+                        aria-label="Close">
+                        <span class="svg-icon svg-icon-2hx">
+                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none"
+                                xmlns="http://www.w3.org/2000/svg">
+                                <rect opacity="0.3" x="2" y="2" width="20" height="20"
+                                    rx="5" fill="currentColor" />
+                                <rect x="7" y="15.3137" width="12" height="2" rx="1"
+                                    transform="rotate(-45 7 15.3137)" fill="currentColor" />
+                                <rect x="8.41422" y="7" width="12" height="2" rx="1"
+                                    transform="rotate(45 8.41422 7)" fill="currentColor" />
+                            </svg>
+                        </span>
+                    </div>
+                </div>
+
+                <div class="modal-body">
+                    <form autocomplete="off" wire:submit.prevent="guardarFecha">
+                        <div class="fs-5 fw-bold mb-5">
+                            {{ $reingreso_fecha?->admitido->persona->nombre_completo }}
+                        </div>
+                        <label for="fecha_limite_nueva" class="required form-label">
+                            Puede matricularse hasta
+                        </label>
+                        <input type="date" wire:model="fecha_limite" min="{{ now()->toDateString() }}"
+                            class="form-control @error('fecha_limite') is-invalid @enderror" id="fecha_limite_nueva" />
+                        <span class="form-text text-muted mt-2">
+                            Solo cambia para este alumno.
+                        </span>
+                        @error('fecha_limite')
+                            <div class="text-danger">{{ $message }}</div>
+                        @enderror
+                    </form>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cerrar</button>
+                    <button type="button" wire:click="guardarFecha" class="btn btn-primary" style="width: 150px"
+                        wire:loading.attr="disabled" wire:target="guardarFecha">
+                        <div wire:loading.remove wire:target="guardarFecha">
+                            Guardar
+                        </div>
+                        <div wire:loading wire:target="guardarFecha">
+                            Procesando <span class="spinner-border spinner-border-sm align-middle ms-2"></span>
+                        </div>
+                    </button>
                 </div>
             </div>
         </div>

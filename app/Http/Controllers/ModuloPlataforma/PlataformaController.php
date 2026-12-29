@@ -254,28 +254,29 @@ class PlataformaController extends Controller
             ->get()
             ->sortBy('cursoProgramaPlan.curso.curso_codigo');
 
+        $proceso = $matricula->proceso();
         $programa = null;
         $subprograma = null;
         $mencion = null;
-        if ($admitido->programa_proceso->programa_plan->programa->mencion == null) {
-            $programa = $admitido->programa_proceso->programa_plan->programa->programa;
-            $subprograma = $admitido->programa_proceso->programa_plan->programa->subprograma;
+        if ($proceso->programa_plan->programa->mencion == null) {
+            $programa = $proceso->programa_plan->programa->programa;
+            $subprograma = $proceso->programa_plan->programa->subprograma;
             $mencion = null;
         } else {
-            $programa = $admitido->programa_proceso->programa_plan->programa->programa;
-            $subprograma = $admitido->programa_proceso->programa_plan->programa->subprograma;
-            $mencion = $admitido->programa_proceso->programa_plan->programa->mencion;
+            $programa = $proceso->programa_plan->programa->programa;
+            $subprograma = $proceso->programa_plan->programa->subprograma;
+            $mencion = $proceso->programa_plan->programa->mencion;
         }
         $fecha = date('d/m/Y', strtotime($pago->pago_fecha));
         $numero_operacion = $pago->pago_operacion;
-        $plan = $admitido->programa_proceso->programa_plan->plan->plan;
+        $plan = $proceso->programa_plan->plan->plan;
         $codigo = $admitido->admitido_codigo;
         $nombre = $admitido->persona->nombre_completo;
         $domicilio = $admitido->persona->direccion;
         $celular = $admitido->persona->celular;
         $grupo = obtenerGrupoDeMatricula($matricula->id_matricula);
-        $admision = $admitido->programa_proceso->admision->admision;
-        $modalidad = $admitido->programa_proceso->programa_plan->programa->id_modalidad == 1 ? 'PRESENCIAL' : 'DISTANCIA';
+        $admision = $proceso->admision->admision;
+        $modalidad = $proceso->programa_plan->programa->id_modalidad == 1 ? 'PRESENCIAL' : 'DISTANCIA';
         $data = [
             'programa' => $programa,
             'subprograma' => $subprograma,

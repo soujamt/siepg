@@ -47,6 +47,12 @@ class Admitido extends Model
         'id_programa_proceso','id_programa_proceso');
     }
 
+    // Programa Proceso anterior al reingreso
+    public function programa_proceso_antiguo(){
+        return $this->belongsTo(ProgramaProceso::class,
+        'id_programa_proceso_antiguo','id_programa_proceso');
+    }
+
     // Tipo Estudiante
     public function tipo_estudiante(){
         return $this->belongsTo(TipoEstudiante::class,
