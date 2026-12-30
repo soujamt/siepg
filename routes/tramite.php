@@ -9,16 +9,19 @@
 |
 | /tramite/personal/*    personal de SIEPG que pertenece a un área del trámite (AccesoPersonal)
 | /tramite/estudiante/*  estudiantes con sesión en la plataforma (AccesoEstudiante)
+| /tramite/cuenta/*      crear una cuenta o cambiar una contraseña olvidada, sin sesión (se llega desde /plataforma/login)
 | Lo que cada uno puede ver o hacer lo deciden las políticas de app/Policies/Tramite.
 */
 
 use App\Http\Controllers\Tramite\ConstanciaPdfController;
+use App\Http\Controllers\Tramite\CuentaController;
 use App\Http\Controllers\Tramite\DocumentoController;
 use App\Http\Controllers\Tramite\EstudianteController;
 use App\Http\Controllers\Tramite\FirmaController;
 use App\Http\Controllers\Tramite\InformePdfController;
 use App\Http\Controllers\Tramite\PersonalController;
 use App\Http\Controllers\Tramite\PreviewCorreoController;
+use App\Http\Controllers\Tramite\VentanillaController;
 use App\Http\Middleware\Tramite\AccesoEstudiante;
 use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\Tramite\Expediente;
@@ -31,6 +34,7 @@ Route::middleware(AccesoPersonal::class)->prefix('personal')->name('tramite.pers
     Route::get('/evaluacion', [PersonalController::class, 'evaluacion'])->can('tramite.evaluacion')->name('evaluacion');
     Route::get('/expedientes', [PersonalController::class, 'expedientes'])->can('viewAny', Expediente::class)->name('expedientes');
     Route::get('/expedientes/{expediente}', [PersonalController::class, 'expediente'])->can('view', 'expediente')->name('expediente');
+    Route::get('/ventanilla', VentanillaController::class)->can('viewAny', Expediente::class)->name('ventanilla');
     Route::get('/constancias', [PersonalController::class, 'constancias'])->can('tramite.reportes')->name('constancias');
     Route::get('/constancias/{constancia}/pdf', ConstanciaPdfController::class)->can('imprimir', 'constancia')->name('constancia.pdf');
     Route::get('/informes/{informe}/pdf', InformePdfController::class)->can('view', 'informe')->name('informe.pdf');
@@ -52,6 +56,16 @@ Route::middleware(AccesoEstudiante::class)->prefix('estudiante')->name('tramite.
     Route::get('/expedientes/{expediente}', [EstudianteController::class, 'expediente'])->can('view', 'expediente')->name('expediente');
     Route::get('/documentos/{documento}', DocumentoController::class)->can('view', 'documento')->name('documento');
     Route::post('/salir', [EstudianteController::class, 'salir'])->name('salir');
+});
+
+Route::prefix('cuenta')->name('tramite.cuenta.')->group(function () {
+    Route::middleware('auth.plataforma.redirect.sesion')->group(function () {
+        Route::get('/nueva', [CuentaController::class, 'nueva'])->name('nueva');
+        Route::get('/confirmar', [CuentaController::class, 'confirmar'])->name('confirmar');
+        Route::get('/olvide', [CuentaController::class, 'olvide'])->name('olvide');
+    });
+    // Con la sesión abierta también: el enlace puede ser de otra cuenta
+    Route::get('/clave/{token}', [CuentaController::class, 'clave'])->name('clave');
 });
 
 // Vistas de muestra de los layouts y los correos, solo en entorno local.

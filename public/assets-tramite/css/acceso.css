@@ -2,52 +2,59 @@
  * Logins de SIEPG: personal (/login) y Plataforma del Estudiante (/plataforma/login), sobre Metronic 8.3.3.
  * Solo lo que Metronic no trae: el panel de la Escuela y el color de cada login.
  *
- * Contraste: el azul (#1B84FF) y el amarillo (#F6C000) de Metronic con texto blanco no se leen bien
- * (3,6:1 y 1,7:1), así que aquí el azul es más oscuro (6,7:1) y el dorado lleva texto oscuro (10,7:1).
- * Los textos de ayuda van en gris 700 (7,3:1): el gris 500 y 600 quedan bajo 4,5:1.
+ * Personal: el panel es del color del menú lateral, Pizarra #1F2738 en el modo claro y Grafito #0D0E12 en el oscuro, y se
+ * aclara hacia abajo dentro del mismo tono; el botón, el azul principal #3555E7 (5,8:1 con texto blanco).
+ * Estudiantes (22/12/2026): la rampa de amarillos elegida, la misma de su módulo. El panel va en los tonos claros (50 a 300)
+ * y el #FFB80A queda para el botón, con texto tinta (10,6:1); el texto suave es el 900 (7,5:1 donde el panel es más fuerte).
+ * En los dos, la letra Rubik, y los textos de ayuda en gris 700 (7,3:1): el 500 y el 600 quedan bajo 4,5:1.
+ * El registro corto del trámite usa esta misma página, con lo suyo en registro.css.
  */
 
+:root { --bs-font-sans-serif: Rubik, "Helvetica Neue", Arial, sans-serif; }
+html, body { font-family: Rubik, "Helvetica Neue", Arial, sans-serif; }
+
 body[data-login="personal"] {
-    --bs-primary: #1A5CA8;
-    --bs-primary-active: #154C8C;
-    --bs-primary-rgb: 26, 92, 168;
-    --bs-primary-light: #E8F0FA;
+    --bs-primary: #3555E7;
+    --bs-primary-active: #2B47C9;
+    --bs-primary-rgb: 53, 85, 231;
+    --bs-primary-light: #EEF1FD;
     --bs-primary-inverse: #FFFFFF;
-    --acceso-panel: linear-gradient(160deg, #0B1F44 0%, #18487F 100%);
+    --acceso-panel: linear-gradient(160deg, #1F2738 0%, #2E3951 100%);
     --acceso-panel-texto: #FFFFFF;
     --acceso-panel-suave: rgba(255, 255, 255, .8);
-    --acceso-panel-trazo: rgba(255, 255, 255, .09);
-    --acceso-enlace: #1A5CA8;
+    --acceso-panel-sello: .07;
+    --acceso-enlace: #3555E7;
 }
 
 body[data-login="estudiantes"] {
-    --bs-primary: #F6C000;
-    --bs-primary-active: #E0AF00;
-    --bs-primary-rgb: 246, 192, 0;
-    --bs-primary-light: #FFF8DD;
-    --bs-primary-inverse: #071437;
-    --acceso-panel: linear-gradient(160deg, #FFF3C4 0%, #F6C000 100%);
-    --acceso-panel-texto: #2B2100;
-    --acceso-panel-suave: #5C4A12;
-    --acceso-panel-trazo: rgba(43, 33, 0, .08);
-    --acceso-enlace: #7A5600;
+    --bs-primary: #FFB80A;
+    --bs-primary-active: #D0970B;
+    --bs-primary-rgb: 255, 184, 10;
+    --bs-primary-light: #FDF4DD;
+    --bs-primary-inverse: #141414;
+    --acceso-panel: linear-gradient(160deg, #FEFAF0 0%, #FBE9BB 60%, #F9D98B 100%);
+    --acceso-panel-texto: #141414;
+    --acceso-panel-suave: #523C04;
+    --acceso-panel-sello: .1;
+    --acceso-enlace: #795806;
 }
 
 [data-bs-theme="dark"] body[data-login="personal"] {
-    --bs-primary: #2A6FC4;
-    --bs-primary-active: #3A7FD4;
-    --bs-primary-rgb: 42, 111, 196;
-    --bs-primary-light: #172331;
-    --acceso-enlace: #6EA8FF;
+    --bs-primary: #3555E7;
+    --bs-primary-active: #4A68F0;
+    --bs-primary-rgb: 53, 85, 231;
+    --bs-primary-light: #1A2140;
+    --acceso-panel: linear-gradient(160deg, #0D0E12 0%, #1D1F26 100%);
+    --acceso-enlace: #8EA2FF;
 }
 
 [data-bs-theme="dark"] body[data-login="estudiantes"] {
-    --bs-primary-light: #2A2410;
-    --acceso-panel: linear-gradient(160deg, #3A2A04 0%, #4A3606 100%);
-    --acceso-panel-texto: #FFE7A3;
-    --acceso-panel-suave: #E8D49A;
-    --acceso-panel-trazo: rgba(255, 231, 163, .08);
-    --acceso-enlace: #F6C000;
+    --bs-primary-light: #302303;
+    --acceso-panel: linear-gradient(160deg, #131210 0%, #2A2210 100%);
+    --acceso-panel-texto: #FFFFFF;
+    --acceso-panel-suave: #FBE9BB;
+    --acceso-panel-sello: .08;
+    --acceso-enlace: #FFB80A;
 }
 
 /* ---------- Panel de la Escuela ---------- */
@@ -59,29 +66,18 @@ body[data-login="estudiantes"] {
     color: var(--acceso-panel-texto);
 }
 
-/* Círculos de fondo: decoración sin imágenes */
-.acceso-panel::before,
-.acceso-panel::after {
+/* El sello de agua: el mismo escudo, grande y sin color, saliendo por la esquina */
+.acceso-panel::before {
     content: "";
     position: absolute;
-    border-radius: 50%;
-    border: 1px solid var(--acceso-panel-trazo);
+    right: -11rem;
+    bottom: -13rem;
+    width: 35rem;
+    aspect-ratio: 5 / 6;
+    background: url("../media/logos/logo-pg.png") center / contain no-repeat;
+    filter: grayscale(1) contrast(1.2);
+    opacity: var(--acceso-panel-sello);
     pointer-events: none;
-}
-
-.acceso-panel::before {
-    width: 34rem;
-    height: 34rem;
-    right: -14rem;
-    bottom: -12rem;
-    box-shadow: 0 0 0 4rem var(--acceso-panel-trazo) inset;
-}
-
-.acceso-panel::after {
-    width: 20rem;
-    height: 20rem;
-    right: -6rem;
-    top: -7rem;
 }
 
 .acceso-panel > * {
@@ -89,14 +85,30 @@ body[data-login="estudiantes"] {
 }
 
 @media (min-width: 992px) {
+    /* Ocupa la pantalla y se queda quieto: si el formulario es más largo, baja él solo y el escudo no cambia de sitio */
     .acceso-panel {
+        position: sticky;
+        top: 0;
         flex: 0 0 44%;
+        align-self: flex-start;
+        min-height: 100vh;
+    }
+
+    /* Siempre el sitio de dos líneas, aunque el texto quepa en una: el escudo queda igual en el ingreso y en el registro */
+    .acceso-sistema p {
+        min-height: 2lh;
+        text-wrap: pretty;   /* sin una palabra suelta en la segunda */
+    }
+
+    /* En el modo oscuro el panel y el formulario casi tienen el mismo tono: los separa la línea que también lleva el menú */
+    [data-bs-theme="dark"] .acceso-panel {
+        border-right: 1px solid var(--bs-border-color);
     }
 }
 
 .acceso-escudo {
+    width: auto;   /* es un óvalo de 5 a 6: solo se fija el alto */
     height: 120px;
-    filter: drop-shadow(0 8px 18px rgba(0, 0, 0, .25));
 }
 
 .acceso-panel .acceso-suave {
@@ -111,7 +123,25 @@ body[data-login="estudiantes"] {
 
 /* ---------- Formulario ---------- */
 
+/* No pudo ingresar: por qué y qué revisar, encima de «Ingresar», donde ya está mirando. Con el sello rojo de las alertas del trámite */
+.acceso-aviso { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem; padding: .95rem 1.15rem .95rem .95rem; border: 1px solid #F2C9D2; border-radius: .75rem; background-color: #FEF5F7; color: #3F4254; text-align: left; }
+.acceso-aviso-sello { flex: none; display: flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; border-radius: .77rem; background: linear-gradient(180deg, #D93A5F, #C11E45); color: #FFFFFF; box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, .22); }
+.acceso-aviso-sello svg { width: 62%; height: 62%; fill: none; stroke: currentColor; stroke-width: 2.7; stroke-linecap: round; stroke-linejoin: round; }
+.acceso-aviso div > b { display: block; font-size: 1.08rem; font-weight: 600; line-height: 1.35; color: #071437; }
+.acceso-aviso div > span { display: block; margin-top: .15rem; line-height: 1.5; text-wrap: pretty; }
+[data-bs-theme="dark"] .acceso-aviso { border-color: rgba(255, 107, 138, .3); background-color: rgba(255, 107, 138, .08); color: var(--bs-gray-700); }
+[data-bs-theme="dark"] .acceso-aviso div > b { color: var(--bs-gray-900); }
+/* Ya puede ingresar (cambió su contraseña): el mismo aviso, en el verde de las alertas */
+.acceso-aviso.exito { border-color: #BFE3CD; background-color: #F0FAF4; }
+.acceso-aviso.exito .acceso-aviso-sello { background: linear-gradient(180deg, #2EA05B, #1A8548); }
+[data-bs-theme="dark"] .acceso-aviso.exito { border-color: rgba(61, 220, 132, .28); background-color: rgba(61, 220, 132, .08); }
+
+/* «Olvidé mi contraseña» se ve a la altura de la etiqueta, pero en el código va después del campo: con Tab, primero se escribe */
+.acceso-con-enlace { position: relative; }
+.acceso-con-enlace > .acceso-enlace { position: absolute; top: -.35rem; right: 0; line-height: 1.5rem; }
+
 .acceso-enlace {
+    padding-block: .35rem;   /* 25px de alto para el dedo, sin mover la línea */
     color: var(--acceso-enlace);
     font-weight: 600;
     text-decoration: underline;
@@ -122,22 +152,52 @@ body[data-login="estudiantes"] {
     color: var(--bs-gray-900);
 }
 
-.acceso-formulario .form-control::placeholder {
-    color: var(--bs-gray-600);
+/* La pregunta y su enlace: líneas parejas, sin una palabra suelta abajo */
+.acceso-ofrece {
+    text-wrap: balance;
 }
 
-.acceso-formulario .form-control:focus {
+/* El texto de ejemplo a 4,9:1 (el gris 600 de Metronic queda en 3,8:1) y el borde de los campos a 3,2:1 sobre este fondo, que no es blanco */
+.acceso-formulario .form-control::placeholder {
+    color: #646E88;
+    font-weight: 400;
+}
+
+.acceso-formulario .form-control,
+.acceso-formulario .form-select {
+    border-color: #80889F;
+}
+
+[data-bs-theme="dark"] .acceso-formulario .form-control::placeholder {
+    color: #8A8D9F;
+}
+
+[data-bs-theme="dark"] .acceso-formulario .form-control,
+[data-bs-theme="dark"] .acceso-formulario .form-select {
+    border-color: #686B80;
+}
+
+.acceso-formulario .form-control:focus,
+.acceso-formulario .form-select:focus {
     border-color: var(--bs-primary);
     box-shadow: 0 0 0 .2rem rgba(var(--bs-primary-rgb), .25);
 }
 
-.acceso-formulario .form-control.is-invalid:focus {
+.acceso-formulario .form-control.is-invalid,
+.acceso-formulario .form-select.is-invalid {
+    border-color: var(--tramite-rojo-texto, var(--bs-danger));
+}
+
+.acceso-formulario .form-control.is-invalid:focus,
+.acceso-formulario .form-select.is-invalid:focus {
     border-color: var(--bs-danger);
     box-shadow: 0 0 0 .2rem rgba(var(--bs-danger-rgb), .2);
 }
 
-.acceso-formulario :focus-visible {
-    outline: 2px solid var(--bs-primary);
+/* Metronic les quita el contorno a los botones con «!important»: sin esto, al llegar con Tab no se ve dónde está el foco */
+.acceso-formulario :focus-visible,
+.acceso-formulario .btn:focus-visible {
+    outline: 2px solid var(--acceso-enlace) !important;
     outline-offset: 2px;
 }
 
@@ -166,6 +226,10 @@ body[data-login="estudiantes"] {
         padding: 1.5rem 1.25rem !important;
     }
 
+    [data-bs-theme="dark"] .acceso-panel {
+        border-bottom: 1px solid var(--bs-border-color);
+    }
+
     .acceso-identidad {
         flex-direction: row !important;
         align-items: center !important;
@@ -176,9 +240,12 @@ body[data-login="estudiantes"] {
         height: 64px;
     }
 
+    .acceso-identidad .acceso-escuela {
+        margin-top: 0 !important;
+    }
+
     .acceso-identidad .acceso-institucion {
-        margin: 0 0 .15rem !important;
-        font-size: .7rem !important;
+        font-size: 12px !important;
     }
 
     .acceso-identidad .acceso-escuela {
@@ -191,14 +258,6 @@ body[data-login="estudiantes"] {
     }
 
     .acceso-panel::before {
-        width: 16rem;
-        height: 16rem;
-        right: -6rem;
-        bottom: -10rem;
-        box-shadow: 0 0 0 2rem var(--acceso-panel-trazo) inset;
-    }
-
-    .acceso-panel::after {
         display: none;
     }
 

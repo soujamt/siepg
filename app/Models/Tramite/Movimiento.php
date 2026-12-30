@@ -12,9 +12,11 @@ use LogicException;
 
 /**
  * Paso del historial de un expediente. Solo se crean; nunca se editan ni se borran desde la aplicación.
- * actor guarda el nombre de quien actuó tal como era ese día.
+ * actor guarda el nombre de quien actuó tal como era ese día. descripcion es el texto completo del paso; datos, lo mismo por
+ * partes (qué documentos se pidieron, el número que se generó), para decirlo a cada uno con sus palabras: ver Historial.
  *
  * @property AccionMovimiento $accion
+ * @property array<string, mixed>|null $datos
  */
 class Movimiento extends Model
 {
@@ -31,6 +33,7 @@ class Movimiento extends Model
         'estado_nuevo',
         'id_tramite_area',
         'descripcion',
+        'datos',
         'id_usuario',
         'id_usuario_estudiante',
         'actor',
@@ -38,6 +41,7 @@ class Movimiento extends Model
 
     protected $casts = [
         'accion' => AccionMovimiento::class,
+        'datos' => 'array',
         'estado_anterior' => EstadoExpediente::class,
         'estado_nuevo' => EstadoExpediente::class,
     ];

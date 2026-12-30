@@ -94,11 +94,13 @@ class RegistroAlumnosTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_el_login_de_la_plataforma_lleva_al_registro(): void
+    /** Es para quien reingresa: la Escuela le da la dirección. Desde el ingreso se llega al registro corto, el de los trámites. */
+    public function test_el_registro_de_reingresantes_sigue_abierto_y_el_ingreso_lleva_al_corto(): void
     {
+        $this->get(route('posgrado.registro'))->assertOk();
         $this->get(route('plataforma.login'))
             ->assertOk()
-            ->assertSee(route('posgrado.registro'))
-            ->assertSee('Regístrate con tu código de estudiante');
+            ->assertSee(route('tramite.cuenta.nueva'))
+            ->assertDontSee(route('posgrado.registro'));
     }
 }

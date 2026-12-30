@@ -1,0 +1,4 @@
+# Las figuras son de la licencia de Metronic: no van en el repositorio, que es público.
+# Se copian a mano a cada servidor (App\Services\Tramite\Ilustracion). Sin ellas, las pantallas se muestran sin figura.
+*
+!.gitignore

@@ -1,12 +1,14 @@
 {{--
-    Plantilla de los correos del módulo de trámite. Usa tablas y estilos en línea porque los clientes
-    de correo (Gmail, Outlook) ignoran casi todo el CSS. Colores de Metronic 8.3.3; la franja superior
-    lleva el verde y el amarillo del escudo de Posgrado.
+    Plantilla de los correos del módulo. Va con tablas y estilos en línea, que es lo que entienden Gmail y Outlook; el <style> solo ajusta
+    el celular. La letra Rubik no viaja en un correo: se ve si está instalada y, si no, la del sistema. Los grises pasan de 4,5:1.
 
-    Secciones: resumen (texto de vista previa en la bandeja), contenido, boton (texto del botón a $enlace).
-    El título es el asunto del correo. Al enviar, el logo va incrustado ($message->embed);
-    en la vista previa del navegador ($vistaPrevia) se usa su URL.
+    Recibe de App\Mail\Tramite\CorreoTramite: $asunto, $titulo, $nombre, $firma (la oficina que lo envía), $escribir (a dónde escribir si
+    hay una duda) y $vistaPrevia. Secciones: resumen (lo que se lee en la bandeja junto al asunto) y contenido, con las piezas
+    x-tramite.correo.*. Al enviar, el logo va incrustado; en la vista previa del navegador se usa su URL.
 --}}
+@php
+    $logo = 'assets-tramite/media/correo/logo-texto-pg.png';
+@endphp
 <!DOCTYPE html>
 <html lang="es">
 
@@ -16,81 +18,43 @@
     <meta name="color-scheme" content="light">
     <meta name="supported-color-schemes" content="light">
     <title>{{ $asunto }}</title>
+    <style>
+        @media (max-width: 480px) {
+            .correo-fondo { padding: 16px 10px !important; }
+            .correo-tarjeta { padding: 22px 20px !important; }
+            .correo-pie { padding: 16px 20px 0 !important; }
+            .correo-dato td { display: block !important; width: auto !important; }
+            .correo-dato td:first-child { padding: 6px 0 0 !important; }
+            .correo-dato td:last-child { padding: 0 0 6px !important; }
+        }
+    </style>
 </head>
 
-<body style="margin: 0; padding: 0; background-color: #F1F4F8; font-family: Inter, Helvetica, Arial, sans-serif; color: #252F4A; -webkit-text-size-adjust: 100%;">
-    <div style="display: none; max-height: 0; overflow: hidden; mso-hide: all;">@yield('resumen')</div>
+<body style="margin:0;padding:0;background-color:#F4F5F7;color-scheme:light;-webkit-text-size-adjust:100%;">
+    <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;">@yield('resumen')</div>
 
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #F1F4F8;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#F4F5F7;">
         <tr>
-            <td align="center" style="padding: 32px 12px;">
-                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"
-                    style="max-width: 600px; background-color: #FFFFFF; border: 1px solid #E9EDF3; border-radius: 12px; overflow: hidden;">
-
-                    {{-- Franja con los colores del escudo --}}
+            <td class="correo-fondo" align="center" style="padding:32px 16px;font-family:Rubik,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#252F4A;">
+                <!--[if mso]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]-->
+                <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;margin:0 auto;border-collapse:separate;text-align:left;">
                     <tr>
-                        <td style="padding: 0; font-size: 0; line-height: 0;">
-                            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                                <tr>
-                                    <td height="6" style="height: 6px; background-color: #1E8E3E; width: 70%;"></td>
-                                    <td height="6" style="height: 6px; background-color: #F5C518; width: 30%;"></td>
-                                </tr>
-                            </table>
-                        </td>
-                    </tr>
-
-                    {{-- Encabezado: logo de Posgrado --}}
-                    <tr>
-                        <td style="padding: 28px 32px 20px; border-bottom: 1px solid #F1F1F4;">
-                            @php($logo = public_path('assets-tramite/media/correo/logo-texto-pg.png'))
-                            <img src="{{ $vistaPrevia ? asset('assets-tramite/media/correo/logo-texto-pg.png') : $message->embed($logo) }}"
-                                alt="Escuela de Posgrado UNU" width="187" height="72" style="display: block; border: 0; height: 72px; width: 187px;">
-                        </td>
-                    </tr>
-
-                    {{-- Contenido --}}
-                    <tr>
-                        <td style="padding: 32px; font-size: 15px; line-height: 24px;">
-                            <h1 style="margin: 0 0 20px; font-size: 20px; line-height: 28px; font-weight: 700; color: #071437;">{{ $asunto }}</h1>
-
-                            <p style="margin: 0 0 16px;">Hola {{ $nombre }}:</p>
-
+                        <td class="correo-tarjeta" style="background-color:#FFFFFF;border:1px solid #E6E9F0;border-radius:14px;padding:28px 32px 26px;">
+                            <img src="{{ $vistaPrevia ? asset($logo) : $message->embed(public_path($logo)) }}" width="156" height="60"
+                                alt="Escuela de Posgrado de la UNU" style="display:block;margin:0 0 24px;border:0;width:156px;height:60px;">
+                            <h1 style="margin:0 0 18px;font-size:23px;line-height:1.3;font-weight:600;letter-spacing:-.01em;color:#071437;">{{ $titulo }}</h1>
+                            <x-tramite.correo.parrafo :abajo="14">Hola, {{ $nombre }}:</x-tramite.correo.parrafo>
                             @yield('contenido')
-
-                            @hasSection('boton')
-                                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top: 28px;">
-                                    <tr>
-                                        <td style="background-color: #1559B8; border-radius: 8px;">
-                                            <a href="{{ $enlace }}" target="_blank"
-                                                style="display: inline-block; padding: 12px 24px; font-size: 15px; font-weight: 600; color: #FFFFFF; text-decoration: none;">
-                                                @yield('boton')
-                                            </a>
-                                        </td>
-                                    </tr>
-                                </table>
-                            @endif
-
-                            <p style="margin: 28px 0 0; color: #4B5675;">
-                                Atentamente,<br>
-                                <strong style="color: #252F4A;">Secretaría Académica</strong><br>
-                                Escuela de Posgrado – Universidad Nacional de Ucayali
-                            </p>
+                            <p style="margin:0;font-size:16px;line-height:1.5;color:#252F4A;"><b style="font-weight:600;color:#071437;">{{ $firma }}</b><br>Escuela de Posgrado de la UNU</p>
                         </td>
                     </tr>
-
-                    {{-- Pie --}}
                     <tr>
-                        <td style="padding: 20px 32px; background-color: #F9FAFB; border-top: 1px solid #F1F1F4; font-size: 12px; line-height: 18px; color: #78829D;">
-                            Este es un correo automático del trámite documentario: por favor, no lo respondas.
-                            Para consultas, acércate a Secretaría Académica de la Escuela de Posgrado.<br>
-                            <a href="https://www.unu.edu.pe/posgrado/index.php" target="_blank" style="color: #1559B8; text-decoration: none;">www.unu.edu.pe/posgrado</a>
+                        <td class="correo-pie" style="padding:20px 32px 0;font-size:14px;line-height:1.6;color:#5F6982;">
+                            Este correo lo envía el sistema de trámites y nadie lee las respuestas. Si tienes una duda, escribe a <x-tramite.correo.enlace :correo="$escribir" />.<br>{{ \App\Services\Tramite\Contacto::DIRECCION }}
                         </td>
                     </tr>
                 </table>
-
-                <div style="max-width: 600px; padding: 16px 8px 0; font-size: 12px; line-height: 18px; color: #99A1B7; text-align: center;">
-                    © {{ date('Y') }} Escuela de Posgrado · Universidad Nacional de Ucayali · Pucallpa, Perú
-                </div>
+                <!--[if mso]></td></tr></table><![endif]-->
             </td>
         </tr>
     </table>

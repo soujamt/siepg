@@ -17,6 +17,9 @@ use App\Models\Tramite\Correlativo;
 use App\Models\Tramite\Expediente;
 use App\Services\Tramite\AlmacenDocumentos;
 use App\Services\Tramite\CarpetaDeIngreso;
+use App\Services\Tramite\Estudios;
+use App\Services\Tramite\Historial;
+use App\Services\Tramite\Pedido;
 use Closure;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -229,7 +232,7 @@ class FlujoExpedienteTest extends TestCase
         $this->egresado->update(['activo' => true]);
         $ajeno = Admitido::where('id_persona', '!=', $this->estudiante->id_persona)->firstOrFail();
         $this->assertRechaza('El programa elegido no corresponde', fn () => $this->flujo->registrar(
-            $this->estudiante, $this->egresado, $ajeno, $this->pago(), $this->archivos()));
+            $this->estudiante, $this->egresado, Estudios::deAdmitido($ajeno), $this->pago(), $this->archivos()));
     }
 
     public function test_cada_area_solo_hace_lo_suyo(): void
@@ -283,30 +286,109 @@ class FlujoExpedienteTest extends TestCase
         // El grado que piden: bachiller en maestría, maestro en doctorado
         $programa = $expediente->admitido->programa_proceso->programa_plan->programa;
         $grado = (int) $programa->programa_tipo === 2 ? 'maestro' : 'bachiller';
-        $this->assertSame('Copia del grado de bachiller de la universidad de origen', CarpetaDeIngreso::documentos(null)['grado'][1]);
+        $this->assertSame('Copia del grado de bachiller de la universidad de origen', CarpetaDeIngreso::documentos(null)['grado'][2]);
         $this->assertSame('Copia del registro de SUNEDU del grado de maestro',
-            CarpetaDeIngreso::documentos((new Programa())->forceFill(['programa_tipo' => 2]))['sunedu'][1]);
+            CarpetaDeIngreso::documentos((new Programa())->forceFill(['programa_tipo' => 2]))['sunedu'][2]);
 
         // Sin texto, solo la lista: el estudiante los trae en físico
         $expediente = $this->flujo->observar($expediente, $this->coordinador, '', ['dni', 'grado', 'dni']);
         $this->assertSame(CarpetaDeIngreso::AVISO."\n• Copia del grado de {$grado} de la universidad de origen.\n• Copia ampliada del DNI.",
             $expediente->revisionDe(Area::COORDINACION)->observacion, 'En el orden de la lista y sin repetidos');
-        $this->assertSame("Observó en la revisión académica. Pidió traer en físico: grado de {$grado} y DNI ampliado.",
+        $this->assertSame("Observó en la revisión académica. Pidió traer en físico: el grado de {$grado} y el DNI ampliado.",
             $expediente->movimientos->last()->descripcion);
         Event::assertDispatched(ExpedienteObservado::class, fn (ExpedienteObservado $e) => str_contains($e->observacion, CarpetaDeIngreso::AVISO));
 
-        // Responde solo con un comentario, sin archivos; sin nada, no
-        $this->assertRechaza('Adjunta el documento corregido o escribe un comentario', fn () => $this->flujo->subsanar($expediente, $this->estudiante, [], '  '));
-        $expediente = $this->flujo->subsanar($expediente, $this->estudiante, [], 'Entregué los documentos el lunes.');
+        // No tiene nada que subir: marca lo que ya entregó. Los que no le pidieron no cuentan
+        $this->assertTrue(Pedido::pendiente($expediente)->soloFisico());
+        $this->assertRechaza('Marca los documentos que ya entregaste', fn () => $this->flujo->subsanar($expediente, $this->estudiante, [], 'Entregué los documentos el lunes.', ['partida']));
+        $expediente = $this->flujo->subsanar($expediente, $this->estudiante, [], 'Entregué los documentos el lunes.', ['dni', 'grado']);
         $this->assertSame(EstadoExpediente::RevisionAcademica, $expediente->estado);
-        $this->assertSame('Respondió la observación. Comentario: Entregué los documentos el lunes.', $expediente->movimientos->last()->descripcion);
+        $this->assertSame("Avisó que entregó en físico: el grado de {$grado} y el DNI ampliado. Comentario: Entregué los documentos el lunes.", $expediente->movimientos->last()->descripcion);
+        $this->assertNull(Pedido::pendiente($expediente));
+        $this->assertSame(['grado', 'dni'], array_keys(Pedido::de($expediente)->entregados()));
+        $this->assertSame('Entregué los documentos el lunes.', Pedido::de($expediente)->comentario());
 
         // Con texto y la lista
         $expediente = $this->flujo->observar($expediente, $this->coordinador, 'Falta la firma en la solicitud', ['partida']);
         $this->assertSame("Falta la firma en la solicitud\n\n".CarpetaDeIngreso::AVISO."\n• Copia de la partida de nacimiento.",
             $expediente->revisionDe(Area::COORDINACION)->observacion);
-        $this->assertSame('Observó en la revisión académica: Falta la firma en la solicitud. Pidió traer en físico: partida de nacimiento.',
+        $this->assertSame('Observó en la revisión académica: Falta la firma en la solicitud. Pidió traer en físico: la partida de nacimiento.',
             $expediente->movimientos->last()->descripcion);
+    }
+
+    public function test_la_oficina_marca_que_documento_corregir(): void
+    {
+        $this->assertRechaza('Hay documentos marcados que no son de esta solicitud',
+            fn () => $this->flujo->observarRecepcion($this->registrar(), $this->secretaria, 'Falta la firma.', ['titulo']));
+
+        // Al recibir: solo la solicitud
+        $expediente = $this->flujo->observarRecepcion($this->registrar(), $this->secretaria, 'La solicitud no tiene firma.', ['solicitud']);
+        $pedido = Pedido::pendiente($expediente);
+        $this->assertTrue($pedido->alRecibir());
+        $this->assertSame('La solicitud no tiene firma.', $pedido->texto);
+        $this->assertSame(['solicitud'], $pedido->porAdjuntar()->pluck('codigo')->all());
+
+        // Un comentario no reemplaza el documento, y otro documento tampoco
+        $this->assertRechaza('Adjunta la solicitud', fn () => $this->flujo->subsanar($expediente, $this->estudiante, [], 'Ya la firmé.'));
+        $this->assertRechaza('Adjunta la solicitud', fn () => $this->flujo->subsanar($expediente, $this->estudiante, ['record' => $this->pdf()]));
+        $expediente = $this->flujo->subsanar($expediente, $this->estudiante, ['solicitud' => $this->pdf('firmada.pdf')], 'Ya la firmé.');
+        $this->assertSame(['firmada.pdf'], Pedido::de($expediente)->enviados()->pluck('nombre_original')->all());
+
+        // Coordinación observa al hacer el informe: Contabilidad ya terminó y no vuelve a revisar
+        $expediente = $this->flujo->aprobar($this->flujo->recibir($expediente, $this->secretaria), $this->coordinador);
+        $this->assertRechaza('porque está en revisión de pagos', fn () => $this->flujo->observar($expediente, $this->coordinador, 'Tarde.'));
+        $expediente = $this->flujo->sinDeuda($expediente, $this->contable);
+        $expediente = $this->flujo->observar($expediente, $this->coordinador, 'Al récord le falta el sello.', [], ['record']);
+        $this->assertSame(EstadoExpediente::Observado, $expediente->estado);
+        $this->assertSame('Observó al hacer el informe: Al récord le falta el sello.', $expediente->movimientos->last()->descripcion);
+        $this->assertFalse(Pedido::pendiente($expediente)->alRecibir());
+
+        $expediente = $this->flujo->subsanar($expediente, $this->estudiante, ['record' => $this->pdf('sellado.pdf')]);
+        $this->assertSame(EstadoExpediente::RevisionAcademica, $expediente->estado);
+        $expediente = $this->flujo->aprobar($expediente, $this->coordinador);
+        $this->assertSame(EstadoExpediente::EnInforme, $expediente->estado);
+        $this->assertSame(EstadoEvaluacion::Conforme, $expediente->revisionDe(Area::CONTABILIDAD)->estado);
+    }
+
+    public function test_el_historial_dice_lo_mismo_a_cada_uno_con_sus_palabras(): void
+    {
+        $expediente = $this->flujo->observarRecepcion($this->registrar(), $this->secretaria, 'Falta la firma.', ['solicitud']);
+        $expediente = $this->flujo->subsanar($expediente, $this->estudiante, ['solicitud' => $this->pdf('firmada.pdf')], 'Ya la firmé.');
+        $expediente = $this->flujo->aprobar($this->flujo->recibir($expediente, $this->secretaria), $this->coordinador);
+        $expediente = $this->flujo->conDeuda($expediente, $this->contable, $this->deuda(450));
+        $expediente = $this->flujo->avisarPago($expediente, $this->estudiante, 'Pagué en el banco.');
+        $expediente = $this->flujo->informar($this->flujo->sinDeuda($expediente, $this->contable), $this->coordinador);
+        $expediente = $this->flujo->firmar($this->flujo->emitir($expediente, $this->secretaria, $this->record()), $this->secretaria);
+        $expediente = $this->flujo->entregar($expediente, $this->secretaria, $expediente->nombreEstudiante());
+        $expediente->cargarDetalle();
+
+        $corto = $expediente->nombreCorto();
+        $numero = $expediente->constancia->numero;
+        $informe = $expediente->informes->keyBy(fn ($i) => $i->clase->value)->map->numero;
+        $dicho = fn (bool $estudiante) => array_reverse(array_map(fn (array $e) => trim("{$e['quien']} {$e['que']} {$e['cita']}"), Historial::de($expediente, $estudiante)));
+
+        $this->assertSame([
+            "{$corto} registró la solicitud y adjuntó sus documentos.",
+            'Secretaría Académica la observó antes de recibirla: pidió corregir la solicitud simple: Falta la firma.',
+            "{$corto} envió la solicitud simple corregida. Ya la firmé.",
+            'Secretaría Académica recibió la solicitud y la pasó a Coordinación Académica.',
+            'Coordinación Académica aprobó la revisión académica y la pasó a Contabilidad.',
+            "Contabilidad verificó los pagos: debe S/ 450.00. Generó el Informe de verificación de pagos N° {$informe['deuda']}.",
+            "{$corto} avisó que ya pagó su deuda. Contabilidad volverá a revisar sus pagos. Pagué en el banco.",
+            "Contabilidad verificó los pagos: ya no tiene deuda. Generó el Informe de no adeudo N° {$informe['no_adeudo']}.",
+            "Coordinación Académica generó el Informe para Dirección N° {$informe['direccion']} y pasó el expediente a Secretaría.",
+            "Secretaría Académica generó la constancia N° {$numero}.",
+            "Secretaría Académica registró la firma del director. A {$corto} le llegó el correo para recogerla.",
+            "Secretaría Académica entregó la constancia N° {$numero} a {$corto}.",
+        ], $dicho(false));
+
+        $suyo = implode("\n", $dicho(true));
+        $this->assertStringContainsString('Secretaría Académica te pidió corregir la solicitud simple: Falta la firma.', $suyo);
+        $this->assertStringContainsString('Tú enviaste la solicitud simple corregida. Ya la firmé.', $suyo);
+        $this->assertStringContainsString('Contabilidad verificó tus pagos: tienes un saldo de S/ 450.00.', $suyo);
+        $this->assertStringContainsString('Secretaría Académica te entregó la constancia.', $suyo);
+        $this->assertStringNotContainsString('Informe', $suyo, 'Los informes son internos');
+        $this->assertSame([null], array_values(array_unique(array_column(Historial::de($expediente, estudiante: true), 'persona'))), 'El estudiante no ve quién lo atendió');
     }
 
     public function test_anular_un_expediente(): void
@@ -316,14 +398,20 @@ class FlujoExpedienteTest extends TestCase
         $this->assertRechaza('le corresponde a Secretaría Académica o Administración del módulo',
             fn () => $this->flujo->anular($expediente, $this->contable, 'Error'));
 
+        $this->assertNull($expediente->areaQueAnulo());
+        $this->assertRechaza('El motivo no puede pasar de 500 caracteres.',
+            fn () => $this->flujo->anular($expediente, $this->secretaria, str_repeat('a', 501)));
+
         $expediente = $this->flujo->anular($expediente, $this->secretaria, 'El estudiante pidió otra constancia.');
         $this->assertSame(EstadoExpediente::Anulado, $expediente->estado);
         $this->assertSame('El estudiante pidió otra constancia.', $expediente->motivo_anulacion);
-        Event::assertDispatched(ExpedienteAnulado::class);
+        $this->assertSame(Area::SECRETARIA, $expediente->areaQueAnulo()->codigo);
+        Event::assertDispatched(ExpedienteAnulado::class, fn (ExpedienteAnulado $e) => $e->area->codigo === Area::SECRETARIA);
         $this->assertRechaza('porque está anulado', fn () => $this->flujo->anular($expediente, $this->secretaria, 'Otra vez'));
 
         $otro = $this->flujo->anular($this->registrar(), $this->administrador(), 'Registro duplicado.');
         $this->assertSame(EstadoExpediente::Anulado, $otro->estado);
+        $this->assertSame(Area::ADMINISTRACION, $otro->areaQueAnulo()->codigo);
     }
 
     public function test_al_anular_el_pago_queda_libre(): void

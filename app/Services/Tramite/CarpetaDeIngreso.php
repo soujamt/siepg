@@ -12,15 +12,15 @@ use App\Models\Programa;
  */
 final class CarpetaDeIngreso
 {
-    /** Código => [nombre corto, para el historial; cómo se pide]. [GRADO] es bachiller o, en doctorado, maestro. */
+    /** Código => [artículo; nombre corto, para nombrarlo en una frase; cómo se pide]. [GRADO] es bachiller o, en doctorado, maestro. */
     public const DOCUMENTOS = [
-        'grado' => ['grado de [GRADO]', 'Copia del grado de [GRADO] de la universidad de origen'],
-        'partida' => ['partida de nacimiento', 'Copia de la partida de nacimiento'],
-        'sunedu' => ['registro de SUNEDU', 'Copia del registro de SUNEDU del grado de [GRADO]'],
-        'cv' => ['currículum vitae', 'Currículum vitae'],
-        'fotos' => ['fotos tamaño carné', 'Tres fotos tamaño carné'],
-        'dni' => ['DNI ampliado', 'Copia ampliada del DNI'],
-        'idioma' => ['certificado de idioma', 'Copia del certificado de idioma extranjero del Centro de Idiomas de la UNU'],
+        'grado' => ['el', 'grado de [GRADO]', 'Copia del grado de [GRADO] de la universidad de origen'],
+        'partida' => ['la', 'partida de nacimiento', 'Copia de la partida de nacimiento'],
+        'sunedu' => ['el', 'registro de SUNEDU', 'Copia del registro de SUNEDU del grado de [GRADO]'],
+        'cv' => ['el', 'currículum vitae', 'Currículum vitae'],
+        'fotos' => ['las', 'fotos tamaño carné', 'Tres fotos tamaño carné'],
+        'dni' => ['el', 'DNI ampliado', 'Copia ampliada del DNI'],
+        'idioma' => ['el', 'certificado de idioma', 'Copia del certificado de idioma extranjero del Centro de Idiomas de la UNU'],
     ];
 
     /** Lo que encabeza la lista en la observación. */
@@ -32,7 +32,7 @@ final class CarpetaDeIngreso
     /**
      * Los documentos, con el grado que pide el programa.
      *
-     * @return array<string, array{0: string, 1: string}>
+     * @return array<string, array{0: string, 1: string, 2: string}>
      */
     public static function documentos(?Programa $programa): array
     {
@@ -53,21 +53,44 @@ final class CarpetaDeIngreso
         $lista = self::elegidos($codigos, $programa);
         $partes = array_filter([
             trim((string) $texto),
-            $lista ? self::AVISO."\n".implode("\n", array_map(fn (array $d) => '• '.$d[1].'.', $lista)) : '',
+            $lista ? self::AVISO."\n".implode("\n", array_map(fn (array $d) => '• '.$d[2].'.', $lista)) : '',
         ]);
 
         return implode("\n\n", $partes);
     }
 
-    /** "grado de bachiller, partida de nacimiento y DNI ampliado", para el historial; vacío si no pidió ninguno. */
-    public static function resumen(array $codigos, ?Programa $programa): string
+    /**
+     * "el grado de bachiller y el DNI ampliado"; con $posesivo ("tu" o "su"), "tu grado de bachiller y tu DNI ampliado".
+     * Vacío si no se pidió ninguno.
+     *
+     * @param  list<string>  $codigos
+     */
+    public static function resumen(array $codigos, ?Programa $programa, ?string $posesivo = null): string
     {
-        $cortos = array_column(self::elegidos($codigos, $programa), 0);
-
-        return count($cortos) > 1 ? implode(', ', array_slice($cortos, 0, -1)).' y '.end($cortos) : (string) ($cortos[0] ?? '');
+        return Texto::enumerar(array_map(
+            fn (array $d) => ($posesivo ? $posesivo.($d[0] === 'las' ? 's' : '') : $d[0]).' '.$d[1],
+            self::elegidos($codigos, $programa),
+        ));
     }
 
-    /** @return list<array{0: string, 1: string}> en el orden de la lista, sin repetidos */
+    /**
+     * Los que se pidieron, con sus nombres completos: código => "Copia ampliada del DNI".
+     *
+     * @param  list<string>  $codigos
+     * @return array<string, string>
+     */
+    public static function nombres(array $codigos, ?Programa $programa): array
+    {
+        return array_map(fn (array $d) => $d[2], array_intersect_key(self::documentos($programa), array_flip($codigos)));
+    }
+
+    /** ¿Esa observación pide documentos en físico? */
+    public static function pideEn(?string $observacion): bool
+    {
+        return str_contains((string) $observacion, self::AVISO);
+    }
+
+    /** @return list<array{0: string, 1: string, 2: string}> en el orden de la lista, sin repetidos */
     private static function elegidos(array $codigos, ?Programa $programa): array
     {
         $documentos = self::documentos($programa);

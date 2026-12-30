@@ -1,20 +1,14 @@
-{{-- Detalle de un expediente del estudiante. El contenido es el componente Livewire tramite.estudiante.detalle-expediente. --}}
+{{-- Un expediente, visto por el estudiante. Todo lo dibuja el componente tramite.estudiante.detalle-expediente. --}}
 @extends('tramite.layouts.estudiante')
 
 @php
     $menuActivo = 'tramites';
-    $breadcrumb = ['Mis trámites' => route('tramite.estudiante.inicio')];
+    $migaActual = $expediente->codigo;
+    $breadcrumb = ['Plataforma' => route('plataforma.inicio'), 'Mis trámites' => route('tramite.estudiante.inicio')];
 @endphp
 
 @section('title', $expediente->codigo)
-@section('titulo', $expediente->codigo)
 
-@section('acciones')
-    <a href="{{ route('tramite.estudiante.inicio') }}" class="btn btn-sm btn-light fw-semibold d-inline-flex align-items-center gap-2">
-        <x-tramite.icon name="arrow-left" />Volver
-    </a>
-@endsection
-
-@section('content')
+@section('pantalla')
     <livewire:tramite.estudiante.detalle-expediente :expediente="$expediente" />
 @endsection

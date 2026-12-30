@@ -1,22 +1,23 @@
 {{--
-    Pestañas de una bandeja con su contador.
-    Uso: <x-tramite.pestanas :pestanas="['pendientes' => ['Pendientes', 3, 'tono-azul'], ...]" :actual="$pestana" :colas="['pendientes']" />
-    Al elegir una, llama a la acción de Livewire indicada (accion, por defecto "pestana") con su clave.
-    El contador va en el color de la pestaña (el tercer valor; sin él, azul las colas de trabajo pendiente y gris
-    las demás) mientras tenga expedientes, y en gris si está vacía.
+    Las pestañas de una página, en su banda blanca. La que se ve va en la dirección, así se puede volver a ella.
+
+    Uso, en un componente de Livewire:
+      <x-slot name="banda"><x-tramite.pestanas etiqueta="Bandeja de Secretaría" :pestanas="$pestanas" :actual="$pestana" /></x-slot>
+
+    pestanas: clave => ['texto', 'cantidad' (0: sin número), 'tuya' (true: espera a quien mira y va en su píldora)]
+    accion: la de Livewire que la abre, con su clave. Se recorren con las flechas (tramite-teclado.js).
 --}}
-@props(['pestanas', 'actual', 'accion' => 'pestana', 'colas' => []])
-<ul class="nav nav-stretch nav-line-tabs nav-line-tabs-2x border-transparent fs-6 fw-bold flex-nowrap overflow-x-auto tramite-pestanas" role="tablist">
-    @foreach ($pestanas as $clave => $pestana)
-        @php([$texto, $cantidad] = $pestana)
-        @php($tono = $cantidad > 0 ? ($pestana[2] ?? (in_array($clave, $colas, true) ? 'tono-azul' : 'tono-gris')) : 'tono-gris')
-        <li class="nav-item" role="presentation">
-            <a href="#" role="tab" aria-selected="{{ $clave === $actual ? 'true' : 'false' }}"
-                wire:click.prevent="{{ $accion }}('{{ $clave }}')"
-                class="nav-link text-active-primary text-nowrap pb-4 d-inline-flex align-items-center gap-2 {{ $clave === $actual ? 'active' : '' }}">
-                {{ $texto }}
-                <span class="tramite-pestana-num {{ $tono }}">{{ $cantidad }}</span>
-            </a>
-        </li>
-    @endforeach
-</ul>
+@props(['pestanas', 'actual', 'etiqueta', 'accion' => 'pestana'])
+<div class="tramite-banda-pestanas">
+    <ul class="nav nav-line-tabs nav-line-tabs-2x fs-6 fw-semibold flex-nowrap tramite-pestanas" role="tablist" aria-label="{{ $etiqueta }}">
+        @foreach ($pestanas as $clave => $una)
+            @php($abierta = $clave === $actual)
+            <li class="nav-item" role="presentation" wire:key="pestana-{{ $clave }}">
+                <a href="?pestana={{ $clave }}" id="pestana-{{ $clave }}" data-cola="{{ $clave }}" role="tab" aria-controls="tramite-cola"
+                    aria-selected="{{ $abierta ? 'true' : 'false' }}" tabindex="{{ $abierta ? 0 : -1 }}"
+                    wire:click.prevent="{{ $accion }}('{{ $clave }}')" @class(['nav-link text-active-primary py-5', 'active' => $abierta])>{{ $una['texto'] }}<span
+                        @class(['badge', ($una['tuya'] ?? false) ? 'tramite-contador' : 'badge-light']) @if (! $una['cantidad']) hidden @endif>{{ $una['cantidad'] }}</span></a>
+            </li>
+        @endforeach
+    </ul>
+</div>

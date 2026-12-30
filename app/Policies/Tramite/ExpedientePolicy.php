@@ -9,6 +9,7 @@ use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
 use App\Models\UsuarioEstudiante;
 use App\Services\Tramite\AreasDelUsuario;
+use App\Services\Tramite\CuentaNueva;
 use App\Services\Tramite\Ruta;
 use Illuminate\Auth\Access\Response;
 
@@ -59,6 +60,20 @@ class ExpedientePolicy
         return $this->deSecretaria($usuario, $expediente, EstadoExpediente::Registrado);
     }
 
+    /** Corregir lo que escribió al crear su cuenta o al agregar un programa: antes de recibir la primera solicitud, que lo da por bueno. */
+    public function corregirDatos(Usuario|UsuarioEstudiante $usuario, Expediente $expediente): bool
+    {
+        return $this->recibir($usuario, $expediente) && CuentaNueva::de($expediente) !== null;
+    }
+
+    /** Cerrar una cuenta que nadie ha comprobado, porque el récord es de otra persona. También mientras espera que corrija su solicitud. */
+    public function cerrarCuenta(Usuario|UsuarioEstudiante $usuario, Expediente $expediente): bool
+    {
+        return $this->deArea($usuario, Area::SECRETARIA)
+            && in_array($expediente->estado, [EstadoExpediente::Registrado, EstadoExpediente::Observado], true)
+            && CuentaNueva::de($expediente)?->esNueva() === true;
+    }
+
     public function emitir(Usuario|UsuarioEstudiante $usuario, Expediente $expediente): bool
     {
         return $this->deSecretaria($usuario, $expediente, EstadoExpediente::PorEmitir);
@@ -81,7 +96,13 @@ class ExpedientePolicy
             && ! $expediente->estado->esFinal();
     }
 
-    /** Revisión académica: Coordinación aprueba u observa cuando el expediente está en su etapa. */
+    /** Pedirle algo al estudiante: Coordinación, en la revisión académica y también al hacer el informe, si entonces ve que falta algo. */
+    public function observar(Usuario|UsuarioEstudiante $usuario, Expediente $expediente): bool
+    {
+        return $this->revisar($usuario, $expediente) || $this->informar($usuario, $expediente);
+    }
+
+    /** Revisión académica: Coordinación la aprueba cuando el expediente está en su etapa. */
     public function revisar(Usuario|UsuarioEstudiante $usuario, Expediente $expediente): bool
     {
         return $this->deArea($usuario, Area::COORDINACION) && $expediente->estado === EstadoExpediente::RevisionAcademica;

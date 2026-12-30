@@ -1,127 +1,74 @@
 {{--
-    Tipos de constancia (App\Http\Livewire\Tramite\Personal\Tipos): una tarjeta por tipo con su color e ícono, en
-    el orden en que los ven los estudiantes. Crear y editar se hace en su página (tramite.personal.tipos.nuevo/editar).
+    Tipos de constancia (App\Http\Livewire\Tramite\Personal\Tipos): una fila por tipo, en el orden en que los ven los estudiantes.
+    El interruptor dice si está publicada y lo cambia: se mueve cuando el servidor lo confirma. Crear y editar se hace en su
+    página (tramite.personal.tipos.nuevo/editar).
 --}}
 @php
-    $soles = fn ($monto) => 'S/ '.number_format((float) $monto, 2);
-    $publicadas = $tipos->where('activo', true)->count();
+    use App\Http\Livewire\Tramite\Personal\Tipos;
+    use App\Services\Tramite\Texto;
+
+    $hayPublicadas = $tipos->contains('activo', true);
 @endphp
 <div>
     @if ($tipos->isEmpty())
-        <div class="card card-flush">
-            <div class="card-body">
-                <x-tramite.vacio icono="certification">Aún no hay tipos de constancia. Crea el primero con "Nueva constancia".</x-tramite.vacio>
-            </div>
-        </div>
+        <x-tramite.mensaje icono="certificate" titulo="Todavía no hay ninguna constancia"
+            texto="Crea la primera: cuánto cuesta, qué adjunta el estudiante y qué dice. Los estudiantes la verán cuando la publiques.">
+            <x-tramite.enlace :href="route('tramite.personal.tipos.nuevo')" color="primary" icono="plus">Nueva constancia</x-tramite.enlace>
+        </x-tramite.mensaje>
     @else
-        <p class="fs-6 tramite-sub fw-semibold mb-6">
-            {{ $tipos->count() === 1 ? '1 constancia' : $tipos->count().' constancias' }}
-            ({{ $publicadas === 1 ? '1 publicada' : $publicadas.' publicadas' }}), en el orden en que las ven los estudiantes.
-            Todas siguen la misma ruta: Secretaría la recibe, Coordinación hace la revisión académica, Contabilidad la de pagos, Coordinación el informe para Dirección y Secretaría emite la constancia para la firma del director.
-        </p>
-
-        <div class="row g-5">
-            @foreach ($tipos as $tipo)
-                @php
-                    $falta = $tipo->activo ? [] : $tipo->faltaParaActivar();
-                    $conceptoInactivo = $tipo->conceptoPago && (int) $tipo->conceptoPago->concepto_pago_estado !== 1;
-                @endphp
-                <div class="col-lg-6" wire:key="tipo-{{ $tipo->id_tramite_tipo }}">
-                    <div class="card card-flush h-100 tramite-tipo-tarjeta {{ $tipo->tono }}">
-                        <div class="card-body p-6 p-lg-8 d-flex flex-column gap-5">
-                            <div class="d-flex align-items-start gap-4">
-                                <span class="tramite-simbolo"><x-tramite.icon :name="$tipo->simbolo" /></span>
-                                <div class="flex-grow-1 min-w-0">
-                                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-                                        <h3 class="fs-4 fw-bold text-gray-900 mb-0">{{ $tipo->nombre }}</h3>
-                                        @if ($tipo->activo)
-                                            <span class="badge badge-light-success fw-bold d-inline-flex align-items-center gap-1 fs-8">
-                                                <x-tramite.icon name="check-circle" />Publicada</span>
-                                        @else
-                                            <span class="badge badge-light fw-bold text-gray-800 d-inline-flex align-items-center gap-1 fs-8">
-                                                <x-tramite.icon name="eye-slash" />Sin publicar</span>
-                                        @endif
-                                    </div>
-                                    @if ($tipo->descripcion)
-                                        <p class="fs-6 text-gray-700 mb-0">{{ $tipo->descripcion }}</p>
-                                    @else
-                                        <p class="fs-6 tramite-sub fst-italic mb-0">Sin descripción para el estudiante.</p>
-                                    @endif
-                                </div>
-                            </div>
-
-                            <div class="tramite-tipo-datos">
-                                <div>
-                                    <div class="fs-8 fw-bold text-uppercase text-gray-700">Costo</div>
-                                    @if ($tipo->conceptoPago)
-                                        <div class="fs-3 fw-bolder text-gray-900 mt-1">{{ $soles($tipo->conceptoPago->concepto_pago_monto) }}</div>
-                                        <div class="fs-8 tramite-sub">{{ $tipo->conceptoPago->concepto_pago }}</div>
-                                    @else
-                                        <div class="fs-7 fw-semibold text-gray-800 mt-1 d-flex align-items-start gap-1">
-                                            <x-tramite.icon name="alert-triangle" class="tono-ambar tramite-texto mt-1" />Sin concepto de pago</div>
-                                    @endif
-                                </div>
-                                <div>
-                                    <div class="fs-8 fw-bold text-uppercase text-gray-700">Adjunta</div>
-                                    @if ($tipo->requisitos->isNotEmpty())
-                                        <ul class="tramite-lista-mini">
-                                            @foreach ($tipo->requisitos as $requisito)
-                                                <li><x-tramite.icon name="file-detail" />{{ $requisito->nombre }}</li>
-                                            @endforeach
-                                        </ul>
-                                    @else
-                                        <div class="fs-7 fw-semibold text-gray-800 mt-1">Ningún documento</div>
-                                    @endif
-                                </div>
-                            </div>
-
-                            @if ($falta)
-                                <div class="tramite-nota">
-                                    <x-tramite.icon name="info-circle" />
-                                    <span>Para publicarla falta {{ collect($falta)->join(', ', ' y ') }}.</span>
-                                </div>
-                            @elseif ($tipo->activo && $conceptoInactivo)
-                                <div class="tramite-nota">
-                                    <x-tramite.icon name="alert-triangle" />
-                                    <span>Su concepto de pago está inactivo en SIEPG: los estudiantes no podrán registrar el pago.</span>
-                                </div>
-                            @endif
-
-                            <div class="d-flex flex-wrap align-items-center gap-3 mt-auto">
-                                <span class="fs-7 fw-semibold tramite-sub me-auto d-inline-flex align-items-center gap-1">
-                                    <x-tramite.icon name="chart-bar-columns" />
-                                    {{ $tipo->emitidas_count === 1 ? '1 emitida' : number_format($tipo->emitidas_count).' emitidas' }} en {{ $anio }}
-                                    · {{ $tipo->en_tramite_count }} en trámite
-                                </span>
-                                <div class="d-flex flex-wrap align-items-center gap-2">
-                                    <button type="button" class="btn btn-icon btn-sm btn-light btn-active-light-primary"
-                                        wire:click="mover({{ $tipo->id_tramite_tipo }}, -1)" wire:loading.attr="disabled" wire:target="mover"
-                                        title="Mostrarla antes" aria-label="Mostrar antes la {{ $tipo->nombre }}" @disabled($loop->first)>
-                                        <x-tramite.icon name="arrow-up" class="fs-4" />
-                                    </button>
-                                    <button type="button" class="btn btn-icon btn-sm btn-light btn-active-light-primary"
-                                        wire:click="mover({{ $tipo->id_tramite_tipo }}, 1)" wire:loading.attr="disabled" wire:target="mover"
-                                        title="Mostrarla después" aria-label="Mostrar después la {{ $tipo->nombre }}" @disabled($loop->last)>
-                                        <x-tramite.icon name="arrow-down" class="fs-4" />
-                                    </button>
-                                    {{-- Cada botón con su wire:key: si Livewire reutilizara el nodo, el wire:click no se engancharía al cambiar de uno a otro --}}
-                                    @if ($tipo->activo)
-                                        <x-tramite.boton wire:key="despublicar-{{ $tipo->id_tramite_tipo }}" color="light" tamano="sm" icono="eye-slash" target="cambiarEstado" cargando="..." x-data="{}"
-                                            x-on:click="$confirmar({ titulo: '¿Dejar de publicarla?', texto: {{ Js::from('Los estudiantes ya no podrán pedir la '.$tipo->nombre.'.'.($tipo->en_tramite_count ? ' Las '.$tipo->en_tramite_count.' solicitudes en trámite siguen su curso.' : '')) }}, confirmar: 'Sí, despublicar', icono: 'warning' }).then(ok => ok && $wire.cambiarEstado({{ $tipo->id_tramite_tipo }}))">
-                                            Despublicar</x-tramite.boton>
-                                    @else
-                                        <x-tramite.boton wire:key="publicar-{{ $tipo->id_tramite_tipo }}" color="light-success" tamano="sm" icono="eye"
-                                            wire:click="cambiarEstado({{ $tipo->id_tramite_tipo }})" cargando="...">Publicar</x-tramite.boton>
-                                    @endif
-                                    <a href="{{ route('tramite.personal.tipos.editar', $tipo) }}" class="btn btn-sm btn-light-primary fw-semibold d-inline-flex align-items-center gap-1">
-                                        <x-tramite.icon name="pencil" />Editar
-                                    </a>
-                                </div>
-                            </div>
+        <x-tramite.tarjeta cuerpo="pt-4" :titulo="$hayPublicadas ? 'En el orden en que las ve el estudiante' : 'Ninguna se puede pedir todavía'"
+            :sub="$hayPublicadas ? 'La primera es la que sale arriba en su inicio.' : 'Al publicar una, los estudiantes la ven en su inicio, en este mismo orden.'">
+            <ol class="tramite-tipos">
+                @foreach ($tipos as $tipo)
+                    @php
+                        $id = $tipo->id_tramite_tipo;
+                        $nombre = Texto::minuscula($tipo->nombre);
+                        $adjunta = $tipo->requisitos->isEmpty() ? 'Ningún documento'
+                            : 'Adjunta ' . Texto::enumerar($tipo->requisitos->map(fn ($requisito) => Texto::minuscula($requisito->nombre)));
+                        $falta = $tipo->activo ? null : Tipos::loQueFalta($tipo);
+                        $sigue = $tipo->en_tramite_count === 1 ? ' La que está en trámite sigue su curso.'
+                            : ($tipo->en_tramite_count ? " Las {$tipo->en_tramite_count} que están en trámite siguen su curso." : '');
+                        // Solo se pregunta para dejar de publicarla
+                        $pregunta = ['titulo' => '¿Dejar de publicarla?', 'texto' => "Los estudiantes ya no podrán pedir la {$nombre}.{$sigue}", 'icono' => 'eye-off', 'confirmar' => 'Sí, dejar de publicar'];
+                    @endphp
+                    <li class="tramite-tipo" id="tipo-{{ $id }}" wire:key="tipo-{{ $id }}">
+                        <div class="orden">
+                            <button type="button" id="subir-{{ $id }}" class="btn btn-icon btn-light" title="Mostrarla antes" aria-label="Mostrar antes la {{ $nombre }}"
+                                wire:click="mover({{ $id }}, -1)" wire:loading.attr="disabled" wire:target="mover" @disabled($loop->first)><x-tramite.icon name="arrow-up" /></button>
+                            <button type="button" id="bajar-{{ $id }}" class="btn btn-icon btn-light" title="Mostrarla después" aria-label="Mostrar después la {{ $nombre }}"
+                                wire:click="mover({{ $id }}, 1)" wire:loading.attr="disabled" wire:target="mover" @disabled($loop->last)><x-tramite.icon name="arrow-down" /></button>
                         </div>
-                    </div>
-                </div>
-            @endforeach
-        </div>
+                        <x-tramite.icon :name="$tipo->simbolo" />
+                        <div class="que">
+                            <h3 class="nombre">{{ $tipo->nombre }}</h3>
+                            <p class="detalle">{{ $tipo->descripcion ?: 'Sin descripción para el estudiante.' }}</p>
+                            @if ($tipo->activo || $tipo->emitidas_count || $tipo->en_tramite_count)
+                                <p class="datos"><span class="d-inline-block">{{ $adjunta }}&nbsp;·</span>
+                                    <span class="d-inline-block">{{ $tipo->emitidas_count === 1 ? '1 emitida' : number_format($tipo->emitidas_count) . ' emitidas' }} este año&nbsp;· {{ $tipo->en_tramite_count }} en trámite</span></p>
+                            @else
+                                <p class="datos">{{ $adjunta }}</p>
+                            @endif
+                            @if ($falta)
+                                <p class="tramite-ojo"><x-tramite.icon name="alert-triangle" /><span>{{ $falta }}</span></p>
+                            @elseif (! $tipo->activo)
+                                <p class="tramite-lista-para"><x-tramite.icon name="circle-check" /><span>Lista para publicar</span></p>
+                            @elseif ((int) $tipo->conceptoPago?->concepto_pago_estado !== 1)
+                                <p class="tramite-ojo"><x-tramite.icon name="alert-triangle" /><span>Su concepto de pago está inactivo en SIEPG: hoy nadie podría pagarla.</span></p>
+                            @endif
+                        </div>
+                        <div class="precio">{{ $tipo->costo === null ? '—' : Texto::soles($tipo->costo) }}</div>
+                        <label class="tramite-interruptor" for="publicada-{{ $id }}" wire:loading.class="ocupado" wire:target="publicar">
+                            <input id="publicada-{{ $id }}" class="form-check-input" type="checkbox" role="switch" aria-label="{{ $tipo->nombre }}: publicada" @checked($tipo->activo)
+                                data-publicada="{{ $tipo->activo ? 1 : 0 }}" data-pregunta="{{ json_encode($pregunta, JSON_UNESCAPED_UNICODE) }}" x-data="{}"
+                                x-on:click.prevent="$el.dataset.publicada === '1' ? $confirmar(JSON.parse($el.dataset.pregunta)).then(si => si && $wire.publicar({{ $id }}, false)) : $wire.publicar({{ $id }}, true)">
+                            <span class="si">Publicada</span><span class="no">Sin publicar</span>
+                        </label>
+                        <x-tramite.enlace :href="route('tramite.personal.tipos.editar', $tipo)" icono="pencil" tamano="sm" aria-label="Editar la {{ $nombre }}">Editar</x-tramite.enlace>
+                    </li>
+                @endforeach
+            </ol>
+            <p class="tramite-nota-pie">El costo sale del concepto de pago de SIEPG. Todas siguen la misma ruta: Secretaría la recibe, Coordinación la revisa, Contabilidad ve los pagos, Coordinación informa a Dirección y Secretaría la genera, la lleva a firmar y la entrega.</p>
+        </x-tramite.tarjeta>
+        <p class="visually-hidden" role="status">{{ $anuncio }}</p>
     @endif
 </div>

@@ -11,6 +11,7 @@ use App\Http\Livewire\Tramite\Personal\Tipos;
 use App\Http\Middleware\Tramite\AccesoEstudiante;
 use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\ConceptoPago;
+use App\Models\Tramite\Constancia;
 use App\Models\Tramite\Requisito;
 use App\Models\Tramite\Tipo;
 use App\Models\Usuario;
@@ -49,8 +50,7 @@ class TiposTest extends TestCase
             ->assertSee(route('tramite.personal.tipos.editar', $this->egresado));
         $this->conSesion($this->administrador())->get(route('tramite.personal.tipos.nuevo'))->assertOk()->assertSee('Nueva constancia');
         $this->conSesion($this->administrador())->get(route('tramite.personal.tipos.editar', $this->egresado))
-            ->assertOk()->assertSee('Vista previa')->assertSee('Datos de ejemplo')
-            ->assertSeeInOrder(['Ruta', 'Recepción', 'Revisión académica', 'Revisión de pagos', 'Informe', 'Constancia y firma', 'Entrega']);
+            ->assertOk()->assertSeeInOrder(['Datos', 'Costo y requisitos', 'Texto de la constancia', 'Guardar cambios', 'Vista previa', 'Así la ve el estudiante', 'Así sale la constancia']);
 
         foreach ([$this->secretaria, $this->contable, $this->coordinador] as $usuario) {
             $this->conSesion($usuario)->get(route('tramite.personal.tipos'))->assertForbidden();
@@ -74,15 +74,16 @@ class TiposTest extends TestCase
 
         $this->editor()
             ->assertSet('idTipo', null)
-            ->assertSet('icono', Tipo::ICONOS[0])
+            ->assertSet('icono', 'certificate')
             ->assertSet('requisitos', [$solicitud, $record])
             ->set('nombre', '  Constancia de Orden de Mérito ')
             ->call('moverRequisito', $record, -1)
-            ->call('elegirIcono', 'badge-check')
+            ->set('icono', 'rosette-discount-check')
+            // El código y la sigla salen del nombre, y se ven antes de guardar
+            ->assertSee('«ordendemerito»')->assertSee('N° COM')
             ->call('guardar')
-            ->assertHasNoErrors()
-            ->assertRedirect(route('tramite.personal.tipos'));
-        $this->assertStringContainsString('Queda sin publicar', session('toast')['mensaje']);
+            ->assertHasNoErrors();
+        $this->assertSame('Se guardó la constancia de Orden de Mérito. Queda sin publicar: los estudiantes aún no pueden pedirla.', session('toast')['mensaje']);
 
         $tipo = Tipo::query()->where('nombre', 'Constancia de Orden de Mérito')->firstOrFail();
         $this->assertSame('ordendemerito', $tipo->codigo, 'El código sale del nombre');
@@ -90,7 +91,7 @@ class TiposTest extends TestCase
         $this->assertSame($ultimo + 1, $tipo->orden, 'Va al final de la lista');
         $this->assertFalse($tipo->activo);
         $this->assertNull($tipo->id_concepto_pago);
-        $this->assertSame('badge-check', $tipo->icono);
+        $this->assertSame('rosette-discount-check', $tipo->icono);
         $this->assertSame(Tipo::colorLibre($tipo->id_tramite_tipo), $tipo->color, 'Le toca el primer color libre');
         $this->assertSame(['record', 'solicitud'], $tipo->requisitos->pluck('codigo')->all(), 'En el orden que se eligió');
         $this->assertSame([1, 2], $tipo->requisitos->pluck('pivot.orden')->all());
@@ -110,33 +111,31 @@ class TiposTest extends TestCase
     public function test_valida_el_formulario(): void
     {
         $inactivo = ConceptoPago::create(['concepto_pago' => 'Concepto dado de baja (prueba)', 'concepto_pago_monto' => 10, 'concepto_pago_estado' => 0]);
-        [$solicitud, $record] = $this->ids('solicitud', 'record');
 
         $this->editor()
-            ->set('nombre', 'Constancia de egresado')
-            ->set('codigo', 'Con Espacios')
+            ->set('nombre', 'constancia de EGRESADO')
             ->set('sigla', 'C-1')
             ->set('icono', 'no-existe')
-            ->call('quitarRequisito', $solicitud)
-            ->call('quitarRequisito', $record)
-            ->assertSet('requisitos', [])
             ->set('activo', true)
             ->call('guardar')
-            ->assertHasErrors([
-                'nombre' => 'unique',
-                'codigo' => 'regex',
-                'sigla' => 'regex',
-                'icono' => 'in',
-                'idConceptoPago' => 'required',
-                'requisitos' => 'required',
-            ])
+            ->assertHasErrors(['nombre' => 'unique', 'sigla' => 'regex', 'icono' => 'in', 'idConceptoPago' => 'required'])
+            ->assertSee('Ya hay una constancia con ese nombre.')->assertSee('Para publicarla, elige su concepto de pago.')
             ->assertNoRedirect()
-            ->set('idConceptoPago', (string) $inactivo->id_concepto_pago)
-            ->assertHasNoErrors('idConceptoPago')
+            // Al corregir un campo se quita su error
+            ->set('nombre', 'Constancia de prueba')->assertHasNoErrors('nombre')->assertHasErrors('sigla')
+            ->set('idConceptoPago', (string) $inactivo->id_concepto_pago)->assertHasNoErrors('idConceptoPago')
             ->call('guardar')
-            ->assertHasErrors(['idConceptoPago' => 'exists']);
+            ->assertHasErrors(['idConceptoPago' => 'exists'])
+            // Sin publicarla, ya no hace falta
+            ->set('idConceptoPago', '')->call('guardar')->assertHasErrors(['idConceptoPago' => 'required'])
+            ->set('activo', false)->assertHasNoErrors('idConceptoPago');
 
-        $this->assertFalse(Tipo::query()->where('codigo', 'conespacios')->exists());
+        // Sin nombre se pide solo el nombre, y la sigla que se toma de él no se queda escrita si algo falta
+        $this->editor()->call('guardar')->assertHasErrors(['nombre' => 'required'])->assertHasNoErrors('sigla')->assertSet('sigla', '')
+            ->set('nombre', 'Constancia de no adeudo')->call('guardar')->assertHasErrors(['nombre' => 'unique'])->assertSet('sigla', '')
+            ->set('nombre', 'Constancia de orden de mérito')->assertSee('N° COM');
+
+        $this->assertFalse(Tipo::query()->where('nombre', 'Constancia de prueba')->exists());
     }
 
     public function test_edita_sin_cambiar_el_codigo_ni_el_color(): void
@@ -146,24 +145,24 @@ class TiposTest extends TestCase
 
         $this->editor($this->egresado)
             ->assertSet('idTipo', $this->egresado->id_tramite_tipo)
-            ->assertSet('codigo', 'egresado')
+            ->assertSee('«egresado»')
             ->assertSet('sigla', 'CE')
             ->assertSet('idConceptoPago', (string) $this->egresado->id_concepto_pago)
             ->assertSet('requisitos', [$solicitud, $record])
             ->assertSet('activo', true)
-            ->set('codigo', 'otro')
+            ->set('nombre', 'Constancia de egreso')
             ->set('descripcion', '  Acredita que culminaste tu programa.  ')
             ->call('agregarRequisito', $dni)
-            ->call('elegirIcono', 'certification')
+            ->set('icono', 'certificate')
             ->call('guardar')
             ->assertHasNoErrors()
             ->assertRedirect(route('tramite.personal.tipos'));
-        $this->assertSame('Se guardó la Constancia de egresado.', session('toast')['mensaje']);
+        $this->assertSame('Se guardó la constancia de egreso.', session('toast')['mensaje']);
 
         $tipo = $this->egresado->fresh(['requisitos']);
         $this->assertSame('egresado', $tipo->codigo, 'El código identifica la plantilla: no se cambia');
         $this->assertSame($color, $tipo->color, 'El color es propio de la constancia: no se cambia');
-        $this->assertSame('certification', $tipo->icono);
+        $this->assertSame('certificate', $tipo->icono);
         $this->assertSame('Acredita que culminaste tu programa.', $tipo->descripcion);
         $this->assertSame(['solicitud', 'record', 'dni'], $tipo->requisitos->pluck('codigo')->all());
 
@@ -192,24 +191,45 @@ class TiposTest extends TestCase
             ->call('moverRequisito', $record, 1)
             ->assertSet('requisitos', [$solicitud, $dni, $record], 'En los extremos no se mueve')
             ->call('quitarRequisito', $solicitud)
+            ->assertDispatchedBrowserEvent('tramite-enfocar', ['id' => "quitar-requisito-{$dni}"])
             ->assertSet('requisitos', [$dni, $record])
             ->assertViewHas('elegidos', fn (Collection $elegidos) => $elegidos->pluck('codigo')->all() === ['dni', 'record'])
-            ->assertViewHas('disponibles', fn (Collection $disponibles) => $disponibles->pluck('codigo')->all() === ['solicitud']);
+            ->assertViewHas('disponibles', fn (Collection $disponibles) => $disponibles->pluck('codigo')->all() === ['solicitud'])
+            // Siempre queda al menos uno
+            ->call('quitarRequisito', $dni)
+            ->call('quitarRequisito', $record)
+            ->assertDispatchedBrowserEvent('toast', ['tipo' => 'warning', 'mensaje' => 'Tiene que pedir al menos un documento.'])
+            ->assertSet('requisitos', [$record]);
+
+        // Uno que no tenía ninguno tampoco se guarda así
+        $vacio = Tipo::create(['codigo' => 'pruebavacia', 'nombre' => 'Constancia vacía', 'activo' => false, 'orden' => 99]);
+        $this->editor($vacio)->assertSee('Todavía no pide ningún documento')->call('guardar')->assertHasErrors(['requisitos' => 'required']);
     }
 
     public function test_vista_previa_con_datos_de_ejemplo(): void
     {
+        $sigue = Constancia::siguienteCorrelativo();
+        $titulo = fn (array $hoja) => array_column($hoja['titulo'], 'texto');
+
         $this->editor($this->egresado)
-            ->assertViewHas('constancia', fn (string $html) => str_contains($html, '<title>CONSTANCIA DE EGRESADO N°')
-                && str_contains($html, 'PRUEBA EJEMPLO, ANA LUCÍA')
-                && str_contains($html, url('/assets-tramite/media/constancia/fondo.png')))
-            ->assertSee('Así sale la constancia')
+            ->assertViewHas('hoja', fn (array $hoja) => $titulo($hoja) === ['CONSTANCIA DE EGRESADO', sprintf('N°CE%03d', $sigue)]
+                && $hoja['titulo'][0]['ancho'] === 120.0 && $hoja['titulo'][1]['ancho'] < 120
+                && str_contains($hoja['parrafo'], 'PRUEBA EJEMPLO, ANA LUCÍA'))
+            ->assertSee('Así sale la constancia')->assertSee('fondo-vista.jpg')
             ->set('nombre', 'Constancia de egresado de prueba')
-            ->assertViewHas('constancia', fn (string $html) => str_contains($html, '<title>CONSTANCIA DE EGRESADO DE PRUEBA N°'));
+            ->set('sigla', 'cep')
+            ->assertViewHas('hoja', fn (array $hoja) => $titulo($hoja) === ['CONSTANCIA DE EGRESADO DE PRUEBA', sprintf('N°CEP%03d', $sigue)]);
 
         // Un tipo nuevo, sin texto propio, usa el general
         $this->editor()->set('nombre', 'Constancia de orden de mérito')
-            ->assertViewHas('constancia', fn (string $html) => str_contains($html, 'es estudiante de la'));
+            ->assertViewHas('hoja', fn (array $hoja) => str_contains($hoja['parrafo'], 'es estudiante de la'));
+    }
+
+    public function test_avisa_si_otra_usa_el_mismo_concepto(): void
+    {
+        $otra = Tipo::create(['codigo' => 'pruebacomparte', 'nombre' => 'Constancia de prueba', 'activo' => false, 'orden' => 99, 'id_concepto_pago' => $this->egresado->id_concepto_pago]);
+
+        $this->editor($otra)->assertSee('También lo usa la constancia de egresado: un mismo pago serviría para cualquiera de las dos.');
     }
 
     public function test_edita_el_texto_de_la_constancia(): void
@@ -225,8 +245,8 @@ class TiposTest extends TestCase
             ->set('plantilla', "[ESTUDIANTE], [EX ALUMNO/A] de [PROGRAMA],\n  tiene el _primer puesto_.")
             ->assertHasNoErrors()
             ->assertSee('Volver al texto predeterminado')
-            ->assertViewHas('constancia', fn (string $html) => str_contains($html, 'ex alumna de la <strong>MAESTRÍA EN GESTIÓN PÚBLICA</strong>')
-                && str_contains($html, '<strong>primer puesto</strong>'))
+            ->assertViewHas('hoja', fn (array $hoja) => str_contains($hoja['parrafo'], 'ex alumna de la <strong>MAESTRÍA EN GESTIÓN PÚBLICA</strong>')
+                && str_contains($hoja['parrafo'], '<strong>primer puesto</strong>'))
             ->call('guardar')
             ->assertHasNoErrors();
         $this->assertSame('[ESTUDIANTE], [EX ALUMNO/A] de [PROGRAMA], tiene el _primer puesto_.', $this->egresado->fresh()->plantilla);
@@ -246,30 +266,56 @@ class TiposTest extends TestCase
         $tipo = Tipo::create(['codigo' => 'pruebapublicar', 'nombre' => 'Constancia de prueba', 'activo' => false, 'orden' => 99]);
 
         $this->mantenedor()
-            ->call('cambiarEstado', $tipo->id_tramite_tipo)
-            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['tipo'] === 'warning'
-                && $datos['mensaje'] === 'Para que los estudiantes puedan pedir la Constancia de prueba falta el concepto de pago y al menos un requisito.');
+            ->assertSee('Para publicarla falta el concepto de pago, de donde sale su costo, y al menos un requisito. Tampoco tiene descripción.')
+            ->call('publicar', $tipo->id_tramite_tipo, true)
+            ->assertDispatchedBrowserEvent('toast', ['tipo' => 'warning',
+                'mensaje' => 'Para que los estudiantes puedan pedir la constancia de prueba falta el concepto de pago y al menos un requisito.']);
         $this->assertFalse($tipo->fresh()->activo);
 
-        $tipo->update(['id_concepto_pago' => $this->egresado->id_concepto_pago]);
+        $tipo->update(['id_concepto_pago' => $this->egresado->id_concepto_pago, 'descripcion' => 'Acredita una prueba.']);
         $tipo->requisitos()->attach($this->ids('solicitud')[0], ['orden' => 1]);
 
         $this->mantenedor()
-            ->call('cambiarEstado', $tipo->id_tramite_tipo)
-            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['tipo'] === 'success'
-                && $datos['mensaje'] === 'Los estudiantes ya pueden pedir la Constancia de prueba.');
+            ->assertSee('Lista para publicar')
+            ->call('publicar', $tipo->id_tramite_tipo, true)
+            // Dos clics seguidos no la publican y la quitan
+            ->call('publicar', $tipo->id_tramite_tipo, true)
+            ->assertDispatchedBrowserEvent('toast', ['tipo' => 'success', 'mensaje' => 'Los estudiantes ya pueden pedir la constancia de prueba.']);
         $this->assertTrue($tipo->fresh()->activo);
         $this->assertTrue(Tipo::query()->disponibles()->whereKey($tipo->getKey())->exists());
 
-        // Al despublicar, avisa que las solicitudes en curso siguen solo si las hay
+        // Al dejar de publicarla se pregunta, y se avisa que las solicitudes en curso siguen solo si las hay
         $this->registrar();
         $this->mantenedor()
-            ->call('cambiarEstado', $this->egresado->id_tramite_tipo)
-            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => str_ends_with($datos['mensaje'], 'Las solicitudes en trámite siguen su curso.'))
-            ->call('cambiarEstado', $tipo->id_tramite_tipo)
-            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['mensaje'] === 'Los estudiantes ya no pueden pedir la Constancia de prueba.');
+            ->assertSee('Los estudiantes ya no podrán pedir la constancia de egresado. La')
+            ->assertSee('Los estudiantes ya no podrán pedir la constancia de prueba.&quot;', false)
+            ->call('publicar', $this->egresado->id_tramite_tipo, false)
+            ->assertDispatchedBrowserEvent('toast', ['tipo' => 'success', 'mensaje' => 'Los estudiantes ya no pueden pedir la constancia de egresado.'])
+            ->call('publicar', $tipo->id_tramite_tipo, false);
         $this->assertFalse($this->egresado->fresh()->activo);
         $this->assertFalse($tipo->fresh()->activo);
+    }
+
+    public function test_dice_lo_que_le_falta_a_cada_una(): void
+    {
+        $inactivo = ConceptoPago::create(['concepto_pago' => 'Concepto dado de baja (prueba)', 'concepto_pago_monto' => 10, 'concepto_pago_estado' => 0]);
+        $falta = function (?int $concepto, bool $pide, ?string $descripcion = 'Algo') {
+            $tipo = (new Tipo())->forceFill(['nombre' => 'Constancia', 'descripcion' => $descripcion]);
+            $tipo->setRelation('conceptoPago', $concepto ? ConceptoPago::find($concepto) : null);
+
+            return Tipos::loQueFalta($tipo->setRelation('requisitos', $pide ? Requisito::query()->limit(1)->get() : new Collection()));
+        };
+        $activo = $this->egresado->id_concepto_pago;
+
+        $this->assertNull($falta($activo, true));
+        $this->assertSame('Para publicarla falta al menos un requisito.', $falta($activo, false));
+        $this->assertSame('Para publicarla falta el concepto de pago: de ahí sale su costo.', $falta(null, true));
+        $this->assertSame('Para publicarla falta activar en SIEPG su concepto de pago: hoy nadie podría pagarla.', $falta($inactivo->id_concepto_pago, true));
+        $this->assertSame('Para publicarla falta activar en SIEPG su concepto de pago y agregarle al menos un requisito. Tampoco tiene descripción.', $falta($inactivo->id_concepto_pago, false, null));
+
+        // Una publicada cuyo concepto dan de baja en SIEPG también lo dice
+        $this->egresado->conceptoPago->update(['concepto_pago_estado' => 0]);
+        $this->mantenedor()->assertSee('Su concepto de pago está inactivo en SIEPG: hoy nadie podría pagarla.');
     }
 
     public function test_cambia_el_orden_que_ven_los_estudiantes(): void
@@ -278,7 +324,9 @@ class TiposTest extends TestCase
         $ultimo = $antes->last();
         $penultimo = $antes[$antes->count() - 2];
 
-        $this->mantenedor()->call('mover', $ultimo, -1);
+        $this->mantenedor()->call('mover', $ultimo, -1)
+            ->assertDispatchedBrowserEvent('tramite-enfocar', ['id' => "subir-{$ultimo}"])
+            ->assertSee('ahora en el lugar '.($antes->count() - 1).' de '.$antes->count());
         $despues = $this->orden();
         $this->assertSame([$ultimo, $penultimo], $despues->slice(-2)->values()->all());
         $this->assertSame(range(1, $antes->count()), Tipo::query()->orderBy('orden')->pluck('orden')->all(), 'Renumera 1..n');
@@ -303,7 +351,8 @@ class TiposTest extends TestCase
 
         $this->en($this->estudiante);
         Livewire::test(DetalleDelEstudiante::class, ['expediente' => $expediente->fresh()])
-            ->assertViewHas('requisitos', fn (Collection $requisitos) => $requisitos->pluck('codigo')->all() === ['solicitud', 'record'])
+            ->call('abrir', 'corregir')
+            ->assertSee($expediente->fresh()->requisitosPedidos()->firstWhere('codigo', 'record')->nombre.' corregido')
             // Un requisito que no se le pidió no se acepta
             ->set('archivos.dni', $this->pdf('dni.pdf'))
             ->assertSet('archivos', []);

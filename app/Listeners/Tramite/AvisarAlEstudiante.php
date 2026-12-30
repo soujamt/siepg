@@ -3,11 +3,13 @@
 namespace App\Listeners\Tramite;
 
 use App\Events\Tramite\ConstanciaLista;
+use App\Events\Tramite\CuentaCerrada;
 use App\Events\Tramite\ExpedienteAnulado;
 use App\Events\Tramite\ExpedienteConDeuda;
 use App\Events\Tramite\ExpedienteObservado;
 use App\Mail\Tramite\ConstanciaListaMail;
 use App\Mail\Tramite\CorreoTramite;
+use App\Mail\Tramite\CuentaCerradaMail;
 use App\Mail\Tramite\ExpedienteAnuladoMail;
 use App\Mail\Tramite\ExpedienteConDeudaMail;
 use App\Mail\Tramite\ExpedienteObservadoMail;
@@ -37,17 +39,18 @@ class AvisarAlEstudiante implements ShouldQueue
             ExpedienteConDeuda::class => 'expedienteConDeuda',
             ConstanciaLista::class => 'constanciaLista',
             ExpedienteAnulado::class => 'expedienteAnulado',
+            CuentaCerrada::class => 'cuentaCerrada',
         ];
     }
 
     public function expedienteObservado(ExpedienteObservado $evento): void
     {
-        $this->enviar($evento->expediente, new ExpedienteObservadoMail($evento->expediente, $evento->area, $evento->observacion));
+        $this->enviar($evento->expediente, new ExpedienteObservadoMail($evento->expediente));
     }
 
     public function expedienteConDeuda(ExpedienteConDeuda $evento): void
     {
-        $this->enviar($evento->expediente, new ExpedienteConDeudaMail($evento->expediente, $evento->monto, $evento->detalle));
+        $this->enviar($evento->expediente, new ExpedienteConDeudaMail($evento->expediente));
     }
 
     public function constanciaLista(ConstanciaLista $evento): void
@@ -57,7 +60,12 @@ class AvisarAlEstudiante implements ShouldQueue
 
     public function expedienteAnulado(ExpedienteAnulado $evento): void
     {
-        $this->enviar($evento->expediente, new ExpedienteAnuladoMail($evento->expediente, $evento->motivo));
+        $this->enviar($evento->expediente, new ExpedienteAnuladoMail($evento->expediente, $evento->area, $evento->motivo));
+    }
+
+    public function cuentaCerrada(CuentaCerrada $evento): void
+    {
+        $this->enviar($evento->expediente, new CuentaCerradaMail($evento->expediente, $evento->area, $evento->motivo, $evento->anulados));
     }
 
     private function enviar(Expediente $expediente, CorreoTramite $correo): void

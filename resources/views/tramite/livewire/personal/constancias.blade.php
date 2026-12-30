@@ -1,108 +1,99 @@
 {{--
-    Libro de constancias emitidas (App\Http\Livewire\Tramite\Personal\Constancias).
-    La pestaña, el año, el tipo y la búsqueda viven en la URL. "Exportar Excel" descarga lo que se ve con esos filtros.
+    El libro de constancias emitidas (App\Http\Livewire\Tramite\Personal\Constancias): una fila por número, de la última a la primera.
+    La pestaña, el año, el tipo y la búsqueda van en la dirección. «Exportar a Excel» descarga lo que se ve con esos filtros.
 --}}
-<div class="card card-flush">
-    <div class="card-header border-0 pt-5 align-items-end">
-        <x-tramite.pestanas :pestanas="$pestanas" :actual="$pestana" :colas="['firma', 'entregar']" />
-    </div>
-    <div class="card-header border-0 pt-2 align-items-center gap-3">
-        <div class="card-title flex-grow-1 flex-md-grow-0 m-0">
-            <x-tramite.buscador wire:model.debounce.400ms="buscar" placeholder="Constancia, nombre o DNI" />
-        </div>
-        <div class="card-toolbar m-0 flex-column flex-md-row align-items-stretch gap-3 w-100 w-md-auto">
-            <x-tramite.select wire:model="anio" placeholder="Año" class="w-100 w-md-125px">
-                @foreach ($anios as $opcion)
-                    <option value="{{ $opcion }}">{{ $opcion }}</option>
-                @endforeach
-            </x-tramite.select>
-            <x-tramite.select wire:model="tipo" placeholder="Todas las constancias" :limpiar="true" class="w-100 w-md-225px">
-                @foreach ($tipos as $tipoConstancia)
-                    <option value="{{ $tipoConstancia->id_tramite_tipo }}">{{ $tipoConstancia->nombre }}</option>
-                @endforeach
-            </x-tramite.select>
-            <x-tramite.boton color="light-success" icono="arrow-to-bottom" wire:click="exportar" cargando="Generando..."
-                class="w-100 w-md-auto text-nowrap">Exportar Excel</x-tramite.boton>
-        </div>
-    </div>
-    <div class="card-body pt-2 position-relative">
-        <div wire:loading.flex wire:target="pestana, buscar, anio, tipo, limpiar, gotoPage, nextPage, previousPage"
-            class="position-absolute top-0 start-0 w-100 h-100 bg-body bg-opacity-50 justify-content-center pt-20 z-index-1"
-            style="display: none;">
-            <span class="spinner-border text-primary"></span>
-        </div>
+@php
+    use App\Enums\Tramite\EstadoExpediente;
+@endphp
+<x-tramite.pagina titulo="Constancias emitidas" descripcion="Cada constancia con su número, de quién es y en qué está.">
+    @unless ($primeraVez)
+        <x-slot name="acciones">
+            <x-tramite.boton color="light-primary" icono="file-spreadsheet" wire:click="exportar" cargando="Preparando…" class="text-nowrap">Exportar a Excel</x-tramite.boton>
+        </x-slot>
+        <x-slot name="banda">
+            <x-tramite.pestanas :pestanas="$pestanas" :actual="$pestana" etiqueta="Constancias emitidas" />
+        </x-slot>
+    @endunless
 
-        @if ($constancias->isEmpty())
-            <x-tramite.vacio :icono="$filtrando ? 'search' : 'certification'">
-                @if ($filtrando)
-                    No hay constancias con esa búsqueda.
-                    <a href="#" wire:click.prevent="limpiar" class="fw-bold d-block mt-2">Quitar filtros</a>
-                @else
-                    No hay constancias {{ $pestana === 'todas' ? 'emitidas' : mb_strtolower($pestanas[$pestana][0]) }} en {{ $anioElegido }}.
-                @endif
-            </x-tramite.vacio>
-        @else
-            <div class="table-responsive">
-                <table class="table align-middle table-row-dashed fs-6 gy-4 mb-0 tramite-tabla">
-                    <thead>
-                        <tr class="text-start text-gray-500 fw-bold fs-7 text-uppercase gs-0">
-                            <th class="min-w-150px">Constancia</th>
-                            <th class="min-w-200px">Estudiante</th>
-                            <th class="min-w-150px">Situación</th>
-                            <th class="text-end">Expediente</th>
-                        </tr>
-                    </thead>
-                    <tbody class="fw-semibold text-gray-600">
-                        @foreach ($constancias as $constancia)
-                            @php($expediente = $constancia->expediente)
-                            <tr wire:key="constancia-{{ $constancia->id_tramite_constancia }}">
-                                <td data-label="Constancia">
-                                    <div class="d-flex flex-column">
-                                        <span class="text-gray-900 fw-bold">N° {{ $constancia->numero }}</span>
-                                        <span class="text-gray-700 fs-7">{{ $expediente->tipo->nombre }}</span>
-                                        <span class="text-muted fs-8">Emitida el {{ ($expediente->emitido_at ?? $constancia->created_at)->format('d/m/Y') }}</span>
-                                    </div>
-                                </td>
-                                <td data-label="Estudiante">
-                                    <div class="d-flex flex-column">
-                                        <span class="text-gray-800">{{ \App\Services\Tramite\Texto::titulo($expediente->persona->nombre_completo) }}</span>
-                                        <span class="text-muted fs-7">{{ $expediente->persona->numero_documento }} · {{ $expediente->nombrePrograma() }}</span>
-                                    </div>
-                                </td>
-                                <td data-label="Situación">
-                                    <div class="d-flex flex-column align-items-start gap-1">
-                                        <x-tramite.estado :estado="$expediente->estado" />
-                                        @if ($expediente->entregado_at)
-                                            <span class="text-muted fs-7">a {{ $expediente->entregado_a }}, {{ $expediente->entregado_at->format('d/m/Y') }}</span>
-                                        @elseif ($expediente->firmado_at && ! $expediente->estado->esFinal())
-                                            <span class="text-muted fs-7">Firmada el {{ $expediente->firmado_at->format('d/m/Y') }}</span>
-                                        @elseif ($expediente->anulado_at)
-                                            <span class="text-muted fs-7">el {{ $expediente->anulado_at->format('d/m/Y') }}</span>
-                                        @endif
-                                    </div>
-                                </td>
-                                <td class="acciones text-end">
-                                    <div class="d-inline-flex align-items-center gap-1">
-                                        @can('imprimir', $constancia)
-                                            <a href="{{ route('tramite.personal.constancia.pdf', $constancia) }}" target="_blank" rel="noopener"
-                                                class="btn btn-sm btn-icon btn-light btn-active-light-primary"
-                                                title="Imprimir" aria-label="Imprimir la constancia N° {{ $constancia->numero }}">
-                                                <x-tramite.icon name="printer" class="fs-4" />
-                                            </a>
-                                        @endcan
-                                        <a href="{{ route('tramite.personal.expediente', [$expediente, 'desde' => 'constancias']) }}"
-                                            class="btn btn-sm btn-light btn-active-light-primary fw-semibold d-inline-flex align-items-center gap-2 text-nowrap">
-                                            <x-tramite.icon name="folder" />{{ $expediente->codigo }}
-                                        </a>
-                                    </div>
-                                </td>
-                            </tr>
+    @if ($primeraVez)
+        <x-tramite.mensaje icono="file-certificate" titulo="Todavía no hay constancias en {{ $anioElegido }}" :texto="$primera" />
+    @else
+        <div class="card">
+            <div class="card-body pt-6 position-relative">
+                <div class="tramite-capa-carga" wire:loading.delay.flex wire:target="pestana, anio, tipo, limpiar, gotoPage, nextPage, previousPage, porPagina" style="display: none;">
+                    <span class="spinner-border text-primary" role="status"><span class="visually-hidden">Cargando…</span></span>
+                </div>
+                <div class="tramite-filtros mb-4">
+                    <x-tramite.buscador wire:model.debounce.400ms="buscar" etiqueta="Buscar una constancia por su número, el DNI o el nombre" placeholder="Número, DNI o nombre" />
+                    <x-tramite.select wire:model="tipo" vacio="Todas las constancias" class="tipo" aria-label="Tipo de constancia">
+                        @foreach ($tipos as $una)
+                            <option value="{{ $una->id_tramite_tipo }}">{{ $una->nombre }}</option>
                         @endforeach
-                    </tbody>
-                </table>
+                    </x-tramite.select>
+                    <x-tramite.select wire:model="anio" class="anio" aria-label="Año">
+                        @foreach ($anios as $opcion)
+                            <option value="{{ $opcion }}">{{ $opcion }}</option>
+                        @endforeach
+                    </x-tramite.select>
+                </div>
+                <div class="tramite-cola" id="tramite-cola" role="tabpanel" aria-labelledby="pestana-{{ $pestana }}" wire:key="cola-{{ $pestana }}">
+                    @if ($constancias->isEmpty() && $filtrando)
+                        <x-tramite.vacio titulo="Ninguna constancia coincide" texto="Prueba con el número, el DNI o un solo apellido." :icono="false">
+                            <button type="button" class="btn btn-sm btn-light mt-4" wire:click="limpiar"><x-tramite.icon name="x" />Quitar los filtros</button>
+                        </x-tramite.vacio>
+                    @elseif ($constancias->isEmpty() && $nada)
+                        <x-tramite.vacio :titulo="$nada" />
+                    @elseif ($constancias->isEmpty())
+                        <x-tramite.vacio titulo="Todavía no hay constancias en {{ $anioElegido }}" :texto="$primera" icono="file-certificate" />
+                    @else
+                        <div class="table-responsive">
+                            <table class="table align-middle table-row-dashed fs-6 gy-4 mb-0 tramite-tabla ancha" aria-label="Constancias emitidas">
+                                <thead>
+                                    <tr class="text-start gs-0">
+                                        <th class="min-w-100px">Constancia</th>
+                                        <th class="min-w-150px">Estudiante</th>
+                                        <th class="cede">Generada</th>
+                                        <th>Situación</th>
+                                        <th class="text-end"><span class="visually-hidden">Acción</span></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($constancias as $constancia)
+                                        @php($expediente = $constancia->expediente)
+                                        @php($anulada = $expediente->estado === EstadoExpediente::Anulado)
+                                        @php($generada = $expediente->emitido_at ?? $constancia->created_at)
+                                        @php([$dice, $cuando] = match ($expediente->estado) {
+                                            EstadoExpediente::Listo => ['Firmada el', $expediente->firmado_at],
+                                            EstadoExpediente::Entregado => ['El', $expediente->entregado_at],
+                                            EstadoExpediente::Anulado => ['El', $expediente->anulado_at],
+                                            default => ['Llevada el', $generada],
+                                        })
+                                        <tr wire:key="constancia-{{ $constancia->id_tramite_constancia }}">
+                                            <td class="principal"><div @class(['codigo', 'tachado' => $anulada])>N° {{ $constancia->numero }}</div>
+                                                <div class="text-gray-700 fs-7">{{ $expediente->tipo->corto }}</div></td>
+                                            <td data-label="Estudiante"><div><div class="fw-semibold text-gray-900">{{ $expediente->nombreEstudiante() }}</div>
+                                                <div class="text-muted fs-7 cifra"><span class="text-nowrap">{{ \App\Services\Tramite\Identidad::de($expediente->persona) }}</span><span class="opcional"> · {{ $expediente->nombrePrograma() }}</span></div></div></td>
+                                            <td data-label="Generada" class="cifra text-gray-800 cede"><x-tramite.fecha :de="$generada" :hora="false" /></td>
+                                            <td data-label="Situación"><div><x-tramite.estado :estado="$expediente->estado" :texto="$anulada ? 'Anulada' : null" />
+                                                <div class="debajo siempre cifra">{{ $dice }} <x-tramite.fecha :de="$cuando" :hora="false" /></div></div></td>
+                                            <td class="accion text-end"><div class="tramite-acciones">
+                                                @can('imprimir', $constancia)
+                                                    <x-tramite.enlace :href="route('tramite.personal.constancia.pdf', $constancia)" target="_blank" rel="noopener" tamano="sm" icono="printer"
+                                                        aria-label="Imprimir la constancia N° {{ $constancia->numero }}">Imprimir</x-tramite.enlace>
+                                                @endcan
+                                                <a href="{{ route('tramite.personal.expediente', [$expediente, 'desde' => 'constancias']) }}" class="btn btn-sm btn-icon btn-light"
+                                                    title="Ver el expediente" aria-label="Ver el expediente {{ $expediente->codigo }}"><x-tramite.icon name="folder" /></a>
+                                            </div></td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                        <x-tramite.paginacion :paginador="$constancias" nombre="constancias" />
+                    @endif
+                </div>
+                <p class="tramite-nota-pie">La numeración es una sola por año para todas las constancias; la sigla dice de qué tipo es: {{ $siglas }}.</p>
             </div>
-
-            <x-tramite.paginacion :paginador="$constancias" nombre="constancias" />
-        @endif
-    </div>
-</div>
+        </div>
+    @endif
+</x-tramite.pagina>

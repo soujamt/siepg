@@ -1,24 +1,24 @@
+{{--
+    Se anuló su solicitud: por qué, qué pasa con su pago y a quién escribir si no está de acuerdo. Sirve para cualquier motivo, por eso no
+    dice que no tiene que hacer nada: si salió con un error, tiene que pedirla de nuevo.
+--}}
 @extends('tramite.correos.layout')
+@php
+    use App\Services\Tramite\Contacto;
+@endphp
 
-@section('resumen', "Tu expediente {$expediente->codigo} fue anulado.")
+@section('resumen', "Tu pago de {$monto} quedó libre.")
 
 @section('contenido')
-    <p style="margin: 0 0 16px;">
-        Tu expediente <strong>{{ $expediente->codigo }}</strong> ({{ $tipo }}) fue anulado por el siguiente motivo:
-    </p>
+    <x-tramite.correo.parrafo>Tu expediente <span style="white-space:nowrap;">{{ $expediente->codigo }}</span> se cerró y ya no sigue su trámite.</x-tramite.correo.parrafo>
 
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-        <tr>
-            <td style="background-color: #F9F9F9; border-left: 4px solid #99A1B7; border-radius: 8px; padding: 16px; color: #252F4A;">
-                {{ $motivo }}
-            </td>
-        </tr>
-    </table>
+    <x-tramite.correo.recuadro titulo="El motivo">
+        <x-tramite.correo.cita :texto="$motivo" />
+    </x-tramite.correo.recuadro>
 
-    <p style="margin: 16px 0 0;">
-        Tu pago quedó libre: puedes usarlo para una nueva solicitud.
-        Si tienes dudas, comunícate con Secretaría Académica de la Escuela de Posgrado.
-    </p>
+    <x-tramite.correo.parrafo><b style="font-weight:600;color:#071437;">Tu pago de {{ $monto }} quedó libre.</b> Si todavía necesitas tu {{ $constancia }}, pídela de nuevo: no pagas otra vez.</x-tramite.correo.parrafo>
+
+    <x-tramite.correo.boton :href="$enlace">Ver mi trámite</x-tramite.correo.boton>
+
+    <x-tramite.correo.parrafo>¿Fue un error o tienes dudas? Escribe a <x-tramite.correo.enlace :correo="Contacto::MESA_DE_PARTES" />.</x-tramite.correo.parrafo>
 @endsection
-
-@section('boton', 'Ir a la plataforma')

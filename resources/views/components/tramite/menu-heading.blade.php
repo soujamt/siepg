@@ -1,6 +1,4 @@
-{{-- Encabezado de sección del sidebar del módulo de trámites. Uso: <x-tramite.menu-heading>Administración</x-tramite.menu-heading> --}}
-<div class="menu-item pt-5">
-    <div class="menu-content">
-        <span class="menu-heading fw-bold text-uppercase fs-7">{{ $slot }}</span>
-    </div>
+{{-- Etiqueta de un grupo del menú lateral; solo cuando agrupa dos opciones o más. Uso: <x-tramite.menu-heading>Consultas</x-tramite.menu-heading> --}}
+<div class="menu-item tramite-sb-grupo">
+    <div class="menu-content"><span class="menu-heading">{{ $slot }}</span></div>
 </div>

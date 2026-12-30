@@ -7,6 +7,7 @@ use App\Http\Livewire\Tramite\ConPaginacion;
 use App\Models\Tramite\Constancia;
 use App\Models\Tramite\Tipo;
 use App\Services\Tramite\Paginacion;
+use App\Services\Tramite\Texto;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Livewire\Component;
@@ -31,11 +32,19 @@ class Constancias extends Component
         'anuladas' => 'Anuladas',
     ];
 
+    /** Lo que dice una pestaña sin constancias. */
+    private const NADA = [
+        'firma' => 'Ninguna espera la firma del director',
+        'entregar' => 'Ninguna espera que la recojan',
+        'entregadas' => 'Todavía no se entrega ninguna',
+        'anuladas' => 'Ninguna se anuló',
+    ];
+
     public string $pestana = 'todas';
 
     public string $buscar = '';
 
-    /** Año de emisión, por defecto el actual. Sin tipo de dato: llega como texto desde la URL o select2. */
+    /** Año de emisión, por defecto el actual. Sin tipo de dato: llega como texto desde la dirección o la lista. */
     public $anio = '';
 
     /** id_tramite_tipo, o vacío para todos. */
@@ -107,12 +116,20 @@ class Constancias extends Component
             ->orderByDesc('correlativo')
             ->paginate($this->filasPorPagina());
 
+        $anios = $this->anios();
+        $tipos = Tipo::query()->orderBy('orden')->orderBy('nombre')->get(['id_tramite_tipo', 'nombre', 'sigla']);
+
         return view('tramite.livewire.personal.constancias', [
             'constancias' => $constancias,
-            'pestanas' => collect(self::PESTANAS)->map(fn (string $texto, string $clave) => [$texto, $this->consulta()->enSituacion($clave)->count()])->all(),
-            'anios' => $this->anios(),
+            // Sin ninguna en ningún año: no hay qué buscar ni filtrar
+            'primeraVez' => count($anios) === 1 && ! Constancia::query()->exists(),
+            'primera' => $constancias->isEmpty() ? $this->primera() : null,
+            'nada' => self::NADA[$this->pestana] ?? null,
+            'pestanas' => collect(self::PESTANAS)->map(fn (string $texto, string $clave) => ['texto' => $texto, 'cantidad' => $this->consulta()->enSituacion($clave)->count()])->all(),
+            'anios' => $anios,
             'anioElegido' => $this->anioElegido(),
-            'tipos' => Tipo::query()->orderBy('orden')->orderBy('nombre')->get(['id_tramite_tipo', 'nombre']),
+            'tipos' => $tipos,
+            'siglas' => Texto::enumerar($tipos->map(fn (Tipo $tipo) => $tipo->siglaDelNumero())->unique()->values()->all()),
             'filtrando' => trim($this->buscar) !== '' || filled($this->tipo),
         ]);
     }
@@ -124,6 +141,16 @@ class Constancias extends Component
         $anio = (int) $this->anio;
 
         return $anio >= 2000 && $anio <= 2100 ? $anio : (int) now()->year;
+    }
+
+    /** Con qué número empezará el año, si todavía no hay ninguna. */
+    private function primera(): string
+    {
+        $numero = Constancia::siguienteCorrelativo($this->anioElegido());
+
+        return sprintf('La primera será la N° %03d', $numero).($numero > 1
+            ? ': continúa la numeración que llevaban en Word. Aparecerá aquí cuando Secretaría la genere.'
+            : '. Aparecerá aquí cuando Secretaría la genere.');
     }
 
     /** Años con constancias, más el actual, del más reciente al primero. */

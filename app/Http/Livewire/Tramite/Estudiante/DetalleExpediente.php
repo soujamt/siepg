@@ -2,130 +2,165 @@
 
 namespace App\Http\Livewire\Tramite\Estudiante;
 
-use App\Enums\Tramite\EstadoEvaluacion;
+use App\Enums\Tramite\AccionMovimiento;
+use App\Enums\Tramite\EstadoExpediente;
 use App\Exceptions\Tramite\TramiteException;
+use App\Models\Pago;
 use App\Models\Tramite\Expediente;
-use App\Models\Tramite\Requisito;
+use App\Models\Tramite\Movimiento;
 use App\Services\Tramite\AhoraEstudiante;
 use App\Services\Tramite\FlujoExpediente;
+use App\Services\Tramite\PagosDeEnsenanza;
+use App\Services\Tramite\Pedido;
+use App\Services\Tramite\Situacion;
+use Illuminate\Contracts\View\View;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Gate;
 use Livewire\Component;
-use Livewire\WithFileUploads;
 
 /**
- * Expediente visto por el estudiante: su ruta, qué pasa ahora, sus documentos, el historial y lo que le toca hacer:
- * si está observado, reemplazar los documentos que se pidió corregir; si tiene deuda, avisar que ya pagó.
+ * Un expediente visto por su estudiante: por dónde va, qué oficina lo tiene y, si espera algo de él, cómo resolverlo ahí mismo: corregir
+ * lo observado, avisar que entregó los documentos en físico o que ya pagó.
  */
 class DetalleExpediente extends Component
 {
     use AuthorizesRequests;
-    use WithFileUploads;
+    use RespondePedido;
+
+    /** Formulario => habilidad que lo permite. */
+    private const FORMULARIOS = ['corregir' => 'subsanar', 'pague' => 'avisarPago'];
 
     public Expediente $expediente;
 
-    /** @var array<string, \Livewire\TemporaryUploadedFile|null> código del requisito => PDF corregido */
-    public array $archivos = [];
+    /** El que está abierto; vacío si ninguno. */
+    public string $formulario = '';
 
-    public string $comentario = '';
+    /** Lo que acaba de enviar. No es público: dura solo la respuesta de ese paso y después se ve el estado de siempre. */
+    protected ?AhoraEstudiante $resultado = null;
+
+    /** Viene de enviar la solicitud: en la ruta se la ve llegar a Secretaría. */
+    protected bool $avanza = false;
 
     public function mount(): void
     {
         $this->authorize('view', $this->expediente);
+        $this->avanza = session()->has('tramite-enviada');
     }
 
-    public function updatedArchivos($archivo, string $codigo): void
+    public function abrir(string $formulario): void
     {
-        $requisito = $this->requisito($codigo);
+        $this->soltarRespuesta();
 
-        if ($requisito === null) {
-            unset($this->archivos[$codigo]);
+        if (! Gate::allows(self::FORMULARIOS[$formulario] ?? 'ninguna', $this->expediente)) {
+            $this->yaCambio();
 
             return;
         }
 
-        $this->validateOnly("archivos.{$codigo}", ["archivos.{$codigo}" => ['file', 'mimes:pdf', 'max:'.($requisito->tamano_max_kb ?: 5120)]],
-            [], ["archivos.{$codigo}" => mb_strtolower($requisito->nombre)]);
+        $this->formulario = $formulario;
+        $this->enfocar();
     }
 
-    public function quitarArchivo(string $codigo): void
+    public function cancelar(): void
     {
-        unset($this->archivos[$codigo]);
-        $this->resetErrorBag("archivos.{$codigo}");
+        $this->soltarRespuesta();
+        $this->enfocar();
     }
 
-    public function subsanar(FlujoExpediente $flujo): void
+    /** Los documentos corregidos, los que ya entregó en físico o las dos cosas (RespondePedido). */
+    public function enviarCorreccion(FlujoExpediente $flujo): void
     {
-        $this->authorize('subsanar', $this->expediente);
-        $this->validate(['comentario' => ['nullable', 'string', 'max:500']]);
-
-        // Si le pidieron documentos en físico, responde solo con un comentario
-        if (array_filter($this->archivos) === [] && trim($this->comentario) === '') {
-            $this->addError('archivos', 'Adjunta el documento corregido o escribe un comentario.');
-
-            return;
+        if ($expediente = $this->responder($flujo)) {
+            $this->mostrar($expediente);
         }
-
-        try {
-            $this->expediente = $flujo->subsanar($this->expediente, auth()->user(), $this->archivos, $this->comentario);
-        } catch (TramiteException $e) {
-            $this->dispatchBrowserEvent('toast', ['tipo' => 'error', 'mensaje' => $e->getMessage()]);
-
-            return;
-        }
-
-        $this->reset('archivos', 'comentario');
-        $this->dispatchBrowserEvent('toast', [
-            'tipo' => 'success',
-            'titulo' => 'Corrección enviada',
-            'mensaje' => 'El área que observó tu expediente lo volverá a revisar.',
-        ]);
-        $this->avisarPendientes();
     }
 
     public function avisarPago(FlujoExpediente $flujo): void
     {
-        $this->authorize('avisarPago', $this->expediente);
+        if (! Gate::allows('avisarPago', $this->expediente->refresh())) {
+            $this->yaCambio();
+
+            return;
+        }
+
         $this->validate(['comentario' => ['nullable', 'string', 'max:500']]);
 
         try {
-            $this->expediente = $flujo->avisarPago($this->expediente, auth()->user(), $this->comentario);
+            $expediente = $flujo->avisarPago($this->expediente, auth()->user(), $this->comentario);
         } catch (TramiteException $e) {
             $this->dispatchBrowserEvent('toast', ['tipo' => 'error', 'mensaje' => $e->getMessage()]);
 
             return;
         }
 
-        $this->reset('comentario');
-        $this->dispatchBrowserEvent('toast', [
-            'tipo' => 'success',
-            'titulo' => 'Aviso enviado',
-            'mensaje' => 'Contabilidad volverá a revisar tus pagos. Te avisaremos por correo si falta algo.',
-        ]);
+        $this->soltarRespuesta();
         $this->avisarPendientes();
+        $this->mostrar($expediente);
     }
 
-    public function render()
+    public function render(): View
     {
         $this->expediente->cargarDetalle();
+        $parte = $this->parte();
 
         return view('tramite.livewire.estudiante.detalle-expediente', [
-            'observaciones' => $this->expediente->evaluaciones->where('estado', EstadoEvaluacion::Observado),
-            'deuda' => $this->expediente->evaluaciones->firstWhere('estado', EstadoEvaluacion::ConDeuda),
-            'requisitos' => $this->expediente->requisitosPedidos(),
-            'ahora' => AhoraEstudiante::de($this->expediente),
+            'situacion' => Situacion::paraEstudiante($this->expediente),
+            'ahora' => $this->resultado ?? AhoraEstudiante::de($this->expediente),
+            'reciente' => $this->resultado !== null,
+            'avanza' => $this->avanza,
+            'parte' => $parte,
+            'pedido' => $parte === 'observado' ? Pedido::de($this->expediente) : null,
+            'pagos' => $parte === 'pague' ? $this->pagosDesdeLaDeuda() : collect(),
+            'ultimo' => $this->expediente->movimientos->last(),
         ]);
     }
 
-    private function requisito(string $codigo): ?Requisito
+    protected function queCorrige(): ?Expediente
     {
-        return $this->expediente->requisitosPedidos()->firstWhere('codigo', $codigo);
+        return $this->expediente->loadMissing(Expediente::DETALLE);
     }
 
-    /** La campana es del layout, que Livewire no vuelve a pintar (tramite.js la actualiza). */
-    private function avisarPendientes(): void
+    protected function cerrarFormulario(): void
     {
-        $this->dispatchBrowserEvent('tramite-pendientes', [
-            'total' => Expediente::esperanAlEstudiante((int) $this->expediente->id_persona)->count(),
-        ]);
+        $this->formulario = '';
+        $this->expediente->refresh();
+    }
+
+    /** Lo que va en el pie de la ruta: una vista de livewire/estudiante/ahora. */
+    private function parte(): string
+    {
+        return match (true) {
+            $this->resultado !== null => 'ahora',
+            $this->formulario === 'pague' && Gate::allows('avisarPago', $this->expediente) => 'pague',
+            default => match ($this->expediente->estado) {
+                EstadoExpediente::Observado => 'observado',
+                EstadoExpediente::ConDeuda => 'deuda',
+                EstadoExpediente::Listo => 'lista',
+                EstadoExpediente::Anulado => 'anulada',
+                default => 'ahora',
+            },
+        };
+    }
+
+    /** @return Collection<int, Pago> los pagos de enseñanza que registró desde que Contabilidad le informó el saldo */
+    private function pagosDesdeLaDeuda(): Collection
+    {
+        $informado = $this->expediente->movimientos->last(fn (Movimiento $movimiento) => $movimiento->accion === AccionMovimiento::ConDeuda);
+
+        return $informado ? PagosDeEnsenanza::de($this->expediente)->registradosDesde($informado->created_at) : collect();
+    }
+
+    private function mostrar(Expediente $expediente): void
+    {
+        $this->expediente = $expediente->cargarDetalle();
+        $this->resultado = AhoraEstudiante::respondio($this->expediente);
+        $this->enfocar();
+    }
+
+    /** El foco va a la alerta que acaba de cambiar (tramite-expediente.js). */
+    private function enfocar(): void
+    {
+        $this->dispatchBrowserEvent('tramite-enfocar');
     }
 }

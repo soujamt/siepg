@@ -3,14 +3,16 @@
 
 @php
     $menuActivo = 'tipos';
+    $migaActual = $tipo ? $tipo->nombre : 'Nueva constancia';
     $breadcrumb = ['Inicio' => route('tramite.personal.inicio'), 'Administración' => null, 'Tipos de constancia' => route('tramite.personal.tipos')];
+    $tramiteVolver = ['texto' => 'Tipos de constancia', 'url' => route('tramite.personal.tipos')];
 @endphp
 
 @section('title', $tipo ? 'Editar '.$tipo->nombre : 'Nueva constancia')
-@section('titulo', $tipo ? $tipo->nombre : 'Nueva constancia')
+@section('titulo', $migaActual)
 @section('descripcion', $tipo
-    ? 'Lo que ve el estudiante, su costo, los documentos que adjunta y las áreas que la revisan.'
-    : 'Un nuevo tipo de constancia que podrán pedir los estudiantes. Puedes crearla sin publicar y publicarla cuando esté lista.')
+    ? 'Los cambios valen para las solicitudes nuevas. Las que están en trámite siguen con lo que tenían.'
+    : 'Nace sin publicar: los estudiantes la ven cuando la publiques.')
 
 {{-- Sin tipo no se pasa el parámetro: Livewire intentaría buscar un tipo con id null y respondería 404 --}}
 @section('content')

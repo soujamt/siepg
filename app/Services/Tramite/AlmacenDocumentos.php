@@ -42,8 +42,8 @@ class AlmacenDocumentos
             throw new TramiteException("{$requisito->nombre}: el archivo está vacío.");
         }
 
-        if ($archivo->getSize() > $requisito->tamano_max_kb * 1024) {
-            throw new TramiteException("{$requisito->nombre}: el archivo pasa de ".self::tamanoLegible($requisito->tamano_max_kb * 1024).'.');
+        if ($archivo->getSize() > $requisito->maximoEnBytes()) {
+            throw new TramiteException("{$requisito->nombre}: el archivo pasa de ".self::tamanoLegible($requisito->maximoEnBytes()).'.');
         }
     }
 

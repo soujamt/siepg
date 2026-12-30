@@ -1,264 +1,261 @@
 {{--
-    Reportes del módulo (App\Http\Livewire\Tramite\Personal\Reportes).
-    Los filtros van en una sola fila sobre todo lo que filtran; mientras se recalcula, el contenido se atenúa sin saltar.
-    El gráfico de constancias emitidas lo dibuja Alpine (tramiteGraficoEmitidas, en la página) con $grafico; cada
-    constancia lleva su color (Tipo::tono) y sus mismos datos están en la tabla de abajo, para leerlos sin el mouse.
+    Reportes del módulo (App\Http\Livewire\Tramite\Personal\Reportes): las solicitudes registradas en el periodo y cómo están
+    hoy, las constancias emitidas cada mes y la revisión de cada área. Los filtros van en la banda, sobre todo lo que cambian.
+    Cada constancia lleva su color (Tipo::serie) en el gráfico y en las tablas. El gráfico es una lista: cada mes se puede enfocar
+    y dice su detalle, y los mismos números están debajo, en una tabla.
 --}}
 @php
-    $cifra = fn (int|float $n) => number_format($n);
-    $soles = fn (float $n) => 'S/ '.number_format($n, 2);
-    $dias = fn (?float $n) => $n === null ? '—' : number_format($n, 1).' '.($n == 1 ? 'día' : 'días');
-    $porcentaje = $resumen['registradas'] > 0 ? round($resumen['entregadas'] * 100 / $resumen['registradas']) : null;
-    $enTramite = array_filter([
-        $resumen['observadas'] ? $resumen['observadas'].' '.($resumen['observadas'] === 1 ? 'observada' : 'observadas') : null,
-        $resumen['listas'] ? $resumen['listas'].' '.($resumen['listas'] === 1 ? 'lista' : 'listas').' para recoger' : null,
-    ]);
-    $tipoElegido = filled($tipo) ? $tipos->firstWhere('id_tramite_tipo', (int) $tipo) : null;
-    $tipoPorNombre = $tipos->keyBy('nombre');
+    use App\Services\Tramite\ReporteTramite;
+    use App\Services\Tramite\Texto;
+    use Carbon\CarbonImmutable;
+
+    $cifra = fn (int $n) => number_format($n);
+    [$tope, $paso] = ReporteTramite::escala(max($grafico['totales']));
+    $parte = fn (int $n) => round(100 * $n / $tope, 3) . '%';
+    $dias = fn (?float $n) => $n === null ? '—' : (float) number_format($n, 1, '.', '') . ($n === 1.0 ? ' día' : ' días');
+
+    $registradas = $resumen['registradas'];
+    $elegido = filled($tipo) ? $tipos->get((int) $tipo) : null;
+    $nada = $registradas === 0 && $emitidas === 0;
+
+    $siguen = Texto::enumerar(array_filter([
+        $resumen['observadas'] ? $cifra($resumen['observadas']) . ($resumen['observadas'] === 1 ? ' observada' : ' observadas') : null,
+        $resumen['listas'] ? $cifra($resumen['listas']) . ($resumen['listas'] === 1 ? ' lista' : ' listas') . ' para recoger' : null,
+    ]));
+    $partes = [
+        ['hecho', $resumen['entregadas'], $resumen['entregadas'] === 1 ? 'entregada' : 'entregadas', $registradas ? round(100 * $resumen['entregadas'] / $registradas) . ' % de las registradas' : ''],
+        ['curso', $resumen['en_tramite'], 'en trámite', $siguen ?: 'Ninguna observada'],
+        ['anulado', $resumen['anuladas'], $resumen['anuladas'] === 1 ? 'anulada' : 'anuladas', Texto::soles($resumen['monto_anuladas']) . ' en pagos liberados'],
+    ];
+
     $series = $grafico['series'];
-    $totalMes = array_map(fn (int $i) => array_sum(array_map(fn (array $serie) => $serie['datos'][$i], $series)), array_keys($grafico['meses']));
-    $emitidas = array_sum($totalMes);
+    $meses = count($grafico['nombres']);
 @endphp
-<div class="tramite-reportes">
-    {{-- Filtros --}}
-    <div class="d-flex flex-column flex-md-row flex-wrap align-items-stretch align-items-md-center gap-3 mb-6">
-        <x-tramite.select wire:model="periodo" class="w-100 w-md-175px">
-            @foreach ($periodos as $clave => $texto)
-                <option value="{{ $clave }}">{{ $texto }}</option>
-            @endforeach
-        </x-tramite.select>
-
-        <div wire:ignore class="position-relative w-100 w-md-250px"
-            x-data="tramiteRangoFechas({ desde: $wire.entangle('desde'), hasta: $wire.entangle('hasta'), accion: 'elegirRango' })">
-            <x-tramite.icon name="calendar" class="fs-3 text-gray-600 position-absolute top-50 translate-middle-y ms-4 z-index-1 pe-none" />
-            <input x-ref="input" type="text" class="form-control form-control-solid ps-12" aria-label="Fechas del periodo" readonly />
-        </div>
-
-        {{-- Cada constancia con su color: el mismo de su columna en el gráfico --}}
-        <div class="tramite-filtros" role="group" aria-label="Constancia">
-            <button type="button" class="tramite-chip tramite-filtro tono-gris" wire:click="elegirTipo" aria-pressed="{{ $tipoElegido ? 'false' : 'true' }}">
-                <x-tramite.icon name="layers" />Todas
-            </button>
-            @foreach ($tipos as $opcion)
-                <button type="button" class="tramite-chip tramite-filtro {{ $opcion->tono }}" wire:key="filtro-{{ $opcion->id_tramite_tipo }}"
-                    wire:click="elegirTipo({{ $opcion->id_tramite_tipo }})" title="{{ $opcion->nombre }}"
-                    aria-pressed="{{ $tipoElegido?->id_tramite_tipo === $opcion->id_tramite_tipo ? 'true' : 'false' }}">
-                    <x-tramite.icon :name="$opcion->simbolo" />{{ $opcion->corto }}
-                </button>
-            @endforeach
-        </div>
-
-        <x-tramite.boton color="light-success" icono="arrow-to-bottom" wire:click="exportar" cargando="Generando..."
-            class="ms-md-auto w-100 w-md-auto text-nowrap">Exportar Excel</x-tramite.boton>
-    </div>
-
-    <div wire:loading.class="opacity-50" wire:target="periodo, elegirTipo, elegirRango">
-        {{-- Resumen: las solicitudes registradas en el periodo y cómo están hoy --}}
-        <div class="row g-5 mb-6">
-            @foreach ([
-                ['Solicitudes registradas', 'file-detail', 'tono-azul', $cifra($resumen['registradas']), $resumen['con_observaciones'] ? $resumen['con_observaciones'].' con alguna observación' : 'En el periodo'],
-                ['Entregadas', 'check-circle', 'tono-verde', $cifra($resumen['entregadas']), $porcentaje === null ? '—' : $porcentaje.'% de las registradas'],
-                ['En trámite', 'hourglass', 'tono-ambar', $cifra($resumen['en_tramite']), $enTramite ? implode(' · ', $enTramite) : 'Ninguna observada'],
-                ['Anuladas', 'x-circle', 'tono-rojo', $cifra($resumen['anuladas']), $resumen['anuladas'] ? $soles($resumen['monto_anuladas']).' en pagos liberados' : '—'],
-                ['Recaudado', 'credit-card', 'tono-gris', $soles($resumen['recaudado']), 'Sin contar las anuladas'],
-                ['Atención promedio', 'clock', 'tono-gris', $dias($resumen['dias_atencion']), 'Del registro a la constancia firmada'],
-            ] as [$etiqueta, $icono, $tono, $valor, $detalle])
-                <div class="col-6 col-lg-4 col-xxl-2">
-                    <div class="card card-flush h-100">
-                        <div class="card-body d-flex flex-column gap-2 p-6">
-                            <span class="d-flex align-items-center gap-2 text-gray-700 fw-semibold fs-7">
-                                <x-tramite.icon :name="$icono" class="fs-4 {{ $tono }} tramite-texto" />{{ $etiqueta }}
-                            </span>
-                            <span class="fs-2x fw-bold text-gray-900 lh-1 text-nowrap">{{ $valor }}</span>
-                            <span class="tramite-sub fs-8">{{ $detalle }}</span>
-                        </div>
-                    </div>
-                </div>
-            @endforeach
-        </div>
-
-        {{-- Constancias emitidas por mes, por tipo --}}
-        <div class="card card-flush mb-6">
-            <div class="card-header pt-5 min-h-50px">
-                <div class="card-title flex-column">
-                    <h3 class="fw-bold fs-5 mb-0 text-gray-900">Constancias emitidas por mes</h3>
-                    <span class="tramite-sub fs-7 fw-semibold mt-1">{{ $tipoElegido?->nombre ?? 'Todas las constancias' }} · {{ $descripcionPeriodo }}</span>
-                </div>
-                <div class="card-toolbar">
-                    <span class="tramite-chip">
-                        <x-tramite.icon name="certification" />{{ $emitidas === 1 ? '1 emitida' : $cifra($emitidas).' emitidas' }}
-                    </span>
+<x-tramite.pagina titulo="Reportes" descripcion="Las solicitudes del periodo y cómo están hoy, y las constancias que se emitieron cada mes.">
+    @unless ($nada)
+        <x-slot name="acciones">
+            <x-tramite.boton color="light-primary" icono="file-spreadsheet" wire:click="exportar" cargando="Preparando…" class="text-nowrap">Exportar a Excel</x-tramite.boton>
+        </x-slot>
+    @endunless
+    <x-slot name="banda">
+        <div class="tramite-filtros en-banda">
+            <x-tramite.select wire:model="periodo" class="periodo" aria-label="Periodo">
+                @foreach ($periodos as $clave => $texto)
+                    <option value="{{ $clave }}">{{ $texto }}</option>
+                @endforeach
+            </x-tramite.select>
+            <div @class(['tramite-buscar fechas', 'con-error' => $errors->has('fechas')])>
+                <x-tramite.icon name="calendar" />
+                <label class="visually-hidden" for="rep-fechas">Fechas</label>
+                <div wire:ignore x-data="tramiteRangoFechas({ desde: $wire.entangle('desde'), hasta: $wire.entangle('hasta'), accion: 'elegirRango' })">
+                    <input id="rep-fechas" x-ref="input" type="text" class="form-control" readonly
+                        value="{{ CarbonImmutable::parse($desde)->format('d/m/Y') }} – {{ CarbonImmutable::parse($hasta)->format('d/m/Y') }}">
                 </div>
             </div>
-            <div class="card-body pt-2">
-                <div wire:ignore x-data="tramiteGraficoEmitidas($wire.entangle('grafico'))">
-                    <div x-ref="grafico" x-show="total > 0" class="tramite-grafico" role="img" x-bind:aria-label="etiqueta()"></div>
-                    <div x-show="total === 0" style="display: none;">
-                        <x-tramite.vacio icono="chart-bar-columns">No se emitieron constancias en este periodo.</x-tramite.vacio>
-                    </div>
-                </div>
-                <p class="fs-7 tramite-sub mt-2 mb-0">
-                    Cuenta cada constancia en el mes en que se emitió, sin las de solicitudes anuladas. Pasa el mouse por una columna, o tócala, para ver el detalle.
-                </p>
+            <x-tramite.select wire:model="tipo" vacio="Todas las constancias" class="tipo" aria-label="Constancia">
+                @foreach ($tipos as $una)
+                    <option value="{{ $una->id_tramite_tipo }}">{{ $una->nombre }}</option>
+                @endforeach
+            </x-tramite.select>
+            <x-tramite.error campo="fechas" />
+        </div>
+    </x-slot>
 
-                @if ($series !== [])
-                    <details wire:ignore.self class="tramite-datos-grafico mt-2">
-                        <summary class="text-primary fw-semibold fs-7 py-2">Ver los datos del gráfico en una tabla</summary>
-                        <div class="table-responsive mt-2">
-                            <table class="table align-middle table-row-dashed fs-7 gy-2 mb-0 tramite-tabla tramite-cifras">
-                                <caption class="visually-hidden">Constancias emitidas por mes: {{ $descripcionPeriodo }}</caption>
+    <div wire:loading.delay.class="opacity-50" wire:target="periodo, tipo, elegirRango">
+        @if ($nada)
+            <x-tramite.mensaje icono="chart-bar" titulo="No hay solicitudes en este periodo"
+                texto="Cuando lleguen las primeras, aquí verás cuántas se piden, cuánto demoran y cuánto se recauda. Si ya hay, prueba con otras fechas o con todas las constancias." />
+        @else
+            {{-- Las solicitudes registradas en el periodo, y cómo están hoy --}}
+            <section class="card tramite-resumen mb-6 mb-xl-8" aria-labelledby="resumen-titulo">
+                <div class="card-body">
+                    <div class="cuantas">
+                        <h2 id="resumen-titulo"><b>{{ $cifra($registradas) }}</b> {{ $registradas === 1 ? 'solicitud' : 'solicitudes' }}{{ $elegido ? ' de ' . Texto::minuscula($elegido->nombre) : '' }} {{ $registradas === 1 ? 'registrada' : 'registradas' }} {{ $enPalabras }}</h2>
+                        @if ($registradas)
+                            <div class="tramite-partes" role="img" aria-label="{{ implode(', ', array_map(fn (array $p) => "{$cifra($p[1])} {$p[2]}", $partes)) }}">
+                                @foreach ($partes as [$clase, $cuantas])
+                                    @if ($cuantas)
+                                        <span class="{{ $clase }}" style="flex-grow: {{ $cuantas }}" wire:key="parte-{{ $clase }}"></span>
+                                    @endif
+                                @endforeach
+                            </div>
+                            <ul>
+                                @foreach ($partes as [$clase, $cuantas, $como, $detalle])
+                                    <li><span class="tramite-punto {{ $clase }}"></span><div><b>{{ $cifra($cuantas) }}</b> {{ $como }}@if ($cuantas)<small>{{ $detalle }}</small>@endif</div></li>
+                                @endforeach
+                            </ul>
+                        @else
+                            <p class="tramite-sub">Las constancias de abajo son de solicitudes registradas antes.</p>
+                        @endif
+                    </div>
+                    @if ($registradas)
+                        <dl>
+                            <div><dt>Recaudado</dt><dd>{{ Texto::soles($resumen['recaudado']) }}<small>Sin contar las anuladas</small></dd></div>
+                            <div><dt>Atención promedio</dt><dd>{{ $dias($resumen['dias_atencion']) }}<small>{{ $resumen['dias_atencion'] === null ? 'Todavía no se firma ninguna' : 'Del registro a la constancia firmada' }}</small></dd></div>
+                        </dl>
+                    @endif
+                </div>
+            </section>
+
+            {{-- Las que se generaron cada mes, por tipo --}}
+            <x-tramite.tarjeta titulo="Constancias emitidas por mes" cuerpo="pt-4" :class="$registradas ? 'mb-6 mb-xl-8' : ''"
+                :sub="($emitidas ? $cifra($emitidas) . ' en el periodo, por' : 'Por') . ' la fecha en que se generaron. Sin las anuladas.'">
+                @if ($emitidas === 0)
+                    <x-tramite.vacio titulo="Todavía no se genera ninguna en estas fechas" :icono="false" />
+                @else
+                    <ul class="tramite-leyenda" aria-label="Colores">
+                        @foreach ($series as $serie)
+                            <li wire:key="leyenda-{{ $serie['id'] }}"><span class="tramite-punto {{ $serie['serie'] }}"></span>{{ $serie['corto'] }}</li>
+                        @endforeach
+                    </ul>
+                    <div @class(['tramite-columnas', 'abreviada' => $meses > 6, 'larga' => $meses > 12])>
+                        <div class="guias" aria-hidden="true">
+                            @for ($y = 0; $y <= $tope; $y += $paso)
+                                <span style="bottom: {{ $parte($y) }}"><i>{{ $cifra($y) }}</i></span>
+                            @endfor
+                        </div>
+                        <ol aria-label="Constancias emitidas por mes">
+                            @foreach ($grafico['nombres'] as $i => $nombre)
+                                @php
+                                    $total = $grafico['totales'][$i];
+                                    [$mes, $anio] = array_pad(explode(' de ', $nombre), 2, null);
+                                    $detalle = implode(', ', array_map(fn (array $serie) => "{$serie['corto']} {$cifra($serie['datos'][$i])}", $series));
+                                @endphp
+                                <li class="columna" tabindex="0" wire:key="mes-{{ $grafico['meses'][$i] }}"
+                                    aria-label="{{ $nombre }}: {{ $total === 0 ? 'ninguna constancia' : $cifra($total) . ($total === 1 ? ' constancia. ' : ' constancias. ') . $detalle }}">
+                                    <div class="pila" aria-hidden="true">
+                                        @if ($total)
+                                            <b style="bottom: {{ $parte($total) }}">{{ $cifra($total) }}</b>
+                                        @endif
+                                        @foreach ($series as $serie)
+                                            @if ($serie['datos'][$i])
+                                                <span class="{{ $serie['serie'] }}" style="height: {{ $parte($serie['datos'][$i]) }}" wire:key="tramo-{{ $serie['id'] }}"></span>
+                                            @endif
+                                        @endforeach
+                                        <div class="globo" style="bottom: calc({{ $parte($total) }} + 1.9rem)">
+                                            <div class="titulo">{{ $nombre }}<b>{{ $cifra($total) }}</b></div>
+                                            @if ($total)
+                                                <ul>
+                                                    @foreach ($series as $serie)
+                                                        <li wire:key="detalle-{{ $serie['id'] }}"><span class="tramite-punto {{ $serie['serie'] }}"></span>{{ $serie['corto'] }}<b>{{ $cifra($serie['datos'][$i]) }}</b></li>
+                                                    @endforeach
+                                                </ul>
+                                            @endif
+                                        </div>
+                                    </div>
+                                    <span class="mes" aria-hidden="true">{{ mb_substr($mes, 0, 1) }}<span class="abre">{{ mb_substr($mes, 1, 2) }}</span><span class="resto">{{ mb_substr($mes, 3) }}</span>@if ($anio && ($loop->first || $mes === 'Enero'))<small>{{ $anio }}</small>@endif</span>
+                                </li>
+                            @endforeach
+                        </ol>
+                    </div>
+                    <details class="tramite-mas mt-4" wire:ignore.self>
+                        <summary><x-tramite.icon name="chevron-down" />Ver los números en una tabla</summary>
+                        <div class="table-responsive mt-3">
+                            <table class="table table-row-dashed fs-6 gy-2 mb-0 tramite-cifras" aria-label="Constancias emitidas por mes">
                                 <thead>
-                                    <tr class="text-gray-700 fw-bold fs-8 text-uppercase gs-0">
+                                    <tr>
                                         <th>Mes</th>
                                         @foreach ($series as $serie)
-                                            <th class="text-end" wire:key="col-{{ $serie['id'] }}">
-                                                <span class="d-inline-flex align-items-center gap-2">
-                                                    <span class="tramite-punto {{ $serie['tono'] }}" aria-hidden="true"></span>{{ $serie['corto'] }}
-                                                </span>
-                                            </th>
+                                            <th wire:key="columna-{{ $serie['id'] }}"><span class="tramite-punto {{ $serie['serie'] }}"></span>{{ $serie['corto'] }}</th>
                                         @endforeach
                                         @if (count($series) > 1)
-                                            <th class="text-end">Total</th>
+                                            <th>Total</th>
                                         @endif
                                     </tr>
                                 </thead>
-                                <tbody class="fw-semibold text-gray-800">
-                                    @foreach ($grafico['meses'] as $i => $mes)
-                                        <tr wire:key="mes-{{ $loop->index }}-{{ $mes }}">
-                                            <td data-label="Mes" class="text-gray-900">{{ $mes }}</td>
+                                <tbody>
+                                    @foreach ($grafico['nombres'] as $i => $nombre)
+                                        <tr wire:key="fila-{{ $grafico['meses'][$i] }}">
+                                            <th scope="row">{{ $nombre }}</th>
                                             @foreach ($series as $serie)
-                                                <td data-label="{{ $serie['corto'] }}" class="text-end">{{ $cifra($serie['datos'][$i]) }}</td>
+                                                <td>{{ $cifra($serie['datos'][$i]) }}</td>
                                             @endforeach
                                             @if (count($series) > 1)
-                                                <td data-label="Total" class="text-end fw-bold text-gray-900">{{ $cifra($totalMes[$i]) }}</td>
+                                                <td class="total">{{ $cifra($grafico['totales'][$i]) }}</td>
                                             @endif
                                         </tr>
                                     @endforeach
                                 </tbody>
-                                <tfoot>
-                                    <tr class="fw-bold text-gray-900 border-top border-gray-300">
-                                        <td data-label="Mes">Total</td>
-                                        @foreach ($series as $serie)
-                                            <td data-label="{{ $serie['corto'] }}" class="text-end">{{ $cifra(array_sum($serie['datos'])) }}</td>
-                                        @endforeach
-                                        @if (count($series) > 1)
-                                            <td data-label="Total" class="text-end">{{ $cifra($emitidas) }}</td>
-                                        @endif
-                                    </tr>
-                                </tfoot>
+                                @if ($meses > 1)
+                                    <tfoot>
+                                        <tr>
+                                            <th scope="row">Total</th>
+                                            @foreach ($series as $serie)
+                                                <td>{{ $cifra(array_sum($serie['datos'])) }}</td>
+                                            @endforeach
+                                            @if (count($series) > 1)
+                                                <td>{{ $cifra($emitidas) }}</td>
+                                            @endif
+                                        </tr>
+                                    </tfoot>
+                                @endif
                             </table>
                         </div>
                     </details>
                 @endif
-            </div>
-        </div>
+            </x-tramite.tarjeta>
 
-        {{-- Por tipo --}}
-        <div class="card card-flush mb-6">
-            <div class="card-header pt-5 min-h-50px">
-                <div class="card-title flex-column">
-                    <h3 class="fw-bold fs-5 mb-0 text-gray-900">Solicitudes por tipo de constancia</h3>
-                    <span class="tramite-sub fs-7 fw-semibold mt-1">Registradas en el periodo y cómo están hoy, de la más pedida a la menos pedida</span>
-                </div>
-            </div>
-            <div class="card-body pt-2">
-                @if ($porTipo === [])
-                    <x-tramite.vacio icono="certification">No hay solicitudes registradas en este periodo.</x-tramite.vacio>
-                @else
+            @if ($registradas)
+                <x-tramite.tarjeta titulo="Solicitudes por tipo de constancia" :sub="count($porTipo) > 1 ? 'De la más pedida a la menos pedida.' : null" cuerpo="pt-4" class="mb-6 mb-xl-8">
                     <div class="table-responsive">
-                        <table class="table align-middle table-row-dashed fs-6 gy-3 mb-0 tramite-tabla tramite-cifras">
+                        <table class="table table-row-dashed fs-6 gy-3 mb-0 tramite-tabla tramite-cifras" aria-label="Solicitudes por tipo de constancia">
                             <thead>
-                                <tr class="text-gray-700 fw-bold fs-7 text-uppercase gs-0">
-                                    <th class="min-w-175px">Constancia</th>
-                                    <th class="text-end">Registradas</th>
-                                    <th class="text-end">Entregadas</th>
-                                    <th class="text-end">En trámite</th>
-                                    <th class="text-end">Anuladas</th>
-                                    <th class="text-end">Recaudado</th>
-                                    <th class="text-end min-w-100px">Atención</th>
-                                </tr>
+                                <tr><th class="min-w-125px">Constancia</th><th>Registradas</th><th>Entregadas</th><th>En trámite</th><th>Anuladas</th><th>Recaudado</th><th>Atención</th></tr>
                             </thead>
-                            <tbody class="fw-semibold text-gray-800">
+                            <tbody>
                                 @foreach ($porTipo as $fila)
-                                    <tr wire:key="tipo-{{ $fila['tipo'] }}">
-                                        <td data-label="Constancia" class="text-gray-900">
-                                            <span class="d-inline-flex align-items-center gap-2">
-                                                <span class="tramite-punto {{ $tipoPorNombre->get($fila['tipo'])?->tono }}" aria-hidden="true"></span>{{ $fila['tipo'] }}
-                                            </span>
-                                        </td>
-                                        <td data-label="Registradas" class="text-end">{{ $cifra($fila['registradas']) }}</td>
-                                        <td data-label="Entregadas" class="text-end">{{ $cifra($fila['entregadas']) }}</td>
-                                        <td data-label="En trámite" class="text-end">{{ $cifra($fila['en_tramite']) }}</td>
-                                        <td data-label="Anuladas" class="text-end">{{ $cifra($fila['anuladas']) }}</td>
-                                        <td data-label="Recaudado" class="text-end text-nowrap">{{ $soles($fila['recaudado']) }}</td>
-                                        <td data-label="Atención" class="text-end text-nowrap">{{ $dias($fila['dias_atencion']) }}</td>
+                                    <tr wire:key="tipo-{{ $fila['id'] }}">
+                                        <td class="principal"><span class="tramite-punto {{ $tipos->get($fila['id'])?->serie }}"></span>{{ $tipos->get($fila['id'])?->corto ?? $fila['tipo'] }}</td>
+                                        <td data-label="Registradas">{{ $cifra($fila['registradas']) }}</td>
+                                        <td data-label="Entregadas">{{ $cifra($fila['entregadas']) }}</td>
+                                        <td data-label="En trámite">{{ $cifra($fila['en_tramite']) }}</td>
+                                        <td data-label="Anuladas">{{ $cifra($fila['anuladas']) }}</td>
+                                        <td data-label="Recaudado">{{ Texto::soles($fila['recaudado']) }}</td>
+                                        <td data-label="Atención">{{ $dias($fila['dias_atencion']) }}</td>
                                     </tr>
                                 @endforeach
                             </tbody>
                             @if (count($porTipo) > 1)
                                 <tfoot>
-                                    <tr class="fw-bold text-gray-900 border-top border-gray-300">
-                                        <td data-label="Constancia">Total</td>
-                                        <td data-label="Registradas" class="text-end">{{ $cifra($resumen['registradas']) }}</td>
-                                        <td data-label="Entregadas" class="text-end">{{ $cifra($resumen['entregadas']) }}</td>
-                                        <td data-label="En trámite" class="text-end">{{ $cifra($resumen['en_tramite']) }}</td>
-                                        <td data-label="Anuladas" class="text-end">{{ $cifra($resumen['anuladas']) }}</td>
-                                        <td data-label="Recaudado" class="text-end text-nowrap">{{ $soles($resumen['recaudado']) }}</td>
-                                        <td data-label="Atención" class="text-end text-nowrap">{{ $dias($resumen['dias_atencion']) }}</td>
+                                    <tr>
+                                        <td class="principal">Total</td>
+                                        <td data-label="Registradas">{{ $cifra($registradas) }}</td>
+                                        <td data-label="Entregadas">{{ $cifra($resumen['entregadas']) }}</td>
+                                        <td data-label="En trámite">{{ $cifra($resumen['en_tramite']) }}</td>
+                                        <td data-label="Anuladas">{{ $cifra($resumen['anuladas']) }}</td>
+                                        <td data-label="Recaudado">{{ Texto::soles($resumen['recaudado']) }}</td>
+                                        <td data-label="Atención">{{ $dias($resumen['dias_atencion']) }}</td>
                                     </tr>
                                 </tfoot>
                             @endif
                         </table>
                     </div>
-                    <p class="tramite-sub fs-7 mt-4 mb-0">Atención: días promedio del registro a la constancia firmada, de las que ya se firmaron.</p>
-                @endif
-            </div>
-        </div>
+                    <p class="tramite-nota-pie">Atención: días promedio del registro a la constancia firmada, de las que ya se firmaron.</p>
+                </x-tramite.tarjeta>
 
-        {{-- Por área --}}
-        <div class="card card-flush">
-            <div class="card-header pt-5 min-h-50px">
-                <div class="card-title flex-column">
-                    <h3 class="fw-bold fs-5 mb-0 text-gray-900">Evaluación por área</h3>
-                    <span class="tramite-sub fs-7 fw-semibold mt-1">Revisiones de las solicitudes del periodo</span>
-                </div>
-            </div>
-            <div class="card-body pt-2">
-                @if ($porArea === [])
-                    <x-tramite.vacio icono="clipboard-detail">No hay áreas que evalúen expedientes.</x-tramite.vacio>
-                @else
+                <x-tramite.tarjeta titulo="Revisión por área" cuerpo="pt-4">
                     <div class="table-responsive">
-                        <table class="table align-middle table-row-dashed fs-6 gy-3 mb-0 tramite-tabla tramite-cifras">
+                        <table class="table table-row-dashed fs-6 gy-3 mb-0 tramite-tabla tramite-cifras" aria-label="Revisión por área">
                             <thead>
-                                <tr class="text-gray-700 fw-bold fs-7 text-uppercase gs-0">
-                                    <th class="min-w-175px">Área</th>
-                                    <th class="text-end">Revisiones</th>
-                                    <th class="text-end">Conformes</th>
-                                    <th class="text-end">Observaciones</th>
-                                    <th class="text-end">Pendientes</th>
-                                    <th class="text-end min-w-125px">Hasta la conformidad</th>
-                                </tr>
+                                <tr><th class="min-w-100px">Área</th><th>Revisiones</th><th>Conformes</th><th>Observaciones</th><th>Pendientes</th><th>Hasta la conformidad</th></tr>
                             </thead>
-                            <tbody class="fw-semibold text-gray-800">
+                            <tbody>
                                 @foreach ($porArea as $fila)
-                                    <tr wire:key="area-{{ $fila['area'] }}">
-                                        <td data-label="Área" class="text-gray-900">{{ $fila['area'] }}</td>
-                                        <td data-label="Revisiones" class="text-end">{{ $cifra($fila['revisiones']) }}</td>
-                                        <td data-label="Conformes" class="text-end">{{ $cifra($fila['conformes']) }}</td>
-                                        <td data-label="Observaciones" class="text-end">{{ $cifra($fila['observaciones']) }}</td>
-                                        <td data-label="Pendientes" class="text-end">{{ $cifra($fila['pendientes']) }}</td>
-                                        <td data-label="Hasta la conformidad" class="text-end text-nowrap">{{ $dias($fila['dias_conformidad']) }}</td>
+                                    <tr wire:key="area-{{ $loop->index }}">
+                                        <td class="principal">{{ $fila['area'] }}</td>
+                                        <td data-label="Revisiones">{{ $cifra($fila['revisiones']) }}</td>
+                                        <td data-label="Conformes">{{ $cifra($fila['conformes']) }}</td>
+                                        <td data-label="Observaciones">{{ $cifra($fila['observaciones']) }}</td>
+                                        <td data-label="Pendientes">{{ $cifra($fila['pendientes']) }}</td>
+                                        <td data-label="Hasta la conformidad">{{ $dias($fila['dias_conformidad']) }}</td>
                                     </tr>
                                 @endforeach
                             </tbody>
                         </table>
                     </div>
-                    <p class="tramite-sub fs-7 mt-4 mb-0">
-                        Observaciones: veces que el área observó (un expediente puede observarse más de una vez).
-                        Hasta la conformidad: días promedio desde que Secretaría deriva el expediente, incluido el tiempo que tardó el estudiante en corregir.
-                    </p>
-                @endif
-            </div>
-        </div>
+                    <p class="tramite-nota-pie">Observaciones: cuántas veces observó; un expediente puede observarse más de una vez. Hasta la conformidad: días promedio desde que Secretaría deriva el expediente, con lo que tardó el estudiante en corregir.</p>
+                </x-tramite.tarjeta>
+            @endif
+        @endif
     </div>
-</div>
+</x-tramite.pagina>

@@ -23,24 +23,24 @@ enum EstadoEvaluacion: string
         };
     }
 
-    /** Color de Metronic para badges: badge-light-{color} */
+    /** Color de su badge (<x-tramite.estado>) */
     public function color(): string
     {
         return match ($this) {
-            self::Pendiente => 'warning',
+            self::Pendiente => 'light',
             self::Conforme => 'success',
             self::Observado, self::ConDeuda => 'danger',
         };
     }
 
-    /** Boxicons, para <x-tramite.icon> */
+    /** Tabler, para <x-tramite.icon> */
     public function icono(): string
     {
         return match ($this) {
-            self::Pendiente => 'hourglass',
-            self::Conforme => 'check-circle',
-            self::Observado => 'x-circle',
-            self::ConDeuda => 'wallet',
+            self::Pendiente => 'hourglass-high',
+            self::Conforme => 'circle-check',
+            self::Observado => 'alert-circle',
+            self::ConDeuda => 'cash',
         };
     }
 }

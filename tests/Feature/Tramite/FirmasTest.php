@@ -41,7 +41,7 @@ class FirmasTest extends TestCase
         $secretaria = Area::where('codigo', Area::SECRETARIA)->firstOrFail();
 
         $this->conSesion($this->administrador())->get(route('tramite.personal.areas.firma', $this->contabilidad))
-            ->assertOk()->assertSee('Recomendaciones');
+            ->assertOk()->assertSee('Arrastra aquí la imagen de la firma')->assertSee('Aquí se firma a mano');
         $this->conSesion($this->administrador())->get(route('tramite.personal.areas.firma', $secretaria))->assertNotFound();
 
         foreach ([$this->secretaria, $this->contable, $this->coordinador] as $usuario) {
@@ -77,7 +77,8 @@ class FirmasTest extends TestCase
             ->call('guardar')
             ->assertHasNoErrors()
             ->assertRedirect(route('tramite.personal.areas'));
-        $this->assertSame('Se guardó la firma de Carlos Prueba Contabilidad.', session('toast')['mensaje']);
+        $this->assertSame('Se guardó la firma de Carlos Prueba Contabilidad', session('tramite-areas')['titulo']);
+        $this->assertSame('Desde ahora, los informes de Contabilidad salen firmados.', session('tramite-areas')['texto']);
 
         $firma = Firma::query()->where('id_usuario', $this->contable->id_usuario)->firstOrFail();
         $disco = Storage::disk(AlmacenDocumentos::DISCO);
@@ -90,7 +91,7 @@ class FirmasTest extends TestCase
         $this->assertSame(127, (imagecolorat($png, 0, 0) >> 24) & 0x7F);
         $this->assertSame([imagesx($png), imagesy($png)], [$firma->ancho, $firma->alto]);
 
-        $this->pantalla(Areas::class)->assertSee('Firmas cargadas: 1 de')->assertSee('Firma cargada');
+        $this->pantalla(Areas::class)->assertSee('Firma cargada el')->assertSee('Cambiar firma');
 
         // Al cambiarla, la anterior se borra
         $this->pantalla()->set('imagen', $this->foto())->call('guardar')->assertHasNoErrors();
@@ -102,12 +103,31 @@ class FirmasTest extends TestCase
     {
         $this->pantalla()
             ->set('imagen', UploadedFile::fake()->create('firma.pdf', 50, 'application/pdf'))
-            ->assertHasErrors(['imagen' => 'mimes'])
+            ->assertSee('No es PNG ni JPG.')
+            ->set('imagen', UploadedFile::fake()->create('firma-escaneada.jpg', 3482, 'image/jpeg'))
+            ->assertSee('firma-escaneada.jpg')
+            ->assertSee('Pesa 3.4 MB y el máximo es 2 MB.')
+            ->assertSee('Recórtala a la firma o guárdala más liviana.')
+            ->set('imagen', UploadedFile::fake()->createWithContent('firma.png', 'esto no es una imagen'))
+            ->assertSee('No se pudo leer.')
             ->set('imagen', $this->foto(400, 150))
-            ->assertHasErrors(['imagen' => 'dimensions'])
+            ->assertSee('400 × 150 px')
+            ->assertSee('Es muy pequeña: el mínimo es 600 × 200 px.')
             ->set('imagen', $this->foto(1200, 400, false))
-            ->assertHasErrors('imagen')
-            ->assertSet('temporal', null);
+            ->assertSee('No encontramos la firma en la imagen')
+            ->assertDontSee('la página entera')
+            ->set('imagen', $this->foto(1240, 1754, false))
+            ->assertSee('1240 × 1754 px · la página entera')
+            ->assertSet('temporal', null)
+            ->assertSet('imagen', null)
+            // Una que sirve borra el aviso
+            ->set('imagen', $this->foto())
+            ->assertSet('problema', [])
+            ->assertSee('Se quitó el fondo')
+            // Y otra que no sirve descarta la preparada: era para reemplazarla
+            ->set('imagen', $this->foto(400, 150))
+            ->assertSet('temporal', null)
+            ->assertSee('Es muy pequeña');
 
         $this->assertSame([], Storage::disk(AlmacenDocumentos::DISCO)->allFiles());
     }
@@ -136,8 +156,12 @@ class FirmasTest extends TestCase
         $this->assertStringContainsString('no-store', $respuesta->headers->get('Cache-Control'));
         $this->conSesion($this->contable)->get(route('tramite.personal.firma', $firma))->assertForbidden();
 
-        $this->pantalla()->call('quitarFirma')->assertRedirect(route('tramite.personal.areas'));
-        $this->assertStringContainsString('sus informes se firmarán a mano', session('toast')['mensaje']);
+        $this->pantalla()
+            ->assertSee('Firma actual')->assertSee('Cambiarla por otra')
+            ->call('quitarFirma')
+            ->assertNoRedirect()
+            ->assertDispatchedBrowserEvent('toast', fn ($evento, $datos) => $datos['mensaje'] === 'Se quitó la firma de Carlos Prueba Contabilidad. Sus informes se firmarán a mano.')
+            ->assertDontSee('Firma actual')->assertSee('Aquí se firma a mano');
         $this->assertNull($firma->fresh());
         Storage::disk(AlmacenDocumentos::DISCO)->assertMissing($firma->ruta);
 

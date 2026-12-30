@@ -28,6 +28,12 @@ class Requisito extends Model
         'activo' => 'boolean',
     ];
 
+    /** Lo más que puede pesar el archivo, en bytes. */
+    public function maximoEnBytes(): int
+    {
+        return ($this->tamano_max_kb ?: 5120) * 1024;
+    }
+
     public function tipos(): BelongsToMany
     {
         return $this->belongsToMany(Tipo::class, 'tramite_tipo_requisito', 'id_tramite_requisito', 'id_tramite_tipo')

@@ -21,15 +21,15 @@ final class PlantillaConstancia
         '[EL SR./LA SRA.]' => ['El Sr. o la Sra.', 'la Sra.'],
         '[ESTUDIANTE]' => ['Apellidos y nombres', 'PRUEBA EJEMPLO, ANA LUCÍA'],
         '[CÓDIGO]' => ['Código de matrícula', '0000000000'],
-        '[PROGRAMA]' => ['Programa', 'la MAESTRÍA EN GESTIÓN PÚBLICA'],
-        '[O/A]' => ['o / a según el estudiante', 'a'],
+        '[PROGRAMA]' => ['Programa, con su artículo', 'la MAESTRÍA EN GESTIÓN PÚBLICA'],
+        '[O/A]' => ['La letra según el estudiante: egresad[O/A]', 'a'],
         '[EX ALUMNO/A]' => ['Ex alumno o ex alumna', 'ex alumna'],
         '[SEMESTRE]' => ['Último semestre matriculado', '2026-I'],
         '[ADMISIÓN]' => ['Proceso de admisión', '2025-II'],
         '[INFORME]' => ['N.° del informe de Contabilidad', '001-2026-ABC'],
-        '[FECHA DE MATRÍCULA]' => ['Fecha de matrícula (la escribe Secretaría)', '27 de junio del 2026'],
-        '[FECHA DE EGRESO]' => ['Fecha de egreso (la escribe Secretaría)', '04 de agosto del 2026'],
-        '[CICLO]' => ['Ciclo que cursa (lo escribe Secretaría)', 'III'],
+        '[FECHA DE MATRÍCULA]' => ['Fecha de matrícula, la escribe Secretaría', '27 de junio del 2026'],
+        '[FECHA DE EGRESO]' => ['Fecha de egreso, la escribe Secretaría', '04 de agosto del 2026'],
+        '[CICLO]' => ['Ciclo que cursa, lo escribe Secretaría', 'III'],
     ];
 
     /**

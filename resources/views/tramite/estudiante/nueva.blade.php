@@ -3,12 +3,12 @@
 
 @php
     $menuActivo = 'nueva';
-    $breadcrumb = ['Mis trámites' => route('tramite.estudiante.inicio')];
+    $breadcrumb = ['Plataforma' => route('plataforma.inicio'), 'Trámite documentario' => route('tramite.estudiante.inicio')];
 @endphp
 
 @section('title', 'Nueva solicitud')
 @section('titulo', 'Nueva solicitud')
 
 @section('content')
-    <livewire:tramite.estudiante.nueva-solicitud :tipo="$tipo" />
+    <livewire:tramite.estudiante.nueva-solicitud :tipo="$tipo" :agrega="$agrega" />
 @endsection

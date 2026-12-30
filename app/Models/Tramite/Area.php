@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * Administración configura el módulo.
  *
  * Un usuario pertenece a un área si está asignado en tramite_area_usuario, o si es administrativo
- * de SIEPG del área vinculada (id_area_administrativo).
+ * de SIEPG del área vinculada (id_area_administrativo): el segundo entra y sale con lo que diga SIEPG.
  *
  * Las áreas que evalúan tienen un responsable, que firma los informes del área aunque los genere otra persona
  * (acordado con la EPG el 11/12/2026). Su firma, si la tiene cargada, está en tramite_firma.
@@ -33,12 +33,12 @@ class Area extends Model
 
     private const TIPO_TRABAJADOR_ADMINISTRATIVO = 3;
 
-    /** Color (clase .tono-* de tramite.css) e ícono de cada área. Un área nueva va en gris. */
-    private const ESTILOS = [
-        self::SECRETARIA => ['tono-azul', 'file-detail'],
-        self::COORDINACION => ['tono-morado', 'book-open'],
-        self::CONTABILIDAD => ['tono-verde', 'calculator'],
-        self::ADMINISTRACION => ['tono-gris', 'cog'],
+    /** Los mismos que llevan sus pasos en la ruta. */
+    private const ICONOS = [
+        self::SECRETARIA => 'inbox',
+        self::COORDINACION => 'school',
+        self::CONTABILIDAD => 'receipt',
+        self::ADMINISTRACION => 'settings',
     ];
 
     protected $table = 'tramite_area';
@@ -64,18 +64,29 @@ class Area extends Model
         return $this->belongsTo(AreaAdministrativo::class, 'id_area_administrativo', 'id_area_administrativo');
     }
 
-    /** Usuarios asignados a mano, con su cargo. No incluye a quienes pertenecen por su área de SIEPG. */
+    /** Los que se registraron en el módulo: asignados aquí o, con «por_siepg», solo el cargo de quien ya pertenece por su área de SIEPG. */
     public function usuarios(): BelongsToMany
     {
         return $this->belongsToMany(Usuario::class, 'tramite_area_usuario', 'id_tramite_area', 'id_usuario')
-            ->withPivot('cargo')
+            ->withPivot('cargo', 'por_siepg')
             ->withTimestamps();
     }
 
-    /** Quien firma los informes del área. Solo lo tienen las áreas que evalúan (puedeTenerResponsable). */
+    /** El que Administración eligió. Solo lo tienen las áreas que evalúan (puedeTenerResponsable). Quien firma hoy: quienFirma. */
     public function responsable(): BelongsTo
     {
         return $this->belongsTo(Usuario::class, 'id_usuario_responsable', 'id_usuario');
+    }
+
+    /**
+     * Quien firma hoy los informes del área: su responsable, mientras siga en ella y su usuario de SIEPG no esté inactivo (0; los
+     * trabajadores tienen 2, «asignado»). Null si no hay: los firma quien los genera.
+     */
+    public function quienFirma(): ?Usuario
+    {
+        $responsable = $this->responsable;
+
+        return $responsable && (int) $responsable->usuario_estado !== 0 && $this->tieneUsuario($responsable) ? $responsable : null;
     }
 
     public function tipos(): BelongsToMany
@@ -105,7 +116,7 @@ class Area extends Model
         $idAreaSiepg = self::areaSiepgDe($usuario);
 
         $query->activas()->where(function (Builder $query) use ($usuario, $idAreaSiepg) {
-            $query->whereHas('usuarios', fn (Builder $q) => $q->where('usuario.id_usuario', $usuario->id_usuario));
+            $query->whereHas('usuarios', fn (Builder $q) => $q->where('usuario.id_usuario', $usuario->id_usuario)->where('tramite_area_usuario.por_siepg', false));
 
             if ($idAreaSiepg !== null) {
                 $query->orWhere('id_area_administrativo', $idAreaSiepg);
@@ -119,14 +130,15 @@ class Area extends Model
         return $this->evalua;
     }
 
-    public function tono(): string
+    /** Cómo se la nombra al decir quién hizo algo: "Administración anuló este expediente". */
+    public function oficina(): string
     {
-        return self::ESTILOS[$this->codigo][0] ?? 'tono-gris';
+        return $this->codigo === self::ADMINISTRACION ? 'Administración' : $this->nombre;
     }
 
     public function icono(): string
     {
-        return self::ESTILOS[$this->codigo][1] ?? 'group';
+        return self::ICONOS[$this->codigo] ?? 'users-group';
     }
 
     public function tieneUsuario(Usuario $usuario): bool

@@ -12,7 +12,8 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Rutas del personal del módulo. Exige la sesión de SIEPG (guard "usuario") y pertenecer a alguna área
  * del trámite, y deja ese guard como el de la petición: así $request->user(), @can, ->can() de las rutas
- * y $this->authorize() de Livewire usan al usuario de SIEPG.
+ * y $this->authorize() de Livewire usan al usuario de SIEPG. A quien ingresó bien pero no está en ningún
+ * área se lo explica una página (App\Exceptions\Tramite\PaginasDeError).
  *
  * Implementa AuthenticatesRequests para que Laravel lo ordene antes de Authorize (->can()), y está
  * en el middleware persistente de Livewire (ver TramiteServiceProvider).

@@ -5,9 +5,7 @@ namespace App\Http\Controllers\Tramite;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\Tramite\AccesoEstudiante;
 use App\Models\Tramite\Expediente;
-use App\Models\Tramite\Tipo;
-use App\Services\Tramite\Paginacion;
-use App\Services\Tramite\Texto;
+use App\Services\Tramite\EnLaPlataforma;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -18,34 +16,19 @@ use Illuminate\Support\Facades\Auth;
  */
 class EstudianteController extends Controller
 {
-    public function inicio(Request $request): View
+    public function inicio(): View
     {
-        $idPersona = (int) $request->user()->id_persona;
-
-        $expedientes = Expediente::delEstudiante($idPersona)
-            ->with('tipo', 'constancia', 'evaluaciones.area')
-            ->orderByDesc('id_tramite_expediente')
-            ->paginate(Paginacion::valida($request->query('por_pagina')))
-            ->withQueryString();
-
-        // Los avisos (corregir, pagar, recoger) miran todos sus expedientes, no solo los de la página que se ve
-        $avisos = Expediente::esperanAlEstudiante($idPersona)
-            ->with('tipo', 'constancia', 'evaluaciones.area')
-            ->orderBy('id_tramite_expediente')
-            ->get();
-
-        return view('tramite.estudiante.inicio', [
-            'expedientes' => $expedientes,
-            'avisos' => $avisos,
-            'disponibles' => Tipo::query()->disponibles()->with('conceptoPago', 'requisitos')->get(),
-            'saludo' => Texto::titulo($request->user()->persona?->primeros_nombres),
-        ]);
+        return view('tramite.estudiante.inicio');
     }
 
-    /** ?tipo= llega desde las constancias de Mis trámites: el asistente empieza con esa elegida. */
+    /** ?tipo= llega desde las constancias de Mis trámites: el asistente empieza con esa elegida. ?programa=otro, para agregar el que llevó antes. */
     public function nueva(Request $request): View
     {
-        return view('tramite.estudiante.nueva', ['tipo' => $request->integer('tipo') ?: null]);
+        if ($agrega = $request->query('programa') === 'otro') {
+            $request->session()->put(EnLaPlataforma::AGREGA, true);
+        }
+
+        return view('tramite.estudiante.nueva', ['tipo' => $request->integer('tipo') ?: null, 'agrega' => $agrega]);
     }
 
     public function expediente(Expediente $expediente): View

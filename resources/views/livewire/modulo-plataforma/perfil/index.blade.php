@@ -37,7 +37,8 @@
                         </i>
                         <div class="d-flex flex-column">
                             <span class="fw-bold fs-5">
-                                Solo se podrán modificar los siguientes datos: foto de perfil y contraseña.
+                                Solo se podrán modificar los siguientes datos: foto de perfil, celular, correo electrónico,
+                                contraseña y dirección.
                             </span>
                         </div>
                     </div>
@@ -81,6 +82,7 @@
                                         </span>
                                     </div>
                                 @endif
+                                @if ($inscripcion || $admitido)
                                 <div class="d-flex flex-wrap fw-semibold fs-4 mb-2 justify-content-center">
                                     <span class="text-gray-600">
                                         Proceso de Admisión:
@@ -89,6 +91,7 @@
                                         {{ $inscripcion ? formatearAdmisionTitulo($inscripcion->programa_proceso->admision->admision) : ($admitido ? formatearAdmisionTitulo($admitido->programa_proceso->admision->admision) : 'No registrado') }}
                                     </span>
                                 </div>
+                                @endif
                                 <div class="d-flex flex-wrap fw-semibold fs-4 mb-2 justify-content-center">
                                     <span class="text-gray-600">
                                         Programa:
@@ -106,6 +109,8 @@
                                                 con mención en
                                                 {{ ucwords(strtolower($admitido->programa_proceso->programa_plan->programa->mencion)) }}
                                             @endif
+                                        @elseif (!$inscripcion)
+                                            @include('tramite.siepg.programa-agregado')
                                         @else
                                             @if ($inscripcion->programa_proceso->programa_plan->programa->mencion == null)
                                                 {{ ucwords(strtolower($inscripcion->programa_proceso->programa_plan->programa->programa)) }}
@@ -159,38 +164,20 @@
                                 <span class="text-danger">{{ $message }}</span>
                             @enderror
                         </div>
-                        <div class="col-md-6">
-                            <label for="apellido_paterno" class="form-label required">
-                                Apellido Paterno
-                            </label>
-                            <input type="text" wire:model="apellido_paterno"
-                                class="form-control @error('apellido_paterno') is-invalid @enderror"
-                                placeholder="Ingrese su apellido paterno" id="apellido_paterno" />
-                            @error('apellido_paterno')
-                                <span class="text-danger">{{ $message }}</span>
-                            @enderror
-                        </div>
-                        <div class="col-md-6">
-                            <label for="apellido_materno" class="form-label required">
-                                Apellido Materno
-                            </label>
-                            <input type="text" wire:model="apellido_materno"
-                                class="form-control @error('apellido_materno') is-invalid @enderror"
-                                placeholder="Ingrese su apellido materno" id="apellido_materno" />
-                            @error('apellido_materno')
-                                <span class="text-danger">{{ $message }}</span>
-                            @enderror
-                        </div>
+                        {{-- el nombre sale en las constancias: lo corrige la Escuela, no el estudiante --}}
                         <div class="col-md-12">
-                            <label for="nombre" class="form-label required">
-                                Nombre
-                            </label>
-                            <input type="text" wire:model="nombre"
-                                class="form-control @error('nombre') is-invalid @enderror"
-                                placeholder="Ingrese su nombre" id="nombre" />
-                            @error('nombre')
-                                <span class="text-danger">{{ $message }}</span>
-                            @enderror
+                            <div class="form-label">
+                                Nombre y Apellidos
+                            </div>
+                            <div class="fw-bold fs-5 text-gray-800">
+                                {{ $persona->nombre }} {{ $persona->apellido_paterno }} {{ $persona->apellido_materno }}
+                            </div>
+                            <div class="form-text text-gray-700">
+                                Si tiene un error, escriba a
+                                <a href="mailto:mesadepartes_epg@unu.edu.pe"
+                                    class="text-gray-900 text-decoration-underline">mesadepartes_epg@unu.edu.pe</a>
+                                para que la Escuela lo corrija.
+                            </div>
                         </div>
                         <div class="col-md-6">
                             <label for="celular" class="form-label required">

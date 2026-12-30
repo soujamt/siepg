@@ -36,21 +36,9 @@ enum ClaseInforme: string
         };
     }
 
-    public function icono(): string
+    /** Con qué se nombra en el historial y en los documentos: el de deuda se titula «Informe de verificación de pagos». */
+    public function titulo(): string
     {
-        return match ($this) {
-            self::NoAdeudo, self::Deuda => 'wallet',
-            self::Direccion => 'file-detail',
-        };
-    }
-
-    /** Clase de color del módulo (tramite.css) para su ícono. */
-    public function tono(): string
-    {
-        return match ($this) {
-            self::NoAdeudo => 'tono-verde',
-            self::Deuda => 'tono-rojo',
-            self::Direccion => 'tono-morado',
-        };
+        return $this === self::Deuda ? 'Informe de verificación de pagos' : $this->etiqueta();
     }
 }

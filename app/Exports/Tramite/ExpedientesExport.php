@@ -3,6 +3,8 @@
 namespace App\Exports\Tramite;
 
 use App\Models\Tramite\Expediente;
+use App\Services\Tramite\Estudios;
+use App\Services\Tramite\Identidad;
 use App\Services\Tramite\Texto;
 use Illuminate\Database\Eloquent\Builder;
 use Maatwebsite\Excel\Concerns\FromQuery;
@@ -31,7 +33,7 @@ class ExpedientesExport implements FromQuery, ShouldAutoSize, WithColumnFormatti
             ->with([
                 'tipo:id_tramite_tipo,nombre',
                 'persona',
-                'admitido.programa_proceso.programa_plan.programa',
+                ...Estudios::USA,
                 'pago:id_pago,pago_operacion',
                 'constancia:id_tramite_constancia,id_tramite_expediente,numero',
             ])
@@ -60,8 +62,8 @@ class ExpedientesExport implements FromQuery, ShouldAutoSize, WithColumnFormatti
             $this->fecha($expediente->created_at),
             $expediente->tipo->nombre,
             Texto::titulo($expediente->persona?->nombre_completo),
-            $expediente->persona?->numero_documento,
-            $expediente->admitido?->admitido_codigo,
+            Identidad::numero($expediente->persona),
+            $expediente->estudios()->codigo(),
             $expediente->nombrePrograma(),
             $expediente->estado->etiqueta(),
             (float) $expediente->monto,

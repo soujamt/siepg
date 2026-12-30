@@ -9,7 +9,7 @@
             id="kt_app_header_menu" data-kt-menu="true">
             <div class="menu-item">
                 <span class="fs-3 fw-bold">
-                    @if ($admitido)
+                    @if ($admitido || !$inscripcion_persona)
                         PLATAFORMA DEL ESTUDIANTE
                     @else
                         PLATAFORMA DEL POSTULANTE

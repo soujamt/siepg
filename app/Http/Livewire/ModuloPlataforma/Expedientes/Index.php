@@ -53,6 +53,9 @@ class Index extends Component
         $this->id_inscripcion = $this->inscripcion ? $this->inscripcion->id_inscripcion : null; // asignamos el valor de la inscripcion a la variable id_inscripcion
         $this->expedientes = $this->inscripcion ? $this->inscripcion->expediente_inscripcion : collect(); // obtenemos los expedientes de la inscripcion
         $this->admitido = $persona->admitido()->orderBy('id_admitido', 'desc')->first(); // obtenemos el admitido
+        if (!$this->admitido && !$this->inscripcion) { // la cuenta creada solo para tramites no tiene expedientes de admision
+            abort(403, 'Pagina no autorizada');
+        }
         $this->expedientes_model = ExpedienteAdmision::join('expediente', 'expediente.id_expediente', '=', 'expediente_admision.id_expediente')
             ->where('expediente_admision.id_admision', $this->admitido ? $this->admitido->programa_proceso->id_admision : $this->inscripcion->programa_proceso->id_admision)
             ->where(function ($query) {

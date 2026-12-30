@@ -43,7 +43,7 @@ final class Informes
     public const MAXIMO_NUMERO = 9999;
 
     /** Adonde se envía el comprobante de un pago que no figura, según el informe de deuda del Área contable. */
-    public const CORREO_CONTABILIDAD = 'contabilidad_epg@unu.edu.pe';
+    public const CORREO_CONTABILIDAD = Contacto::CONTABILIDAD;
 
     /** Cómo cierran los informes de la Escuela de Posgrado, antes de «Atentamente,». */
     public const CIERRE = 'Hago propicia la ocasión para reiterarle mi estima personal.';
@@ -137,10 +137,28 @@ final class Informes
     public function siguienteNumeroDelArea(Area $area): string
     {
         $anio = (int) now()->year;
-        $firmante = $area->responsable && (int) $area->responsable->usuario_estado === 1 ? $area->responsable : null;
+        $firmante = $area->quienFirma();
         $iniciales = $firmante ? $this->inicialesDelNumero($firmante) : '';
 
         return SerieCorrelativo::informeDe($area->codigo)->formatear($anio, $this->siguienteDelArea($area, $anio), $iniciales);
+    }
+
+    /**
+     * Revisa el número y la fecha antes de generar el informe, sin guardar nada ni tomar el número. Devuelve el número con que
+     * saldría: "271/JBDP".
+     *
+     * @param  array<string, mixed>  $datos  lo del formulario
+     *
+     * @throws TramiteException si la fecha no es válida o el número ya se usó
+     */
+    public function comprobar(Expediente $expediente, ClaseInforme $clase, Usuario $elaborador, array $datos): string
+    {
+        $area = Area::query()->where('codigo', $clase->codigoArea())->firstOrFail();
+        $anio = $this->fecha($datos['fecha'] ?? null, $expediente)->year;
+        $iniciales = $this->inicialesDelNumero($this->firmante($area, $elaborador));
+        $numero = $this->numeroPedido($clase, $area, $anio, $datos, $iniciales) ?? $this->propuesto($clase, $anio);
+
+        return SerieCorrelativo::informeDe($area->codigo)->formatear($anio, $numero, $iniciales);
     }
 
     /**
@@ -297,7 +315,7 @@ final class Informes
      */
     private function plantilla(Expediente $expediente, ClaseInforme $clase, ?CuadroDeuda $cuadro = null): array
     {
-        $expediente->loadMissing(['tipo', 'persona', 'admitido.programa_proceso.admision', 'admitido.programa_proceso.programa_plan.programa', 'evaluaciones.area', 'informes']);
+        $expediente->loadMissing(['tipo', 'persona', 'admitido.programa_proceso.admision', ...Estudios::USA, 'evaluaciones.area', 'informes']);
         $persona = $expediente->persona;
         $femenino = (int) $persona?->id_genero === self::ID_GENERO_FEMENINO;
         $el = $femenino ? 'la' : 'el';
@@ -307,8 +325,8 @@ final class Informes
         $tipo = mb_strtolower(mb_substr($expediente->tipo->nombre, 0, 1)).mb_substr($expediente->tipo->nombre, 1);
         $director = Ajuste::valor(Ajuste::DIRECTOR_NOMBRE);
 
-        $admitido = $expediente->admitido;
-        $programa = $admitido?->programa_proceso?->programa_plan?->programa;
+        $estudios = $expediente->estudios();
+        $programa = $estudios->programa;
         $nombreDelPrograma = $programa ? 'Programa Académico de '.Texto::titulo(ConstanciaPdf::programa($programa)['nombre']) : null;
         $sra = $femenino ? 'la Sra.' : 'el Sr.';
 
@@ -348,11 +366,10 @@ final class Informes
         // Contabilidad, con el texto de los informes del Área contable (Nº 270 sin deuda, Nº 239 con deuda)
         $delPrograma = $nombreDelPrograma ? " del {$nombreDelPrograma}" : '';
         $constancia = Texto::titulo($expediente->tipo->nombre);
-        $codigo = trim((string) $admitido?->admitido_codigo);
-        $ingreso = substr((string) ConstanciaPdf::periodo($admitido?->programa_proceso?->admision?->admision), 0, 4);
+        [$codigo, $ingreso] = [$estudios->codigo(), $estudios->anio()];
         $identificacion = array_filter([
-            $codigo !== '' ? ($femenino ? 'identificada' : 'identificado')." con código N.° {$codigo}" : null,
-            $ingreso !== '' ? "con año de ingreso {$ingreso}" : null,
+            $codigo ? ($femenino ? 'identificada' : 'identificado')." con código N.° {$codigo}" : null,
+            $ingreso ? "con año de ingreso {$ingreso}" : null,
         ]);
         $antecedentes = "Mediante el expediente {$expediente->codigo}, {$el} estudiante solicita una {$constancia}{$delPrograma}.";
 
@@ -430,7 +447,7 @@ final class Informes
     /** @return array<string, mixed> */
     private function datos(Informe $informe): array
     {
-        $informe->loadMissing(['expediente.persona', 'expediente.admitido', 'area', 'elaboradoPor', 'firmadoPor']);
+        $informe->loadMissing(['expediente.persona', 'expediente.admitido', 'expediente.programaDeclarado', 'area', 'elaboradoPor', 'firmadoPor']);
         $firma = $informe->con_firma && $informe->firmadoPor ? $this->firmaDe($informe->firmadoPor) : null;
         $elaborador = $informe->elaboradoPor ? Texto::titulo(Actor::personal($informe->elaboradoPor)->nombre) : '';
         $comunes = [
@@ -459,7 +476,7 @@ final class Informes
         $persona = $informe->expediente?->persona;
         $resaltar = array_values(array_filter([
             $persona ? mb_strtoupper(trim("{$persona->apellido_paterno} {$persona->apellido_materno}").", {$persona->nombre}") : null,
-            trim((string) $informe->expediente?->admitido?->admitido_codigo) ?: null,
+            $informe->expediente?->estudios()->codigo(),
         ]));
         $html = fn (?string $texto) => array_map(fn (string $p) => $this->resaltar($p, $resaltar), $this->parrafos($texto));
         [$primera, $resto] = array_pad(explode("\n", (string) $informe->para, 2), 2, '');
@@ -507,10 +524,10 @@ final class Informes
     private function correlativo(ClaseInforme $clase, Area $area, int $anio, array $datos, string $iniciales = ''): int
     {
         $serie = SerieCorrelativo::informeDe($clase->codigoArea());
-        $pedido = trim((string) ($datos['correlativo'] ?? ''));
+        $numero = $this->numeroPedido($clase, $area, $anio, $datos, $iniciales);
 
-        // Si dejó el que propuso el sistema, toma el siguiente libre (otro pudo usarlo mientras llenaba el formulario)
-        if ($pedido === '' || $pedido === trim((string) ($datos['propuesto'] ?? ''))) {
+        // Toma el siguiente libre: otro pudo usarlo mientras llenaba el formulario
+        if ($numero === null) {
             do {
                 $numero = Correlativo::siguiente($serie, $anio);
             } while ($this->numeroUsado($area, $anio, $numero));
@@ -518,19 +535,36 @@ final class Informes
             return $numero;
         }
 
-        $numero = filter_var(ltrim($pedido, '0') ?: '0', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => self::MAXIMO_NUMERO]]);
-
-        if ($numero === false) {
-            throw new TramiteException('El número del informe debe ser un número entero entre 1 y '.self::MAXIMO_NUMERO.'.');
-        }
-
-        if ($this->numeroUsado($area, $anio, $numero)) {
-            throw new TramiteException('El Informe Nº '.$serie->formatear($anio, $numero, $iniciales).' ya existe. Usa otro número o deja el que propone el sistema.');
-        }
-
         // Si se adelanta, la numeración sigue desde ese número
         if ($numero >= $this->propuesto($clase, $anio)) {
             Correlativo::fijar($serie, $anio, $numero);
+        }
+
+        return $numero;
+    }
+
+    /**
+     * El número que escribió, si es otro que el que propuso el sistema; null si dejó ese.
+     *
+     * @param  array<string, mixed>  $datos
+     */
+    private function numeroPedido(ClaseInforme $clase, Area $area, int $anio, array $datos, string $iniciales): ?int
+    {
+        $pedido = trim((string) ($datos['correlativo'] ?? ''));
+
+        if ($pedido === '' || $pedido === trim((string) ($datos['propuesto'] ?? ''))) {
+            return null;
+        }
+
+        $numero = filter_var(ltrim($pedido, '0') ?: '0', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => self::MAXIMO_NUMERO]]);
+
+        if ($numero === false) {
+            throw new TramiteException('El número del informe debe ser un número entero entre 1 y '.self::MAXIMO_NUMERO.'.', 'correlativo');
+        }
+
+        if ($this->numeroUsado($area, $anio, $numero)) {
+            throw new TramiteException('El Informe Nº '.SerieCorrelativo::informeDe($clase->codigoArea())->formatear($anio, $numero, $iniciales)
+                .' ya existe. Usa otro número o deja el que propone el sistema.', 'correlativo');
         }
 
         return $numero;
@@ -550,11 +584,11 @@ final class Informes
         $fecha = rescue(fn () => CarbonImmutable::createFromFormat('!Y-m-d', trim((string) $valor)), null, false);
 
         if (! $fecha || $fecha->format('Y-m-d') !== trim((string) $valor)) {
-            throw new TramiteException('Escribe la fecha del informe.');
+            throw new TramiteException('Escribe la fecha del informe.', 'fecha');
         }
 
         if ($fecha->isAfter(CarbonImmutable::today()) || $fecha->isBefore(CarbonImmutable::parse($expediente->created_at)->startOfDay())) {
-            throw new TramiteException('La fecha del informe no puede ser posterior a hoy ni anterior a la solicitud ('.$expediente->created_at->format('d/m/Y').').');
+            throw new TramiteException('La fecha del informe no puede ser posterior a hoy ni anterior a la solicitud ('.$expediente->created_at->format('d/m/Y').').', 'fecha');
         }
 
         return $fecha;
@@ -567,12 +601,26 @@ final class Informes
 
     /* ------------------------------------------------------------------ Firmante */
 
-    /** El responsable del área, si está activo; si no, quien genera el informe. */
+    /** El responsable del área; si hoy no hay quien lo sea, quien genera el informe. */
     private function firmante(Area $area, Usuario $elaborador): Usuario
     {
-        $responsable = $area->responsable;
+        return $area->quienFirma() ?? $elaborador;
+    }
 
-        return $responsable && (int) $responsable->usuario_estado === 1 ? $responsable : $elaborador;
+    /**
+     * Lo que va bajo la firma en los informes del área, línea por línea: el nombre con su grado, el DNI (en el de Dirección) y el cargo.
+     *
+     * @return list<string>
+     */
+    public function alPie(Area $area, Usuario $firmante): array
+    {
+        if ($area->codigo === Area::CONTABILIDAD) {
+            return [$this->nombreConGrado($firmante), 'ÁREA CONTABLE'];
+        }
+
+        $documento = $this->documento($firmante);
+
+        return array_values(array_filter([$this->nombreConGrado($firmante), $documento ? "DNI {$documento}" : null, $this->cargo($area, $firmante)]));
     }
 
     /** "Dr. Carlos Prueba Contabilidad" */

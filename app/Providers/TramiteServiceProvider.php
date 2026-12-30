@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Exceptions\Tramite\PaginasDeError;
 use App\Http\Middleware\Tramite\AccesoEstudiante;
 use App\Http\Middleware\Tramite\AccesoPersonal;
 use App\Models\Tramite\Constancia;
@@ -18,10 +19,14 @@ use App\Policies\Tramite\TipoPolicy;
 use App\Services\Tramite\AreasDelUsuario;
 use App\View\Composers\Tramite\LayoutEstudiante;
 use App\View\Composers\Tramite\LayoutPersonal;
+use Illuminate\Contracts\Debug\ExceptionHandler;
+use Illuminate\Foundation\Exceptions\Handler;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 use Livewire\Livewire;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
  * Registro del módulo de trámite documentario: políticas de acceso, secciones del personal,
@@ -50,6 +55,13 @@ class TramiteServiceProvider extends ServiceProvider
 
         // Sin esto, en las peticiones de Livewire el guard vuelve a ser "web" y no hay usuario
         Livewire::addPersistentMiddleware([AccesoPersonal::class, AccesoEstudiante::class]);
+
+        // Las páginas de error del módulo. De las demás de SIEPG sigue encargándose App\Exceptions\Handler
+        $this->callAfterResolving(ExceptionHandler::class, function (ExceptionHandler $errores) {
+            if ($errores instanceof Handler) {
+                $errores->renderable(fn (HttpExceptionInterface $e, Request $request) => $this->app->make(PaginasDeError::class)($e, $request));
+            }
+        });
 
         View::composer('tramite.layouts.personal', LayoutPersonal::class);
         View::composer('tramite.layouts.estudiante', LayoutEstudiante::class);

@@ -147,7 +147,7 @@ class PoliticasTest extends TestCase
         $this->getJson($url)->assertUnauthorized();
 
         $this->conSesion($this->usuarios['docente'], AccesoPersonal::GUARD)->get($url)
-            ->assertForbidden()->assertSee('No perteneces a ninguna área del trámite documentario.');
+            ->assertForbidden()->assertSee('Todavía no perteneces a un área del trámite');
         $this->conSesion($this->contable, AccesoPersonal::GUARD)->get($url)->assertNotFound();
 
         $this->conSesion($this->secretaria, AccesoPersonal::GUARD)->get($url)

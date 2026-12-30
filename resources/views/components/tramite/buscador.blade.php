@@ -1,5 +1,10 @@
-{{-- Buscador de las bandejas. Uso: <x-tramite.buscador wire:model.debounce.400ms="buscar" placeholder="Buscar expediente o estudiante" /> --}}
-<div class="d-flex align-items-center position-relative w-100 w-md-275px">
-    <x-tramite.icon name="search" class="fs-3 text-gray-500 position-absolute ms-4" />
-    <input type="search" autocomplete="off" {{ $attributes->merge(['class' => 'form-control form-control-solid ps-12']) }} />
+{{--
+    El buscador de una lista. Uso: <x-tramite.buscador wire:model.debounce.400ms="buscar" etiqueta="Buscar un expediente por código, DNI o nombre" placeholder="Código, DNI o nombre" />
+--}}
+@props(['etiqueta'])
+@php($id = $attributes->get('id') ?? 'buscar')
+<div class="tramite-buscar">
+    <x-tramite.icon name="search" />
+    <label class="visually-hidden" for="{{ $id }}">{{ $etiqueta }}</label>
+    <input type="search" autocomplete="off" {{ $attributes->merge(['id' => $id, 'class' => 'form-control']) }} />
 </div>

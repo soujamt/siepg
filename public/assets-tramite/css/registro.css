@@ -1,0 +1,56 @@
+/*
+ * El registro corto del trámite: tres pasos, y las páginas que responden (confirma tu correo, ya tienes una cuenta, crea tu contraseña).
+ * Va sobre acceso.css, la página de ingreso de los estudiantes, y tramite.css, de donde toma los pasos, las opciones y los íconos.
+ *
+ * La columna es de 450px, para que los apellidos entren uno al lado del otro. Los pasos son los del trámite (.tramite-pasos) y el
+ * ícono de las páginas que responden, el sello de sus alertas.
+ */
+
+.registro-sello {
+    display: flex; align-items: center; justify-content: center; width: 3.7rem; height: 3.7rem; margin-bottom: 1.5rem; border-radius: 1.03rem;
+    background: var(--sello-amarillo); color: #141414; font-size: 2rem;
+    box-shadow: inset 0 0 0 1px rgba(121, 88, 6, .3), inset 0 1.5px 0 rgba(255, 255, 255, .22);
+}
+.registro-sello.cerrado { background: var(--sello-cerrado); color: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(15, 22, 36, .22), inset 0 1.5px 0 rgba(255, 255, 255, .22); }
+[data-bs-theme="dark"] .registro-sello { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16), inset 0 1.5px 0 rgba(255, 255, 255, .22); }
+
+.registro-titulo { margin: 0 0 .4rem; font-size: 1.95rem; font-weight: 600; line-height: 1.25; color: var(--bs-gray-900); text-wrap: balance; }
+.registro-texto { margin: 0 0 1.75rem; font-size: 1.12rem; line-height: 1.5; color: var(--bs-gray-700); text-wrap: pretty; }
+.registro-texto b { font-weight: 600; color: var(--bs-gray-900); overflow-wrap: anywhere; }
+
+.registro-campo { margin-bottom: 1.35rem; }
+.registro-campo .form-label { margin-bottom: .45rem; }
+.registro-campo :is(.form-text, .invalid-feedback) { margin-top: .45rem; }
+.registro-campo .form-text { color: var(--bs-gray-700); }
+.registro-campo .form-text b { font-weight: 600; color: var(--bs-gray-900); overflow-wrap: anywhere; }
+.registro-campo .invalid-feedback .acceso-enlace { color: inherit; }
+.registro-etiqueta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 1rem; }
+.registro-dos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; }
+.registro-opciones { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-inline: -.75rem; }
+.registro-junto .registro-campo { margin-bottom: 0; }
+.registro-junto { margin-bottom: .75rem; }
+.registro-junto > .tramite-check { margin: .2rem -.75rem 0; }
+.registro-elegir { display: grid; gap: .65rem; }
+.registro .tramite-check.con-borde:not(:has(:checked)) { background-color: var(--bs-body-bg); }   /* blancas, como los campos */
+.registro-codigo { padding-block: .7rem; text-align: center; font-size: 1.9rem !important; font-weight: 600; letter-spacing: .22em; text-indent: .22em; font-variant-numeric: tabular-nums; }
+.registro-codigo.is-invalid { padding-inline: 1.5rem; background-image: none; }   /* el signo de error correría los números */
+
+/* Lo que cambia la página sin salir de ella es un botón con la forma de un enlace */
+.registro button.acceso-enlace { margin-block: -.35rem; padding: .35rem 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--acceso-enlace); text-align: inherit; }
+.registro .invalid-feedback button.acceso-enlace { color: inherit; }
+.registro [data-registro-titulo]:focus { outline: 0; }   /* recibe el foco al cambiar de paso, para el lector de pantalla */
+
+.registro-pie { display: grid; gap: .65rem; margin-top: 1.7rem; text-align: center; color: var(--bs-gray-700); font-size: 1.05rem; }
+.registro-pie p { margin: 0; text-wrap: balance; }
+.registro-envio { font-weight: 500; }
+.registro-envio .ti { margin-right: .4rem; font-size: 1.25em; vertical-align: -.15em; }
+.registro-envio.exito { color: #0B6E35; }
+.registro-envio.peligro { color: var(--bs-text-danger); }
+[data-bs-theme="dark"] .registro-envio.exito { color: #3DDC84; }
+.registro-nota { margin: 1.5rem 0 0; text-align: center; color: var(--bs-gray-700); text-wrap: balance; }
+
+/* El botón secundario, blanco con borde, como en las alertas: el gris de Metronic no se ve sobre este fondo */
+.registro .btn.btn-light { --btn-linea: var(--tramite-borde-boton); background-color: var(--bs-body-bg); box-shadow: inset 0 0 0 1px var(--btn-linea) !important; }
+.registro .btn.btn-light:hover:not(.btn-active) { --btn-linea: var(--bs-gray-500); }
+
+@media (max-width: 991.98px) { .acceso-formulario.registro { padding-top: 1.75rem !important; } }   /* en el celular, el botón de continuar entra en la primera vista */

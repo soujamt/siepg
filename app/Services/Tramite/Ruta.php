@@ -27,15 +27,15 @@ final class Ruta
     /** Área que hace el informe para Dirección, después de las revisiones. */
     public const INFORME = Area::COORDINACION;
 
-    /** Etapas, para mostrar el avance: [nombre, quién, ícono]. */
+    /** Etapas, para mostrar el avance: [nombre, quién la hace, ícono]. */
     public const ETAPAS = [
-        ['Solicitud', 'Estudiante', 'file-plus'],
-        ['Recepción', 'Secretaría', 'clipboard-check'],
-        ['Revisión académica', 'Coordinación', 'file-search'],
-        ['Revisión de pagos', 'Contabilidad', 'calculator'],
-        ['Informe', 'Coordinación', 'file-detail'],
-        ['Constancia y firma', 'Secretaría', 'certification'],
-        ['Entrega', 'Secretaría', 'package'],
+        ['Solicitud', 'Estudiante', 'file-text'],
+        ['Recepción', 'Secretaría Académica', 'inbox'],
+        ['Revisión académica', 'Coordinación Académica', 'school'],
+        ['Revisión de pagos', 'Contabilidad', 'receipt'],
+        ['Informe para Dirección', 'Coordinación Académica', 'file-report'],
+        ['Constancia y firma', 'Secretaría Académica', 'signature'],
+        ['Entrega', 'Secretaría Académica', 'package'],
     ];
 
     /** Nombre de la revisión que hace el área: "Revisión académica" o "Revisión de pagos". */
@@ -115,20 +115,53 @@ final class Ruta
         };
     }
 
-    /** En un anulado, la etapa en que estaba: la primera sin fecha. */
-    private static function etapaAlAnular(Expediente $expediente): int
+    /**
+     * El avance en una barra de tantos trozos como etapas (.tramite-segmentos): 'hecho', el de ahora ('actual', 'observado' si
+     * espera al estudiante o 'anulado') y '' en los que faltan.
+     *
+     * @return list<string>
+     */
+    public static function segmentos(Expediente $expediente): array
     {
-        $fechas = [
+        $etapa = self::etapa($expediente);
+        $ahora = match ($expediente->estado) {
+            EstadoExpediente::Observado, EstadoExpediente::ConDeuda => 'observado',
+            EstadoExpediente::Anulado => 'anulado',
+            default => 'actual',
+        };
+
+        return array_map(fn (int $n) => $n < $etapa ? 'hecho' : ($n === $etapa ? $ahora : ''), array_keys(self::ETAPAS));
+    }
+
+    /**
+     * Cuándo se cerró cada etapa; null en las que faltan. Una revisión que ya se hizo conserva la suya aunque el expediente
+     * vuelva a una etapa anterior (Coordinación puede observar al hacer el informe). Usa evaluaciones.area.
+     *
+     * @return list<?\Carbon\CarbonInterface>
+     */
+    public static function fechas(Expediente $expediente): array
+    {
+        $aprobada = function (string $codigo) use ($expediente) {
+            $revision = $expediente->revisionDe($codigo);
+
+            return $revision?->estado === EstadoEvaluacion::Conforme ? $revision->evaluado_at : null;
+        };
+
+        return [
             $expediente->created_at,
             $expediente->recibido_at,
-            $expediente->evaluaciones->first(fn (Evaluacion $e) => $e->area->codigo === Area::COORDINACION && $e->estado === EstadoEvaluacion::Conforme)?->evaluado_at,
-            $expediente->evaluaciones->first(fn (Evaluacion $e) => $e->area->codigo === Area::CONTABILIDAD && $e->estado === EstadoEvaluacion::Conforme)?->evaluado_at,
+            $aprobada(Area::COORDINACION),
+            $aprobada(Area::CONTABILIDAD),
             $expediente->informado_at,
             $expediente->firmado_at,
             $expediente->entregado_at,
         ];
+    }
 
-        $sinFecha = array_search(null, $fechas, true);
+    /** En un anulado, la etapa en que estaba: la primera sin fecha. */
+    private static function etapaAlAnular(Expediente $expediente): int
+    {
+        $sinFecha = array_search(null, self::fechas($expediente), true);
 
         return $sinFecha === false ? count(self::ETAPAS) : $sinFecha;
     }

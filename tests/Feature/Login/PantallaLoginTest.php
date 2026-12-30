@@ -22,7 +22,7 @@ class PantallaLoginTest extends TestCase
     {
         $this->get(route('login'))
             ->assertOk()
-            ->assertSee('Personal de la Escuela')
+            ->assertSee('Ingreso del personal')
             ->assertSee('data-login="personal"', false)
             ->assertSee(route('plataforma.login'));
 
@@ -31,7 +31,8 @@ class PantallaLoginTest extends TestCase
             ->assertSee('Plataforma del Estudiante')
             ->assertSee('data-login="estudiantes"', false)
             ->assertSee(route('login'))
-            ->assertSee(route('posgrado.registro'));
+            ->assertSee(route('tramite.cuenta.nueva'))
+            ->assertSee(route('tramite.cuenta.olvide'));
     }
 
     public function test_los_campos_vacios_se_nombran_como_en_la_pantalla(): void
@@ -57,8 +58,8 @@ class PantallaLoginTest extends TestCase
             ->set('usuario', $estudiante->usuario_estudiante)
             ->set('password', 'otra-cualquiera')
             ->call('ingresar_plataforma')
-            ->assertSee('No pudimos iniciar sesión')
-            ->assertSee('El correo o la contraseña no son correctos.');
+            ->assertSee('El correo o la contraseña no son correctos')
+            ->assertSee('Revisa que la contraseña esté escrita tal cual, con sus mayúsculas.');
 
         $this->assertGuest('plataforma');
     }

@@ -6,6 +6,7 @@ use App\Enums\Tramite\EstadoExpediente;
 use App\Enums\Tramite\SerieCorrelativo;
 use App\Exceptions\Tramite\TramiteException;
 use App\Models\Usuario;
+use App\Services\Tramite\Estudios;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -141,7 +142,7 @@ class Constancia extends Model
             'emitidoPor.trabajador_tipo_trabajador.trabajador',
             'expediente.tipo',
             'expediente.persona',
-            'expediente.admitido.programa_proceso.programa_plan.programa',
+            ...array_map(fn (string $relacion) => "expediente.{$relacion}", Estudios::USA),
         ]);
     }
 }

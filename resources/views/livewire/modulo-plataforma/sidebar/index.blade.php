@@ -44,7 +44,7 @@
                             {{ $usuario->persona->primeros_nombres }}
                         </span>
                         <span class="badge badge-light-danger py-3 d-flex justify-content-center fs-7">
-                            @if ($admitido)
+                            @if ($admitido || !$inscripcion_ultima)
                                 ESTUDIANTE
                             @else
                                 POSTULANTE
@@ -72,6 +72,8 @@
                         <span class="menu-title fw-semibold fs-4">Inicio</span>
                     </a>
                 </div>
+                {{-- quien creo su cuenta solo para sus tramites no paso por un proceso de admision --}}
+                @if ($admitido || $inscripcion_ultima)
                 <div data-kt-menu-trigger="click"
                     class="menu-item menu-accordion {{ request()->routeIs('plataforma.admision') || request()->routeIs('plataforma.expediente') ? 'show active' : '' }}">
                     <span class="menu-link">
@@ -102,6 +104,7 @@
                         </div>
                     </div>
                 </div>
+                @endif
                 <div class="menu-item pt-5">
                     <div class="menu-content">
                         <span class="menu-heading fw-bold text-uppercase fs-5">Menu</span>
@@ -172,9 +175,7 @@
                         </a>
                     </div>
                 @endif
-                @if ($admitido)
-                    @include('tramite.siepg.enlace-estudiante')
-                @endif
+                @include('tramite.siepg.enlace-estudiante')
                 @if ($admitido)
                     {{-- <div class="menu-item">
                         <a class="menu-link {{ request()->routeIs('plataforma.evaluacion-docentes') ? 'active' : '' }}"

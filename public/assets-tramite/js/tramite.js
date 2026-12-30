@@ -3,7 +3,7 @@
  * Se carga después de plugins.bundle.js y scripts.bundle.js de Metronic 8.3.3, y antes de Alpine.
  *
  *   tramite.toast('success', 'Mensaje')        toast de Metronic (toastr)
- *   tramite.confirmar({ texto, confirmar })     SweetAlert2 con estilos de Metronic; devuelve una promesa con true/false
+ *   tramite.confirmar({ titulo, texto, icono })  SweetAlert2 con la forma del módulo; devuelve una promesa con true/false
  *   tramite.modal('id', 'abrir' | 'cerrar')     modales de Bootstrap
  *
  * Desde Livewire 2:
@@ -40,7 +40,7 @@
         newestOnTop: true,
         preventDuplicates: true,
         positionClass: 'toastr-top-right',
-        timeOut: 4000,
+        timeOut: 4500,
         extendedTimeOut: 1500,
         showDuration: 200,
         hideDuration: 200,
@@ -56,16 +56,30 @@
 
     // ---------- Confirmaciones ----------
 
+    // El signo de anular es el mismo de las alertas y de la ruta (x-tramite.signo)
+    var ANULAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.8"/><path d="M6.5 6.5l11 11"/></svg>';
+
+    /**
+     * titulo     qué se va a hacer, en pregunta: «¿Recibir la solicitud?»
+     * texto      qué pasa después
+     * icono      el de lo que se va a hacer (Tabler), el mismo de su botón o de su alerta; «ban» es el signo de anular
+     * confirmar  el texto del botón, con el verbo de la acción
+     * peligro    true si no se puede deshacer: la pregunta va en rojo
+     */
     function confirmar(opciones) {
         if (typeof opciones === 'string') {
             opciones = { texto: opciones };
         }
         opciones = opciones || {};
+        var icono = opciones.icono || 'circle-check';
+        var peligro = !!opciones.peligro;
 
         return Swal.fire({
-            title: opciones.titulo || '',
-            text: opciones.texto || '¿Deseas continuar?',
-            icon: opciones.icono || 'warning',
+            title: opciones.titulo || '¿Continuar?',
+            text: opciones.texto || '',
+            icon: 'question',
+            iconHtml: icono === 'ban' ? ANULAR : '<i class="ti ti-' + icono + '" aria-hidden="true"></i>',
+            showClass: { icon: '' },
             showCancelButton: true,
             buttonsStyling: false,
             reverseButtons: true,
@@ -73,8 +87,9 @@
             confirmButtonText: opciones.confirmar || 'Sí, continuar',
             cancelButtonText: opciones.cancelar || 'Cancelar',
             customClass: {
-                confirmButton: 'btn fw-bold btn-' + (opciones.color || 'primary'),
-                cancelButton: 'btn fw-bold btn-active-light-primary'
+                popup: 'tramite-confirmar' + (peligro ? ' peligro' : ''),
+                confirmButton: 'btn btn-' + (peligro ? 'danger' : 'primary'),
+                cancelButton: 'btn btn-light'
             }
         }).then(function (r) {
             return r.isConfirmed;
@@ -226,9 +241,11 @@
             longhand: ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Setiembre', 'Octubre', 'Noviembre', 'Diciembre']
         },
         firstDayOfWeek: 1,
-        rangeSeparator: ' al ',
+        rangeSeparator: ' – ',
         ordinal: function () { return 'º'; },
-        time_24hr: true
+        time_24hr: true,
+        monthAriaLabel: 'Mes',
+        yearAriaLabel: 'Año'
     };
 
     // ---------- Alpine ----------
@@ -241,6 +258,19 @@
         Alpine.magic('toast', function () {
             return toast;
         });
+
+        // Para comparar su respuesta con la página, Livewire le pide a Alpine que prepare el HTML nuevo. Si una pieza con wire:key se
+        // muda de bloque, ese HTML pasa por la página y se descarta: al limpiarlo, Alpine quería detener efectos que no había creado,
+        // fallaba, y todo lo demás que llegó en esa respuesta se quedaba sin arrancar
+        var prepara = Alpine.clone;
+        Alpine.clone = function (viejo, nuevo) {
+            prepara(viejo, nuevo);
+            Alpine.walk(nuevo, function (pieza) {
+                delete pieza._x_effects;
+                delete pieza._x_cleanups;
+                delete pieza._x_attributeCleanups;
+            });
+        };
 
         // Select2 sincronizado con Livewire ($wire.entangle) o con Alpine (x-model)
         Alpine.data('tramiteSelect', function (opciones) {
@@ -415,12 +445,19 @@
         });
 
         // Rango de fechas con flatpickr. Muestra el rango que tiene Livewire y, al elegir otro, llama a una acción
-        // con las dos fechas (Y-m-d); si el servidor no lo acepta, el calendario vuelve al rango anterior.
-        //   <div wire:ignore x-data="tramiteRangoFechas({ desde: $wire.entangle('desde'), hasta: $wire.entangle('hasta'), accion: 'elegirRango' })">
-        //       <input x-ref="input" type="text" class="form-control form-control-solid" readonly>
+        // con las dos fechas en Y-m-d. Si el servidor no lo acepta, el campo se queda con lo elegido y el error, debajo.
+        //   <div class="tramite-buscar fechas {con-error}">
+        //       <div wire:ignore x-data="tramiteRangoFechas({ desde: $wire.entangle('desde'), hasta: $wire.entangle('hasta'), accion: 'elegirRango' })">
+        //           <input id="…" x-ref="input" type="text" class="form-control" readonly>
+        //       </div>
         //   </div>
         // Para abrirlo desde el servidor: $this->dispatchBrowserEvent('tramite-rango-abrir');
         Alpine.data('tramiteRangoFechas', function (opciones) {
+            var dia = function (texto) {
+                var partes = String(texto).split('-').map(Number);
+                return new Date(partes[0], partes[1] - 1, partes[2]);
+            };
+
             return {
                 desde: opciones.desde,
                 hasta: opciones.hasta,
@@ -428,35 +465,29 @@
 
                 init: function () {
                     var self = this;
+                    var campo = this.$el.closest('.tramite-buscar');
 
                     this.calendario = flatpickr(this.$refs.input, {
                         mode: 'range',
-                        dateFormat: 'Y-m-d',
-                        altInput: true,
-                        altFormat: 'd/m/Y',
+                        dateFormat: 'd/m/Y',
                         disableMobile: true,
                         locale: idiomaFlatpickr,
-                        defaultDate: [this.desde, this.hasta],
+                        defaultDate: [dia(this.desde), dia(this.hasta)],
                         onClose: function (fechas, texto, instancia) {
+                            // Eligió solo una: queda como estaba
                             if (fechas.length !== 2) {
                                 self.sincronizar();
                                 return;
                             }
                             var desde = instancia.formatDate(fechas[0], 'Y-m-d');
                             var hasta = instancia.formatDate(fechas[1], 'Y-m-d');
-                            if (desde === self.desde && hasta === self.hasta) {
+                            // Volver al rango de antes también quita el error del que no sirvió
+                            if (desde === self.desde && hasta === self.hasta && !(campo && campo.classList.contains('con-error'))) {
                                 return;
                             }
-                            self.$wire.call(opciones.accion, desde, hasta).then(function () {
-                                self.sincronizar();
-                            });
+                            self.$wire.call(opciones.accion, desde, hasta);
                         }
                     });
-
-                    // El campo visible es otro input que crea flatpickr: necesita su propio nombre accesible
-                    if (this.calendario.altInput) {
-                        this.calendario.altInput.setAttribute('aria-label', this.$refs.input.getAttribute('aria-label') || 'Fechas');
-                    }
 
                     this.$watch('desde', function () { self.sincronizar(); });
                     this.$watch('hasta', function () { self.sincronizar(); });
@@ -466,7 +497,7 @@
                 },
 
                 sincronizar: function () {
-                    this.calendario.setDate([this.desde, this.hasta], false);
+                    this.calendario.setDate([dia(this.desde), dia(this.hasta)], false);
                 },
 
                 destroy: function () {
@@ -535,21 +566,6 @@
 
     window.addEventListener('modal', function (e) {
         modal(e.detail.id, e.detail.accion);
-    });
-
-    // Pendientes del menú y de la campana tras un paso de Livewire, que no vuelve a pintar el layout.
-    // detail: { bandejas: { recepcion: 2, evaluacion: 0 }, total: 2 }; las claves que no vienen no se tocan.
-    window.addEventListener('tramite-pendientes', function (e) {
-        var datos = e.detail || {};
-        document.querySelectorAll('[data-tramite-pendientes]').forEach(function (elemento) {
-            var clave = elemento.getAttribute('data-tramite-pendientes');
-            var cantidad = clave === 'total' ? datos.total : (datos.bandejas || {})[clave];
-            if (typeof cantidad !== 'number') {
-                return;
-            }
-            (elemento.querySelector('.badge') || elemento).textContent = cantidad;
-            elemento.classList.toggle('d-none', cantidad <= 0);
-        });
     });
 
     // Toast que viene de la sesión (redirecciones)

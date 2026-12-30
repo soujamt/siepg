@@ -2,6 +2,7 @@
 
 namespace App\Models\Tramite;
 
+use App\Enums\Tramite\AccionMovimiento;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Models\Admitido;
 use App\Models\Pago;
@@ -10,7 +11,11 @@ use App\Models\Programa;
 use App\Models\Usuario;
 use App\Models\UsuarioEstudiante;
 use App\Services\Tramite\AreasDelUsuario;
+use App\Services\Tramite\CuentaNueva;
+use App\Services\Tramite\DiasHabiles;
 use App\Services\Tramite\Espera;
+use App\Services\Tramite\Estudios;
+use App\Services\Tramite\Texto;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -26,6 +31,19 @@ use Illuminate\Support\Collection;
  */
 class Expediente extends Model
 {
+    /** Lo que muestran las pantallas de un expediente (componentes x-tramite.expediente.*) y lo que se lee de él. */
+    public const DETALLE = [
+        'tipo.requisitos',
+        'persona',
+        ...Estudios::USA,
+        'pago.concepto_pago',
+        'evaluaciones.area',
+        'documentos.requisito',
+        'movimientos.area',
+        'constancia',
+        'informes.area',
+    ];
+
     protected $table = 'tramite_expediente';
 
     protected $primaryKey = 'id_tramite_expediente';
@@ -37,6 +55,7 @@ class Expediente extends Model
         'id_tramite_tipo',
         'id_persona',
         'id_admitido',
+        'id_tramite_programa_declarado',
         'id_pago',
         'monto',
         'estado',
@@ -92,6 +111,18 @@ class Expediente extends Model
         return $this->belongsTo(Admitido::class, 'id_admitido', 'id_admitido');
     }
 
+    /** El que declaró, en una cuenta nueva: entonces no hay admitido. */
+    public function programaDeclarado(): BelongsTo
+    {
+        return $this->belongsTo(ProgramaDeclarado::class, 'id_tramite_programa_declarado', 'id_tramite_programa_declarado');
+    }
+
+    /** Su programa, su código y cuándo ingresó. Usa Estudios::USA. */
+    public function estudios(): Estudios
+    {
+        return Estudios::de($this);
+    }
+
     public function pago(): BelongsTo
     {
         return $this->belongsTo(Pago::class, 'id_pago', 'id_pago');
@@ -120,6 +151,12 @@ class Expediente extends Model
         return $this->hasMany(Movimiento::class, 'id_tramite_expediente', 'id_tramite_expediente')
             ->orderBy('created_at')
             ->orderBy('id_tramite_movimiento');
+    }
+
+    /** Lo último que pasó: para las bandejas, que dicen si el estudiante acaba de responder. */
+    public function ultimoMovimiento(): HasOne
+    {
+        return $this->hasOne(Movimiento::class, 'id_tramite_expediente', 'id_tramite_expediente')->latestOfMany('id_tramite_movimiento');
     }
 
     /** Informes de Contabilidad y Coordinación, del más antiguo al más reciente. */
@@ -236,21 +273,25 @@ class Expediente extends Model
         ]);
     }
 
-    /** Busca por número de expediente, nombre o documento del estudiante. */
+    /**
+     * Busca por el nombre, el documento o el código del estudiante, por el número de expediente o por el de la constancia. Cada
+     * palabra puede estar en cualquier lugar: SIEPG guarda los apellidos primero y aquí se leen los nombres primero. En el nombre
+     * da igual escribir «Muñoz» o «munoz».
+     */
     public function scopeBuscar(Builder $query, ?string $texto): void
     {
-        $texto = trim((string) $texto);
+        foreach (preg_split('/\s+/u', trim((string) $texto), -1, PREG_SPLIT_NO_EMPTY) as $palabra) {
+            $parecido = '%'.addcslashes($palabra, '%_\\').'%';
 
-        if ($texto === '') {
-            return;
+            $query->where(fn (Builder $q) => $q
+                ->where($query->qualifyColumn('codigo'), 'like', $parecido)
+                ->orWhereHas('persona', fn (Builder $p) => $p
+                    ->whereRaw('nombre_completo COLLATE utf8mb4_unicode_ci LIKE ?', [$parecido])
+                    ->orWhere('numero_documento', 'like', $parecido))
+                ->orWhereHas('admitido', fn (Builder $a) => $a->where('admitido_codigo', 'like', $parecido))
+                ->orWhereHas('programaDeclarado', fn (Builder $p) => $p->where('codigo', 'like', $parecido))
+                ->orWhereHas('constancia', fn (Builder $c) => $c->where('numero', 'like', $parecido)));
         }
-
-        $query->where(function (Builder $query) use ($texto) {
-            $query->where('codigo', 'like', "%{$texto}%")
-                ->orWhereHas('persona', fn (Builder $q) => $q
-                    ->where('nombre_completo', 'like', "%{$texto}%")
-                    ->orWhere('numero_documento', 'like', "%{$texto}%"));
-        });
     }
 
     /**
@@ -272,30 +313,46 @@ class Expediente extends Model
             ->toBase();
     }
 
-    /** Carga lo que muestran las pantallas de detalle (componentes x-tramite.expediente.*). */
     public function cargarDetalle(): static
     {
-        return $this->load([
-            'tipo.requisitos',
-            'persona',
-            'admitido.programa_proceso.programa_plan.programa',
-            'pago.concepto_pago',
-            'evaluaciones.area',
-            'documentos.requisito',
-            'movimientos',
-            'constancia',
-            'informes',
-        ]);
+        return $this->load(self::DETALLE);
     }
 
-    /** Programa del estudiante en este trámite. Usa admitido.programa_proceso.programa_plan.programa. */
+    /** "Ana María Prueba Estudiante": los nombres primero (SIEPG guarda los apellidos primero). Usa persona. */
+    public function nombreEstudiante(): string
+    {
+        return self::nombreDe($this->persona);
+    }
+
+    public static function nombreDe(?Persona $persona): string
+    {
+        $partes = array_filter([$persona?->nombre, $persona?->apellido_paterno, $persona?->apellido_materno], 'filled');
+
+        return Texto::titulo($partes !== [] ? implode(' ', $partes) : $persona?->nombre_completo);
+    }
+
+    /** "Ana María": para decirle por su nombre en una frase. */
+    public function nombreCorto(): string
+    {
+        return Texto::titulo($this->persona?->nombre ?: strtok((string) $this->persona?->nombre_completo, ' '));
+    }
+
+    /** La recogió el mismo estudiante, y no otra persona en su nombre. */
+    public function entregadaAlTitular(): bool
+    {
+        $a = mb_strtolower(trim((string) $this->entregado_a));
+
+        return $a !== '' && in_array($a, [mb_strtolower($this->nombreEstudiante()), mb_strtolower(trim((string) $this->persona?->nombre_completo))], true);
+    }
+
+    /** Programa del estudiante en este trámite. Usa Estudios::USA. */
     public function nombrePrograma(): string
     {
-        return self::formatearPrograma($this->admitido?->programa_proceso?->programa_plan?->programa);
+        return $this->estudios()->nombre();
     }
 
     /**
-     * "MAESTRIA" + "CIENCIAS AGRICOLAS" + mención → "Maestria en Ciencias Agricolas, mención Agricultura Sostenible".
+     * "MAESTRIA" + "CIENCIAS AGRICOLAS" + mención → "Maestría en Ciencias Agrícolas, mención Agricultura Sostenible".
      * SIEPG guarda los nombres en mayúsculas y sin tildes.
      */
     public static function formatearPrograma(?Programa $programa): string
@@ -304,12 +361,25 @@ class Expediente extends Model
             return '—';
         }
 
-        $titulo = fn (?string $texto) => preg_replace_callback('/\b(En|De|Del|La|Las|Los|Y|E)\b/u',
+        $titulo = fn (?string $texto) => preg_replace_callback('/\b(En|De|Del|La|Las|Los|Y|E|Para)\b/u',
             fn (array $m) => mb_strtolower($m[0]), mb_convert_case(mb_strtolower(trim((string) $texto)), MB_CASE_TITLE));
 
         $nombre = ucfirst($titulo("{$programa->programa} en {$programa->subprograma}"));
 
-        return $programa->mencion ? "{$nombre}, mención {$titulo($programa->mencion)}" : $nombre;
+        return Texto::conTildes($programa->mencion ? "{$nombre}, mención {$titulo($programa->mencion)}" : $nombre);
+    }
+
+    /** Área que lo anuló (Secretaría o Administración), según su historial; null si no está anulado. Usa movimientos. */
+    public function areaQueAnulo(): ?Area
+    {
+        return $this->movimientos->firstWhere('accion', AccionMovimiento::Anular)?->area;
+    }
+
+    /** Se anuló porque se cerró la cuenta con que se pidió (CuentaNueva). Usa movimientos. */
+    public function seCerroSuCuenta(): bool
+    {
+        return $this->estado === EstadoExpediente::Anulado
+            && ($this->movimientos->last(fn (Movimiento $m) => $m->accion === AccionMovimiento::Anular)?->datos['cuenta'] ?? null) === 'cerrada';
     }
 
     /** Quién tiene el expediente ahora, para las bandejas: cada estado lo tiene una sola área o el estudiante. */
@@ -325,18 +395,48 @@ class Expediente extends Model
         };
     }
 
-    /** Quién lo tiene, para el personal: "Secretaría Académica", "El estudiante, para corregir", "Finalizado". */
+    /** Quién lo tiene: la oficina o "Estudiante"; null si ya terminó. */
+    public function quienLoTiene(): ?string
+    {
+        return match ($this->estado) {
+            EstadoExpediente::Registrado, EstadoExpediente::PorEmitir, EstadoExpediente::Emitido, EstadoExpediente::Listo => 'Secretaría Académica',
+            EstadoExpediente::RevisionAcademica, EstadoExpediente::EnInforme => 'Coordinación Académica',
+            EstadoExpediente::RevisionPagos => 'Contabilidad',
+            EstadoExpediente::Observado, EstadoExpediente::ConDeuda => 'Estudiante',
+            EstadoExpediente::Entregado, EstadoExpediente::Anulado => null,
+        };
+    }
+
+    /** Lo mismo, para la columna de una bandeja: "Contabilidad", "Estudiante, con deuda", "Ya se entregó". */
     public function loTiene(): string
     {
         return match ($this->estado) {
-            EstadoExpediente::Registrado, EstadoExpediente::PorEmitir, EstadoExpediente::Listo => 'Secretaría Académica',
-            EstadoExpediente::RevisionAcademica, EstadoExpediente::EnInforme => 'Coordinación Académica',
-            EstadoExpediente::RevisionPagos => 'Contabilidad',
-            EstadoExpediente::Observado => 'El estudiante, para corregir',
-            EstadoExpediente::ConDeuda => 'El estudiante, para pagar',
-            EstadoExpediente::Emitido => 'Secretaría · en firma del director',
-            EstadoExpediente::Entregado, EstadoExpediente::Anulado => 'Finalizado',
+            EstadoExpediente::Observado => 'Estudiante, observado',
+            EstadoExpediente::ConDeuda => 'Estudiante, con deuda',
+            EstadoExpediente::Entregado => 'Ya se entregó',
+            EstadoExpediente::Anulado => 'Se anuló',
+            default => $this->quienLoTiene(),
         };
+    }
+
+    /**
+     * En una bandeja, qué tiene de distinto: que hay que comprobar sus datos (CuentaNueva) o lo que acaba de responder el estudiante.
+     * Usa ultimoMovimiento y Estudios::USA.
+     */
+    public function nota(): ?string
+    {
+        $ultimo = $this->ultimoMovimiento;
+        $respondio = match ($ultimo?->accion) {
+            AccionMovimiento::Subsanar => ($ultimo->datos['entregados'] ?? []) !== [] && ($ultimo->datos['requisitos'] ?? []) === []
+                ? 'Avisó que los entregó'
+                : 'Corrigió lo que observaste',
+            AccionMovimiento::AvisarPago => 'Avisó que ya pagó',
+            default => null,
+        };
+        $cuenta = $this->estado === EstadoExpediente::Registrado ? CuentaNueva::de($this) : null;
+        $comprobar = $cuenta ? ($cuenta->esNueva() ? 'Cuenta nueva' : 'Programa por comprobar') : null;
+
+        return $comprobar && $respondio ? $comprobar.' · '.Texto::minuscula($respondio) : $comprobar ?? $respondio;
     }
 
     /**
@@ -364,7 +464,7 @@ class Expediente extends Model
     {
         $fin = $this->entregado_at ?? $this->anulado_at;
 
-        return $fin ? (int) $this->created_at->copy()->startOfDay()->diffInWeekdays($fin->copy()->startOfDay()) : null;
+        return $fin ? DiasHabiles::entre($this->created_at, $fin) : null;
     }
 
     /** Revisión del área en este expediente, si se le derivó. Usa evaluaciones.area. */

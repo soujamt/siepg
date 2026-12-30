@@ -42,34 +42,34 @@ enum EstadoExpediente: string
         };
     }
 
-    /** Color de Metronic para badges: badge-light-{color} */
+    /**
+     * Color de su badge (<x-tramite.estado>): gris mientras sigue su ruta, rojo si espera que el estudiante corrija o pague,
+     * verde cuando ya está firmada y «cerrado», un gris propio, si se anuló.
+     */
     public function color(): string
     {
         return match ($this) {
-            self::Registrado => 'info',
-            self::RevisionAcademica, self::RevisionPagos, self::EnInforme => 'primary',
             self::Observado, self::ConDeuda => 'danger',
-            self::PorEmitir, self::Listo, self::Entregado => 'success',
-            self::Emitido => 'warning',
-            self::Anulado => 'secondary',
+            self::Listo, self::Entregado => 'success',
+            self::Anulado => 'cerrado',
+            default => 'light',
         };
     }
 
-    /** Boxicons, para <x-tramite.icon> */
+    /** Tabler, para <x-tramite.icon> */
     public function icono(): string
     {
         return match ($this) {
-            self::Registrado => 'hourglass',
-            self::RevisionAcademica => 'file-search',
-            self::Observado => 'x-circle',
-            self::RevisionPagos => 'calculator',
-            self::ConDeuda => 'wallet',
-            self::EnInforme => 'file-detail',
-            self::PorEmitir => 'check-circle',
-            self::Emitido => 'pencil',
+            self::Registrado => 'inbox',
+            self::RevisionAcademica, self::RevisionPagos => 'hourglass-high',
+            self::Observado => 'alert-circle',
+            self::ConDeuda => 'cash',
+            self::EnInforme => 'file-text',
+            self::PorEmitir => 'file-certificate',
+            self::Emitido => 'signature',
             self::Listo => 'package',
-            self::Entregado => 'badge-check',
-            self::Anulado => 'minus-circle',
+            self::Entregado => 'circle-check',
+            self::Anulado => 'ban',
         };
     }
 

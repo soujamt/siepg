@@ -62,6 +62,29 @@ class TituloConstancia
         return 'data:image/png;base64,'.base64_encode(self::png($lineas, $fuente));
     }
 
+    /**
+     * Dónde va cada línea en la hoja y cuánto mide, en milímetros, para escribir el título en la página (x-tramite.hoja) sin
+     * generar la imagen: sale de la misma cuenta, la más larga mide 12 cm y las demás se estiran igual.
+     *
+     * @param  list<string>  $lineas
+     * @return list<array{texto: string, centro: float, base: float, ancho: float}>
+     */
+    public static function lineas(array $lineas, string $fuente): array
+    {
+        $anchos = array_map(function (string $linea) use ($fuente) {
+            $caja = self::caja($linea, $fuente);
+
+            return max(1, $caja['derecha'] - $caja['izquierda']);
+        }, $lineas);
+
+        return array_map(fn (string $linea, int $ancho, int $i) => [
+            'texto' => $linea,
+            'centro' => round(self::CENTRO * 10, 2),
+            'base' => round(self::BASES[min($i, count(self::BASES) - 1)] * 10, 2),
+            'ancho' => round(self::ANCHO_LINEA * 10 * $ancho / max($anchos), 1),
+        ], $lineas, $anchos, array_keys($lineas));
+    }
+
     /** @param  list<string>  $lineas */
     public static function png(array $lineas, string $fuente): string
     {

@@ -4,6 +4,7 @@ namespace App\Models\Tramite;
 
 use App\Models\ConceptoPago;
 use App\Services\Tramite\PlantillaConstancia;
+use App\Services\Tramite\Texto;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Model;
@@ -19,7 +20,7 @@ use Illuminate\Support\Str;
  * elige: a un tipo nuevo le toca el primero libre de COLORES.
  *
  * @property-read float|null $costo
- * @property-read string $tono   clase .tono-* de tramite.css
+ * @property-read string $serie   clase de tramite.css con su color en los reportes: .serie-1 a .serie-4, o .serie-otra
  * @property-read string $simbolo ícono, o el de por defecto si no tiene
  */
 class Tipo extends Model
@@ -33,8 +34,27 @@ class Tipo extends Model
     /** El de la quinta constancia en adelante, cuando ya no quedan colores libres. */
     public const COLOR_DE_SOBRA = 'gris';
 
-    /** Íconos que se pueden elegir en el editor (Boxicons Filled). */
-    public const ICONOS = ['certification', 'user-id-card', 'school', 'wallet', 'book-open', 'file-detail', 'badge-check', 'clipboard-check', 'credit-card'];
+    /** Íconos que se pueden elegir en el editor (Tabler) => cómo se llama cada uno. El primero es el que lleva un tipo sin ícono. */
+    public const ICONOS = [
+        'certificate' => 'Certificado',
+        'id' => 'Carné',
+        'school' => 'Birrete',
+        'wallet' => 'Billetera',
+        'book-2' => 'Libro',
+        'file-text' => 'Documento',
+        'rosette-discount-check' => 'Insignia',
+        'clipboard-check' => 'Portapapeles',
+        'credit-card' => 'Tarjeta',
+    ];
+
+    /** Los que se guardaron con el nombre del juego de íconos anterior. */
+    private const ICONOS_ANTERIORES = [
+        'certification' => 'certificate',
+        'user-id-card' => 'id',
+        'book-open' => 'book-2',
+        'file-detail' => 'file-text',
+        'badge-check' => 'rosette-discount-check',
+    ];
 
     protected $table = 'tramite_tipo';
 
@@ -96,14 +116,32 @@ class Tipo extends Model
         return Attribute::get(fn () => $this->conceptoPago ? (float) $this->conceptoPago->concepto_pago_monto : null);
     }
 
-    protected function tono(): Attribute
+    /** "Constancia de egresado": el concepto con el que se paga. */
+    public function nombreDelConcepto(): string
     {
-        return Attribute::get(fn () => 'tono-'.($this->color ?: self::COLOR_DE_SOBRA));
+        return Texto::legible($this->conceptoPago?->concepto_pago);
+    }
+
+    protected function serie(): Attribute
+    {
+        return Attribute::get(fn () => self::serieDe($this->color));
+    }
+
+    /** La clase de un color: 'turquesa' → 'serie-3'. */
+    public static function serieDe(?string $color): string
+    {
+        $lugar = array_search($color, array_values(self::COLORES), true);
+
+        return $lugar === false ? 'serie-otra' : 'serie-'.($lugar + 1);
     }
 
     protected function simbolo(): Attribute
     {
-        return Attribute::get(fn () => in_array($this->icono, self::ICONOS, true) ? $this->icono : self::ICONOS[0]);
+        return Attribute::get(function () {
+            $icono = self::ICONOS_ANTERIORES[$this->icono] ?? $this->icono;
+
+            return isset(self::ICONOS[$icono]) ? $icono : array_key_first(self::ICONOS);
+        });
     }
 
     /** El nombre sin "Constancia de", para los filtros y la leyenda del gráfico: "Constancia de no adeudo" → "No adeudo". */

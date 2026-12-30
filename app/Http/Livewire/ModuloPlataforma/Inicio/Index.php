@@ -14,6 +14,7 @@ use App\Models\Matricula;
 use App\Models\MatriculaCurso;
 use App\Models\NotaMatriculaCurso;
 use App\Models\ProgramaProceso;
+use App\Services\Tramite\EnLaPlataforma;
 
 class Index extends Component
 {
@@ -24,6 +25,11 @@ class Index extends Component
     public function open_modal_encuesta()
     {
         $id_persona = auth('plataforma')->user()->id_persona;
+
+        // la encuesta es sobre el proceso de admision: quien creo su cuenta solo para sus tramites no paso por uno
+        if (EnLaPlataforma::soloTramites(auth('plataforma')->user()->persona)) {
+            return;
+        }
 
         $encuesta = EncuestaDetalle::where('id_persona', $id_persona)->get(); // buscamos si el usuario ya realizo la encuesta
         if($encuesta->count() == 0){

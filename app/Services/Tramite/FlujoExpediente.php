@@ -8,18 +8,20 @@ use App\Enums\Tramite\EstadoEvaluacion;
 use App\Enums\Tramite\EstadoExpediente;
 use App\Enums\Tramite\SerieCorrelativo;
 use App\Events\Tramite\ConstanciaLista;
+use App\Events\Tramite\CuentaCerrada;
 use App\Events\Tramite\ExpedienteAnulado;
 use App\Events\Tramite\ExpedienteConDeuda;
 use App\Events\Tramite\ExpedienteObservado;
 use App\Exceptions\Tramite\TramiteException;
-use App\Models\Admitido;
 use App\Models\Pago;
+use App\Models\Programa;
 use App\Models\Tramite\Area;
 use App\Models\Tramite\Constancia;
 use App\Models\Tramite\Correlativo;
 use App\Models\Tramite\Evaluacion;
 use App\Models\Tramite\Expediente;
 use App\Models\Tramite\Movimiento;
+use App\Models\Tramite\ProgramaDeclarado;
 use App\Models\Tramite\Requisito;
 use App\Models\Tramite\Tipo;
 use App\Models\Usuario;
@@ -39,13 +41,13 @@ use Throwable;
  * Sigue la ruta de Ruta, una etapa tras otra:
  *
  *   Estudiante:    registrar → (observado) subsanar → (con deuda) avisarPago
- *   Secretaría:    recibir u observarRecepcion
+ *   Secretaría:    recibir u observarRecepcion; con una cuenta nueva, también corregirDatos y cerrarCuenta
  *   Coordinación:  aprobar u observar (revisión académica)
  *   Contabilidad:  sinDeuda o conDeuda (revisión de pagos)
  *   Coordinación:  informar (informe para Dirección)
  *   Secretaría:    emitir → firmar → entregar; anular, también Administración
  *
- * Los avisos al estudiante son eventos (ExpedienteObservado, ExpedienteConDeuda, ConstanciaLista, ExpedienteAnulado)
+ * Los avisos al estudiante son eventos (ExpedienteObservado, ExpedienteConDeuda, ConstanciaLista, ExpedienteAnulado, CuentaCerrada)
  * que se despachan justo después de confirmar la transacción del paso. Por eso cada paso maneja su propia
  * transacción y no debe llamarse dentro de otra.
  */
@@ -57,8 +59,13 @@ class FlujoExpediente
     /** pago.pago_verificacion: 2 validado por Contabilidad, 1 por validar, 0 observado. */
     private const PAGO_VALIDADO = 2;
 
+    private const PAGO_POR_VALIDAR = 1;
+
     /** Largo de «para qué trámite la necesitas» (tramite_expediente.finalidad). */
     public const LARGO_FINALIDAD = 150;
+
+    /** Largo del motivo de anulación (tramite_expediente.motivo_anulacion). */
+    public const LARGO_MOTIVO = 500;
 
     /** @var list<Closure> Avisos del paso en curso, que salen si su transacción se confirma. */
     private array $avisos = [];
@@ -85,21 +92,43 @@ class FlujoExpediente
             ->where('id_persona', $estudiante->id_persona)
             ->where('id_concepto_pago', $tipo->id_concepto_pago)
             ->where('pago_verificacion', self::PAGO_VALIDADO)
+            ->where('pago_monto', '>=', $tipo->costo)
             ->whereNotIn('id_pago', Expediente::query()->conPagoVigente()->select('id_pago'))
             ->orderByDesc('pago_fecha')
+            ->orderByDesc('id_pago')
             ->get();
+    }
+
+    /**
+     * Si no tiene ninguno disponible, el último que registró y todavía no puede usar: porque Contabilidad no lo valida o, ya validado,
+     * porque la constancia subió de precio.
+     */
+    public function pagoSinPoderUsar(UsuarioEstudiante $estudiante, Tipo $tipo): ?Pago
+    {
+        if ($tipo->id_concepto_pago === null) {
+            return null;
+        }
+
+        return Pago::query()
+            ->where('id_persona', $estudiante->id_persona)
+            ->where('id_concepto_pago', $tipo->id_concepto_pago)
+            ->whereIn('pago_verificacion', [self::PAGO_POR_VALIDAR, self::PAGO_VALIDADO])
+            ->whereNotIn('id_pago', Expediente::query()->conPagoVigente()->select('id_pago'))
+            ->orderByDesc('id_pago')
+            ->first();
     }
 
     /**
      * El estudiante registra su solicitud con un pago validado y el PDF de cada requisito del tipo.
      *
+     * @param  Estudios  $estudios  el programa del que la pide; si es uno que agrega ahora, se guarda con la solicitud
      * @param  array<string, UploadedFile|null>  $archivos  código del requisito => archivo
      * @param  string|null  $finalidad  para qué trámite pide la constancia («reingreso», «retiro de maestría»), si lo dice
      */
     public function registrar(
         UsuarioEstudiante $estudiante,
         Tipo $tipo,
-        Admitido $admitido,
+        Estudios $estudios,
         Pago $pago,
         array $archivos,
         ?string $comentario = null,
@@ -113,7 +142,7 @@ class FlujoExpediente
             throw new TramiteException('Esta constancia no está disponible por ahora.');
         }
 
-        if ((int) $admitido->id_persona !== (int) $estudiante->id_persona) {
+        if ((int) ($estudios->declarado ?? $estudios->admitido)?->id_persona !== (int) $estudiante->id_persona || $estudios->declarado?->cerrado_at) {
             throw new TramiteException('El programa elegido no corresponde a tu cuenta.');
         }
 
@@ -131,8 +160,10 @@ class FlujoExpediente
                 ->map(fn (Requisito $requisito) => $this->almacen->guardar($carpeta, $requisito, $archivos[$requisito->codigo]))
                 ->map(fn (array $documento) => $documento + ['version' => 1, 'vigente' => true]);
 
-            return DB::transaction(function () use ($estudiante, $tipo, $admitido, $pago, $comentario, $finalidad, $anio, $documentos, $actor) {
+            return DB::transaction(function () use ($estudiante, $tipo, $estudios, $pago, $comentario, $finalidad, $anio, $documentos, $actor) {
                 $this->exigirPagoLibre($pago);
+                // Uno nuevo cada vez: si la transacción se reintenta, el del intento anterior ya no existe
+                $declarado = $estudios->declarado?->exists === false ? ProgramaDeclarado::create($estudios->declarado->getAttributes()) : $estudios->declarado;
 
                 $numero = Correlativo::siguiente(SerieCorrelativo::Expediente, $anio);
                 $expediente = Expediente::create([
@@ -141,7 +172,8 @@ class FlujoExpediente
                     'correlativo' => $numero,
                     'id_tramite_tipo' => $tipo->id_tramite_tipo,
                     'id_persona' => $estudiante->id_persona,
-                    'id_admitido' => $admitido->id_admitido,
+                    'id_admitido' => $estudios->admitido?->id_admitido,
+                    'id_tramite_programa_declarado' => $declarado?->getKey(),
                     'id_pago' => $pago->id_pago,
                     'monto' => $tipo->costo,
                     'estado' => EstadoExpediente::Registrado,
@@ -163,13 +195,14 @@ class FlujoExpediente
     }
 
     /**
-     * El estudiante corrige lo observado con nuevas versiones de los documentos o, si le pidieron documentos en
-     * físico, con un comentario de que los entregó. Vuelve al área que observó:
-     * Secretaría, si lo observó al recibirlo, o Coordinación en la revisión académica.
+     * El estudiante responde lo que le pidieron (Pedido): reemplaza los PDF observados o avisa qué documentos entregó en
+     * físico. Si la oficina no marcó ninguno, basta un archivo o un comentario. Vuelve a quien observó: Secretaría, si lo hizo
+     * al recibirlo, o Coordinación en la revisión académica.
      *
      * @param  array<string, UploadedFile|null>  $archivos  código del requisito => archivo corregido
+     * @param  list<string>  $entregados  códigos de CarpetaDeIngreso::DOCUMENTOS que dice haber entregado
      */
-    public function subsanar(Expediente $expediente, UsuarioEstudiante $estudiante, array $archivos, ?string $comentario = null): Expediente
+    public function subsanar(Expediente $expediente, UsuarioEstudiante $estudiante, array $archivos, ?string $comentario = null, array $entregados = []): Expediente
     {
         $actor = Actor::estudiante($estudiante);
         $archivos = array_filter($archivos);
@@ -177,11 +210,12 @@ class FlujoExpediente
         $this->exigirDueno($expediente, $estudiante);
         $this->exigirEstado($expediente, EstadoExpediente::Observado, 'subsanar');
         $requisitos = $expediente->requisitosPedidos();
+        $pedido = Pedido::pendiente($expediente->loadMissing('movimientos.area', 'evaluaciones.area'));
         $comentario = $this->texto($comentario, 500, 'el comentario');
+        $entregados = array_values(array_intersect(array_keys($pedido?->fisico ?? []), $entregados));
 
-        // Si le pidieron documentos en físico (CarpetaDeIngreso), responde solo con un comentario
-        if ($archivos === [] && $comentario === null) {
-            throw new TramiteException('Adjunta el documento corregido o escribe un comentario.');
+        if ($falta = $this->faltaPorResponder($pedido, $archivos, $entregados, $comentario)) {
+            throw new TramiteException($falta);
         }
 
         $this->validarArchivos($requisitos, $archivos, todos: false);
@@ -194,7 +228,7 @@ class FlujoExpediente
                 $guardados[] = $this->almacen->guardar($carpeta, $requisito, $archivos[$requisito->codigo]);
             }
 
-            return $this->enTransaccion($expediente, function (Expediente $expediente) use ($guardados, $comentario, $actor) {
+            return $this->enTransaccion($expediente, function (Expediente $expediente) use ($guardados, $comentario, $actor, $archivos, $entregados) {
                 $this->exigirEstado($expediente, EstadoExpediente::Observado, 'subsanar');
 
                 foreach ($guardados as $documento) {
@@ -210,11 +244,12 @@ class FlujoExpediente
 
                 $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunRevisiones($expediente));
                 $descripcion = $guardados
-                    ? 'Subsanó la observación: adjuntó '.$this->enumerar(array_column($guardados, 'nombre_original')).'.'
-                    : 'Respondió la observación.';
+                    ? 'Subsanó la observación: adjuntó '.Texto::enumerar(array_column($guardados, 'nombre_original')).'.'
+                    : ($entregados ? 'Avisó que entregó en físico: '.CarpetaDeIngreso::resumen($entregados, $this->programaDe($expediente)).'.' : 'Respondió la observación.');
 
                 $this->movimiento($expediente, $actor, AccionMovimiento::Subsanar, EstadoExpediente::Observado, $nuevo,
-                    $comentario ? "{$descripcion} Comentario: {$comentario}" : $descripcion);
+                    $comentario ? "{$descripcion} Comentario: {$comentario}" : $descripcion,
+                    datos: ['requisitos' => array_keys($archivos), 'entregados' => $entregados, 'comentario' => $comentario]);
             });
         } catch (Throwable $e) {
             $this->almacen->eliminar(array_column($guardados, 'ruta'));
@@ -243,13 +278,16 @@ class FlujoExpediente
 
             $descripcion = 'Avisó que ya pagó su deuda. Contabilidad volverá a revisar sus pagos.';
             $this->movimiento($expediente, $actor, AccionMovimiento::AvisarPago, EstadoExpediente::ConDeuda, $nuevo,
-                $comentario ? "{$descripcion} Comentario: {$comentario}" : $descripcion);
+                $comentario ? "{$descripcion} Comentario: {$comentario}" : $descripcion, datos: ['comentario' => $comentario]);
         });
     }
 
     /* ------------------------------------------------------------------ Secretaría */
 
-    /** Secretaría recibe el expediente y el sistema lo envía a la primera revisión de la ruta. */
+    /**
+     * Secretaría recibe el expediente y el sistema lo envía a la primera revisión de la ruta. Con la primera solicitud de una cuenta nueva
+     * confirma, además, que sus datos son los de su récord (CuentaNueva): sin su programa o su código no se puede.
+     */
     public function recibir(Expediente $expediente, Usuario $usuario): Expediente
     {
         $secretaria = $this->exigirArea($usuario, Area::SECRETARIA);
@@ -257,6 +295,7 @@ class FlujoExpediente
 
         return $this->enTransaccion($expediente, function (Expediente $expediente) use ($secretaria, $usuario, $actor) {
             $this->exigirEstado($expediente, EstadoExpediente::Registrado, 'recibir');
+            $confirmo = $this->confirmarDatos($expediente, $usuario);
 
             $areas = $this->areasDeLaRuta();
             foreach ($areas as $area) {
@@ -273,26 +312,86 @@ class FlujoExpediente
             $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunRevisiones($expediente));
 
             $this->movimiento($expediente, $actor, AccionMovimiento::Recibir, EstadoExpediente::Registrado, $nuevo,
-                'Recibió la solicitud y la envió a '.$expediente->enManosDe().' para la '.$this->siguiente($nuevo).'.',
-                $secretaria);
+                'Recibió la solicitud'.['cuenta' => ', confirmó los datos de su cuenta nueva', 'programa' => ', confirmó el programa que agregó', '' => ''][$confirmo ?? '']
+                    .' y la envió a '.$expediente->enManosDe().' para la '.$this->siguiente($nuevo).'.',
+                $secretaria, $confirmo ? ['confirmo' => $confirmo] : null);
         });
     }
 
-    /** Secretaría observa el expediente antes de recibirlo, por ejemplo por un documento ilegible. */
-    public function observarRecepcion(Expediente $expediente, Usuario $usuario, string $observacion): Expediente
+    /**
+     * Secretaría deja los datos de una cuenta nueva como están en el récord, antes de recibir la solicitud. El historial guarda lo que
+     * decía antes; si no cambió nada, no queda ninguna línea.
+     *
+     * @param  array<string, mixed>  $datos  los de CuentaNueva::datos que se pueden corregir
+     */
+    public function corregirDatos(Expediente $expediente, Usuario $usuario, array $datos): Expediente
+    {
+        $secretaria = $this->exigirArea($usuario, Area::SECRETARIA);
+        $actor = Actor::personal($usuario);
+
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($secretaria, $usuario, $actor, $datos) {
+            $this->exigirEstado($expediente, EstadoExpediente::Registrado, 'corregir los datos de');
+            $cuenta = CuentaNueva::de($expediente) ?? throw new TramiteException('Sus datos ya se comprobaron. Si hay que cambiarlos, lo hace Administración en SIEPG.');
+            $de = $cuenta->esNueva() ? 'cuenta' : 'programa';
+
+            if ($cambio = $cuenta->corregir($datos, $usuario)) {
+                $this->movimiento($expediente, $actor, AccionMovimiento::CorregirDatos, EstadoExpediente::Registrado, EstadoExpediente::Registrado,
+                    'Corrigió los datos '.($de === 'cuenta' ? 'de su cuenta' : 'del programa que agregó').": {$cambio['que']}.", $secretaria, ['de' => $de] + $cambio);
+            }
+        });
+    }
+
+    /**
+     * Secretaría cierra una cuenta nueva que nadie ha comprobado, porque el récord es de otra persona: ya no se puede ingresar con ella, su
+     * documento queda libre para su titular y todas sus solicitudes abiertas se anulan. Le llega un solo correo, con el motivo.
+     */
+    public function cerrarCuenta(Expediente $expediente, Usuario $usuario, string $motivo): Expediente
+    {
+        $secretaria = $this->exigirArea($usuario, Area::SECRETARIA);
+        $actor = Actor::personal($usuario);
+        $motivo = $this->texto($motivo, self::LARGO_MOTIVO, 'el motivo', requerido: true);
+
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($secretaria, $usuario, $actor, $motivo) {
+            $this->exigirEstado($expediente, [EstadoExpediente::Registrado, EstadoExpediente::Observado], 'cerrar la cuenta desde');
+            $solicitudes = Expediente::query()->where('id_persona', $expediente->id_persona)->enEstado(EstadoExpediente::abiertos())->lockForUpdate()->get();
+            $cuenta = CuentaNueva::de($expediente);
+
+            if ($cuenta === null || ! $cuenta->esNueva()) {
+                throw new TramiteException('Esta cuenta ya se comprobó: no se puede cerrar desde aquí.');
+            }
+
+            foreach ($solicitudes as $solicitud) {
+                [$anterior, $nuevo] = $this->dejarAnulado($solicitud, $usuario, $motivo);
+                $this->movimiento($solicitud, $actor, AccionMovimiento::Anular, $anterior, $nuevo, "Cerró la cuenta y anuló la solicitud. Motivo: {$motivo}", $secretaria,
+                    ['cuenta' => 'cerrada', 'solicitudes' => $solicitudes->count()]);
+            }
+
+            $cuenta->cerrar($usuario, $motivo);
+            $this->alConfirmar(fn () => CuentaCerrada::dispatch($expediente->refresh(), $secretaria, $motivo, $solicitudes->pluck('codigo')->sort()->values()->all()));
+        });
+    }
+
+    /**
+     * Secretaría observa el expediente antes de recibirlo, por ejemplo por un documento ilegible.
+     *
+     * @param  list<string>  $requisitos  códigos de los documentos con el problema: son los únicos que tendrá que reemplazar
+     */
+    public function observarRecepcion(Expediente $expediente, Usuario $usuario, string $observacion, array $requisitos = []): Expediente
     {
         $secretaria = $this->exigirArea($usuario, Area::SECRETARIA);
         $actor = Actor::personal($usuario);
         $observacion = $this->texto($observacion, 1000, 'la observación', requerido: true);
+        $requisitos = $this->marcados($expediente, $requisitos);
 
-        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($secretaria, $usuario, $actor, $observacion) {
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($secretaria, $usuario, $actor, $observacion, $requisitos) {
             $this->exigirEstado($expediente, EstadoExpediente::Registrado, 'observar');
 
             $this->registrarObservacion($expediente, $secretaria, $usuario, $observacion);
             $nuevo = $this->cambiarEstado($expediente, EstadoExpediente::Observado);
 
             $this->movimiento($expediente, $actor, AccionMovimiento::Observar, EstadoExpediente::Registrado, $nuevo,
-                "{$secretaria->nombre} observó al recibir: {$observacion}", $secretaria);
+                "{$secretaria->nombre} observó al recibir: {$observacion}", $secretaria,
+                ['texto' => $observacion, 'requisitos' => $requisitos, 'fisico' => []]);
             $this->alConfirmar(fn () => ExpedienteObservado::dispatch($expediente, $secretaria, $observacion));
         });
     }
@@ -332,7 +431,7 @@ class FlujoExpediente
             $nuevo = $this->cambiarEstado($expediente, EstadoExpediente::Emitido);
 
             $this->movimiento($expediente, $actor, AccionMovimiento::Emitir, EstadoExpediente::PorEmitir, $nuevo,
-                "Generó la constancia N° {$constancia->numero}.", $secretaria);
+                "Generó la constancia N° {$constancia->numero}.", $secretaria, ['numero' => $constancia->numero]);
         });
     }
 
@@ -355,7 +454,11 @@ class FlujoExpediente
         });
     }
 
-    /** Secretaría entrega la constancia al estudiante o a quien él autorizó. */
+    /**
+     * Secretaría entrega la constancia al estudiante o a otra persona, que deja su nombre y su documento.
+     *
+     * @param  string  $entregadoA  "Ana María Prueba Estudiante" o, si es otra persona, "José Prueba Ríos · DNI 40000001"
+     */
     public function entregar(Expediente $expediente, Usuario $usuario, string $entregadoA): Expediente
     {
         $secretaria = $this->exigirArea($usuario, Area::SECRETARIA);
@@ -371,31 +474,28 @@ class FlujoExpediente
             $nuevo = $this->cambiarEstado($expediente, EstadoExpediente::Entregado);
 
             $this->movimiento($expediente, $actor, AccionMovimiento::Entregar, EstadoExpediente::Listo, $nuevo,
-                "Entregó la constancia a {$entregadoA}. Expediente finalizado.", $secretaria);
+                "Entregó la constancia a {$entregadoA}. Expediente finalizado.", $secretaria, ['a' => $entregadoA]);
         });
     }
 
     /**
      * Secretaría o un administrador anula un expediente abierto, con motivo. Su pago queda libre para otra
-     * solicitud del estudiante; el expediente lo conserva en id_pago para el historial.
+     * solicitud de la misma constancia (o de una que se cobre con el mismo concepto: ver validarPago);
+     * el expediente lo conserva en id_pago para el historial.
      */
     public function anular(Expediente $expediente, Usuario $usuario, string $motivo): Expediente
     {
         $area = $this->exigirAlgunaArea($usuario, [Area::SECRETARIA, Area::ADMINISTRACION]);
         $actor = Actor::personal($usuario);
-        $motivo = $this->texto($motivo, 500, 'el motivo', requerido: true);
+        $motivo = $this->texto($motivo, self::LARGO_MOTIVO, 'el motivo', requerido: true);
 
         return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor, $motivo) {
             $this->exigirEstado($expediente, EstadoExpediente::abiertos(), 'anular');
 
-            $anterior = $expediente->estado;
-            $expediente->anulado_at = now();
-            $expediente->anulado_por = $usuario->id_usuario;
-            $expediente->motivo_anulacion = $motivo;
-            $nuevo = $this->cambiarEstado($expediente, EstadoExpediente::Anulado);
+            [$anterior, $nuevo] = $this->dejarAnulado($expediente, $usuario, $motivo);
 
             $this->movimiento($expediente, $actor, AccionMovimiento::Anular, $anterior, $nuevo, "Anuló el expediente. Motivo: {$motivo}", $area);
-            $this->alConfirmar(fn () => ExpedienteAnulado::dispatch($expediente, $motivo));
+            $this->alConfirmar(fn () => ExpedienteAnulado::dispatch($expediente, $area, $motivo));
         });
     }
 
@@ -419,37 +519,38 @@ class FlujoExpediente
     }
 
     /**
-     * Coordinación observa en la revisión académica: el estudiante corrige y vuelve a Coordinación. Puede pedirle
-     * documentos de su carpeta de ingreso (CarpetaDeIngreso), que trae en físico; entonces el texto es opcional.
+     * Coordinación observa en la revisión académica, o al hacer el informe si entonces ve que falta algo: el estudiante corrige y
+     * vuelve a la revisión académica (la de pagos, si ya se hizo, no se repite). Puede pedirle documentos de su carpeta de
+     * ingreso (CarpetaDeIngreso), que trae en físico; entonces el texto es opcional.
      *
      * @param  list<string>  $documentosDeIngreso  códigos de CarpetaDeIngreso::DOCUMENTOS
+     * @param  list<string>  $requisitos  códigos de los documentos con el problema: son los únicos que tendrá que reemplazar
      */
-    public function observar(Expediente $expediente, Usuario $usuario, string $observacion, array $documentosDeIngreso = []): Expediente
+    public function observar(Expediente $expediente, Usuario $usuario, string $observacion, array $documentosDeIngreso = [], array $requisitos = []): Expediente
     {
         $area = $this->exigirArea($usuario, Area::COORDINACION);
         $actor = Actor::personal($usuario);
+        $documentosDeIngreso = array_values(array_unique($documentosDeIngreso));
         $texto = $this->texto($observacion, 1000, 'la observación', requerido: $documentosDeIngreso === []);
-        $programa = $expediente->admitido?->programa_proceso?->programa_plan?->programa;
-        $observacion = CarpetaDeIngreso::observacion($texto, array_values(array_unique($documentosDeIngreso)), $programa);
+        $programa = $this->programaDe($expediente);
+        $observacion = CarpetaDeIngreso::observacion($texto, $documentosDeIngreso, $programa);
         $faltan = CarpetaDeIngreso::resumen($documentosDeIngreso, $programa);
-        $historial = 'Observó en la revisión académica'.($texto !== null ? ": {$texto}" : '.')
-            .($faltan !== '' ? (preg_match('/[.!?]$/u', $texto ?? '.') ? '' : '.')." Pidió traer en físico: {$faltan}." : '');
+        $datos = ['texto' => $texto, 'requisitos' => $this->marcados($expediente, $requisitos), 'fisico' => $documentosDeIngreso];
 
-        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor, $observacion, $historial) {
-            $this->revisionEnTurno($expediente, $area, EstadoExpediente::RevisionAcademica, 'observar');
+        return $this->enTransaccion($expediente, function (Expediente $expediente) use ($area, $usuario, $actor, $observacion, $texto, $faltan, $datos) {
+            $anterior = $expediente->estado;
+            $this->revisionEnTurno($expediente, $area, [EstadoExpediente::RevisionAcademica, EstadoExpediente::EnInforme], 'observar');
 
             $this->registrarObservacion($expediente, $area, $usuario, $observacion);
             $nuevo = $this->cambiarEstado($expediente, EstadoExpediente::Observado);
+            $historial = ($anterior === EstadoExpediente::EnInforme ? 'Observó al hacer el informe' : 'Observó en la revisión académica').($texto !== null ? ": {$texto}" : '.')
+                .($faltan !== '' ? (preg_match('/[.!?]$/u', $texto ?? '.') ? '' : '.')." Pidió traer en físico: {$faltan}." : '');
 
-            $this->movimiento($expediente, $actor, AccionMovimiento::Observar, EstadoExpediente::RevisionAcademica, $nuevo, $historial, $area);
+            $this->movimiento($expediente, $actor, AccionMovimiento::Observar, $anterior, $nuevo, $historial, $area, $datos);
             $this->alConfirmar(fn () => ExpedienteObservado::dispatch($expediente, $area, $observacion));
         });
     }
 
-    /**
-     * Contabilidad revisó los pagos y el estudiante no tiene deuda: pasa a Coordinación para el informe.
-     * También sirve cuando tenía deuda y Contabilidad ya validó su pago.
-     */
     /**
      * Contabilidad verificó que no tiene deuda (o que ya la pagó): genera el informe de no adeudo y pasa a
      * Coordinación para el informe para Dirección.
@@ -471,7 +572,7 @@ class FlujoExpediente
 
             $this->movimiento($expediente, $actor, AccionMovimiento::SinDeuda, $anterior, $nuevo,
                 ($anterior === EstadoExpediente::ConDeuda ? 'Verificó que el estudiante regularizó su deuda.' : 'Verificó los pagos: no tiene deuda.')
-                ." Generó el Informe de no adeudo Nº {$generado->numero} y pasó a ".$expediente->enManosDe().' para el informe.', $area);
+                ." Generó el Informe de no adeudo Nº {$generado->numero} y pasó a ".$expediente->enManosDe().' para el informe.', $area, ['informe' => $generado->numero]);
             $this->alConfirmar(fn () => rescue(fn () => $this->informes->guardarPdf($generado))); // si falla, se arma al abrirlo
         });
     }
@@ -498,7 +599,8 @@ class FlujoExpediente
             $nuevo = $this->cambiarEstado($expediente, EstadoExpediente::ConDeuda);
 
             $this->movimiento($expediente, $actor, AccionMovimiento::ConDeuda, EstadoExpediente::RevisionPagos, $nuevo,
-                sprintf('Verificó los pagos: tiene un saldo pendiente de S/ %s. %s Generó el Informe de deuda Nº %s.', number_format($monto, 2), $detalle, $generado->numero), $area);
+                sprintf('Verificó los pagos: tiene un saldo pendiente de S/ %s. %s Generó el Informe de deuda Nº %s.', number_format($monto, 2), $detalle, $generado->numero), $area,
+                ['monto' => $monto, 'informe' => $generado->numero]);
             $this->alConfirmar(fn () => rescue(fn () => $this->informes->guardarPdf($generado))); // si falla, se arma al abrirlo
             $this->alConfirmar(fn () => ExpedienteConDeuda::dispatch($expediente, $monto, $detalle));
         });
@@ -524,7 +626,7 @@ class FlujoExpediente
             $nuevo = $this->cambiarEstado($expediente, $this->estadoSegunRevisiones($expediente));
 
             $this->movimiento($expediente, $actor, AccionMovimiento::Informar, EstadoExpediente::EnInforme, $nuevo,
-                "Generó el Informe para Dirección Nº {$generado->numero} y lo envió a Secretaría para emitir la constancia.", $area);
+                "Generó el Informe para Dirección Nº {$generado->numero} y lo envió a Secretaría para emitir la constancia.", $area, ['informe' => $generado->numero]);
             $this->alConfirmar(fn () => rescue(fn () => $this->informes->guardarPdf($generado))); // si falla, se arma al abrirlo
         });
     }
@@ -585,7 +687,7 @@ class FlujoExpediente
             $faltan = $requisitos->reject(fn (Requisito $requisito) => isset($archivos[$requisito->codigo]));
 
             if ($faltan->isNotEmpty()) {
-                throw new TramiteException('Falta adjuntar: '.$this->enumerar($faltan->pluck('nombre')->all()).'.');
+                throw new TramiteException('Falta adjuntar: '.Texto::enumerar($faltan->pluck('nombre')->all()).'.');
             }
         }
 
@@ -594,6 +696,37 @@ class FlujoExpediente
                 $this->almacen->validar($requisito, $archivos[$requisito->codigo]);
             }
         }
+    }
+
+    /**
+     * Los documentos que la oficina marcó al observar, en el orden de la constancia.
+     *
+     * @param  list<string>  $codigos
+     * @return list<string>
+     */
+    private function marcados(Expediente $expediente, array $codigos): array
+    {
+        $pedidos = $expediente->requisitosPedidos()->pluck('codigo')->all();
+
+        if (array_diff($codigos, $pedidos) !== []) {
+            throw new TramiteException('Hay documentos marcados que no son de esta solicitud.');
+        }
+
+        return array_values(array_intersect($pedidos, $codigos));
+    }
+
+    /** Lo que falta para responder lo que le pidieron, dicho al estudiante; null si está completo. */
+    private function faltaPorResponder(?Pedido $pedido, array $archivos, array $entregados, ?string $comentario): ?string
+    {
+        $sinReemplazar = $pedido?->requisitos->reject(fn (Requisito $requisito) => isset($archivos[$requisito->codigo])) ?? collect();
+
+        return match (true) {
+            $sinReemplazar->isNotEmpty() => 'Adjunta '.Texto::enumerar($sinReemplazar->map(fn (Requisito $r) => Texto::conArticulo($r->nombre)))
+                .' corregid'.Texto::terminacion($sinReemplazar->pluck('nombre')->all()).'.',
+            ($pedido?->fisico ?? []) !== [] && $entregados === [] => 'Marca los documentos que ya entregaste.',
+            $archivos === [] && $entregados === [] && $comentario === null => 'Adjunta el documento corregido o escribe un comentario.',
+            default => null,
+        };
     }
 
     private function exigirArea(Usuario $usuario, string $codigo): Area
@@ -611,7 +744,7 @@ class FlujoExpediente
                 ->sortBy(fn (Area $area) => array_search($area->codigo, $codigos, true))
                 ->pluck('nombre')->all();
 
-            throw new TramiteException('Esta acción le corresponde a '.$this->enumerar($nombres, 'o').'.');
+            throw new TramiteException('Esta acción le corresponde a '.Texto::enumerar($nombres, 'o').'.');
         }
 
         return $area;
@@ -714,6 +847,40 @@ class FlujoExpediente
         return $nuevo;
     }
 
+    /** @return array{0: EstadoExpediente, 1: EstadoExpediente} el estado que tenía y el nuevo */
+    private function dejarAnulado(Expediente $expediente, Usuario $usuario, string $motivo): array
+    {
+        $anterior = $expediente->estado;
+        $expediente->anulado_at = now();
+        $expediente->anulado_por = $usuario->id_usuario;
+        $expediente->motivo_anulacion = $motivo;
+
+        return [$anterior, $this->cambiarEstado($expediente, EstadoExpediente::Anulado)];
+    }
+
+    /**
+     * Lo que declaró al crear su cuenta, o el programa que agregó, queda comprobado con esta solicitud.
+     *
+     * @return string|null  'cuenta' o 'programa', según lo que se confirmó; null si no había nada que confirmar
+     */
+    private function confirmarDatos(Expediente $expediente, Usuario $usuario): ?string
+    {
+        $cuenta = CuentaNueva::de($expediente);
+
+        if ($cuenta === null) {
+            return null;
+        }
+
+        if ($falta = $cuenta->falta()) {
+            throw new TramiteException((count($falta) > 1 ? 'Faltan ' : 'Falta ').$cuenta->loQueFalta().': complétal'.(count($falta) > 1 ? 'os' : 'o').' antes de recibir la solicitud.');
+        }
+
+        $confirmo = $cuenta->esNueva() ? 'cuenta' : 'programa';
+        $cuenta->declarado->update(['comprobado_at' => now(), 'comprobado_por' => $usuario->id_usuario]);
+
+        return $confirmo;
+    }
+
     private function registrarObservacion(Expediente $expediente, Area $area, Usuario $usuario, string $observacion): void
     {
         $evaluacion = $expediente->evaluaciones()->firstOrNew(['id_tramite_area' => $area->id_tramite_area]);
@@ -740,6 +907,7 @@ class FlujoExpediente
         ?EstadoExpediente $nuevo,
         string $descripcion,
         ?Area $area = null,
+        ?array $datos = null,
     ): Movimiento {
         return Movimiento::create([
             'id_tramite_expediente' => $expediente->id_tramite_expediente,
@@ -748,6 +916,7 @@ class FlujoExpediente
             'estado_nuevo' => $nuevo,
             'id_tramite_area' => $area?->id_tramite_area,
             'descripcion' => $descripcion,
+            'datos' => $datos,
         ] + $actor->columnasMovimiento());
     }
 
@@ -757,6 +926,11 @@ class FlujoExpediente
         $this->avisos[] = $aviso;
     }
 
+    private function programaDe(Expediente $expediente): ?Programa
+    {
+        return $expediente->estudios()->programa;
+    }
+
     private function carpetaDe(Expediente $expediente): string
     {
         $ruta = $expediente->documentos()->value('ruta');
@@ -764,7 +938,6 @@ class FlujoExpediente
         return $ruta !== null ? dirname($ruta) : $this->almacen->nuevaCarpeta($expediente->anio);
     }
 
-    /** Recorta el texto, lo deja en null si está vacío y valida que sea obligatorio o que no pase del máximo. */
     /**
      * «Para el trámite de reingreso.» → «reingreso»: lo que sigue a «para continuar con su trámite de» en el informe.
      * Quita lo que el estudiante escriba de más al inicio y el punto final, y junta los espacios.
@@ -777,6 +950,7 @@ class FlujoExpediente
         return mb_strtoupper(mb_substr($finalidad, 0, 1)).rtrim(mb_substr($finalidad, 1), ' .;,');
     }
 
+    /** Recorta el texto, lo deja en null si está vacío y valida que sea obligatorio o que no pase del máximo. */
     private function texto(?string $valor, int $maximo, string $campo, bool $requerido = false): ?string
     {
         $valor = trim((string) $valor);
@@ -794,14 +968,5 @@ class FlujoExpediente
         }
 
         return $valor;
-    }
-
-    /** ["A"] → "A"; ["A", "B"] → "A y B"; ["A", "B", "C"] → "A, B y C". */
-    private function enumerar(array $elementos, string $conjuncion = 'y'): string
-    {
-        $elementos = array_values($elementos);
-        $ultimo = array_pop($elementos);
-
-        return $elementos === [] ? (string) $ultimo : implode(', ', $elementos)." {$conjuncion} {$ultimo}";
     }
 }

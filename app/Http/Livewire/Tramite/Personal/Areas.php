@@ -9,11 +9,9 @@ use App\Models\Tramite\Area;
 use App\Models\Tramite\Constancia;
 use App\Models\Tramite\Firma;
 use App\Models\Usuario;
-use App\Services\Tramite\Actor;
+use App\Services\Tramite\Equipo;
 use App\Services\Tramite\Informes;
-use App\Services\Tramite\Texto;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Livewire\Component;
@@ -22,33 +20,29 @@ use Livewire\Component;
  * Personal de cada área del trámite, solo para Administración (gate tramite.administrar).
  *
  * Un usuario pertenece a un área de dos maneras (Area::scopeDelUsuario):
- *   - asignado aquí, en tramite_area_usuario, con un cargo opcional: así entran Coordinación y quien no es
- *     administrativo de SIEPG. Se agrega en otra página (AgregarPersona);
- *   - por su área administrativa de SIEPG (Contabilidad, Secretaría, Soporte informático): esos se cambian en
- *     Gestión de trabajadores; aquí solo se les puede registrar un cargo.
- * Quitar a alguien borra su asignación; si además pertenece por SIEPG, sigue en el área sin cargo.
+ *   - asignado aquí, en tramite_area_usuario, con un cargo opcional: así entran Coordinación y quien no es administrativo de SIEPG. Se
+ *     agrega en otra página (AgregarPersona) y se quita en esta;
+ *   - por su área administrativa de SIEPG (Contabilidad, Secretaría, Soporte informático): se cambia en Gestión de trabajadores. Aquí
+ *     solo se le registra un cargo, que no lo asigna (por_siepg).
  *
- * Las áreas que evalúan tienen un responsable, que firma los informes del área aunque los genere otra persona.
- * Se elige al editar a alguien del área; su firma se carga en la página de la firma (Firma).
+ * Las áreas que evalúan tienen un responsable, que firma los informes del área aunque los genere otra persona. Se elige al editar a
+ * alguien del área; su firma se carga en su página (SubirFirma).
  *
- * En la tarjeta de Dirección se registran el director, a quien van los informes, y el nombre del año (Ajuste).
- * En las de Contabilidad y Coordinación, con qué número sigue su informe este año: así continúan la numeración que
- * llevaban en Word.
+ * También se registran aquí el director, a quien van los informes, y el nombre del año (Ajuste), y con qué número sigue la próxima
+ * constancia o el próximo informe de cada área: así continúan la numeración que llevaban en Word.
+ *
+ * Todo se cambia en su mismo sitio, una cosa a la vez ($editando).
  */
 class Areas extends Component
 {
     use AuthorizesRequests;
 
-    private const TIPO_DOCENTE = 1;
+    /** Secretaría numera las constancias; Contabilidad y Coordinación, sus informes. */
+    private const NUMERAN = [Area::SECRETARIA, Area::CONTABILIDAD, Area::COORDINACION];
 
-    /** Áreas que numeran sus documentos: Secretaría, las constancias; Contabilidad y Coordinación, sus informes. */
-    private const AREAS_CON_NUMERACION = [Area::SECRETARIA, Area::CONTABILIDAD, Area::COORDINACION];
+    /** Lo que se está cambiando: 'persona', 'numero' o 'direccion'. */
+    public string $editando = '';
 
-    private const TIPO_COORDINADOR = 2;
-
-    private const TIPO_ADMINISTRATIVO = 3;
-
-    /** Área y persona que se editan en el modal. */
     public ?int $idArea = null;
 
     public ?int $idUsuario = null;
@@ -57,17 +51,13 @@ class Areas extends Component
 
     public bool $responsable = false;
 
-    /** Dirección y nombre del año, en el modal de Dirección. */
+    public string $siguienteNumero = '';
+
     public string $directorNombre = '';
 
     public string $directorCargo = '';
 
     public string $nombreAnio = '';
-
-    /** Área cuyo siguiente número (de constancia o de informe) se cambia, y ese número, en el modal de numeración. */
-    public ?int $idAreaNumeracion = null;
-
-    public string $siguienteNumero = '';
 
     public function mount(): void
     {
@@ -79,18 +69,21 @@ class Areas extends Component
         $this->authorize('tramite.administrar');
     }
 
-    /** Cargo y responsable de alguien del área: el cargo asignado, o uno nuevo si hasta ahora pertenecía solo por SIEPG. */
+    /* ------------------------------------------------------------------ Una persona del área */
+
+    /** Su cargo y, donde se firman informes, si es responsable. */
     public function editar(int $idArea, int $idUsuario): void
     {
         $area = Area::query()->activas()->findOrFail($idArea);
         $usuario = Usuario::query()->findOrFail($idUsuario);
 
-        $this->limpiarFormulario();
+        $this->limpiar();
+        $this->editando = 'persona';
         $this->idArea = $area->id_tramite_area;
         $this->idUsuario = $usuario->id_usuario;
         $this->cargo = (string) $area->usuarios()->where('usuario.id_usuario', $usuario->id_usuario)->value('cargo');
         $this->responsable = (int) $area->id_usuario_responsable === (int) $usuario->id_usuario;
-        $this->dispatchBrowserEvent('modal', ['id' => 'modalPersonal', 'accion' => 'abrir']);
+        $this->enfocar("cargo-{$area->id_tramite_area}-{$usuario->id_usuario}");
     }
 
     public function guardar(): void
@@ -101,9 +94,11 @@ class Areas extends Component
 
         $this->validate(['cargo' => ['nullable', 'string', 'max:150']], [], ['cargo' => 'cargo']);
 
+        $nombre = Equipo::nombre($usuario);
+
         if (! $area->tieneUsuario($usuario)) {
-            $this->dispatchBrowserEvent('modal', ['id' => 'modalPersonal', 'accion' => 'cerrar']);
-            $this->dispatchBrowserEvent('toast', ['tipo' => 'warning', 'mensaje' => self::nombre($usuario)." ya no forma parte de {$area->nombre}."]);
+            $this->limpiar();
+            $this->avisar('warning', "{$nombre} ya no pertenece a {$area->nombre}.");
 
             return;
         }
@@ -113,113 +108,44 @@ class Areas extends Component
         // Con el área bloqueada, dos administradores que guardan a la vez no se pisan
         $ahoraResponsable = DB::transaction(function () use ($area, $usuario, $cargo) {
             $area = Area::query()->whereKey($area->getKey())->lockForUpdate()->first();
-            $asignado = $area->usuarios()->where('usuario.id_usuario', $usuario->id_usuario)->exists();
+            $registrado = $area->usuarios()->where('usuario.id_usuario', $usuario->id_usuario)->first();
 
-            $asignado
-                ? $area->usuarios()->updateExistingPivot($usuario->id_usuario, ['cargo' => $cargo])
-                : $area->usuarios()->attach($usuario->id_usuario, ['cargo' => $cargo]);
-
-            $eraResponsable = (int) $area->id_usuario_responsable === (int) $usuario->id_usuario;
-
-            if ($area->puedeTenerResponsable() && $this->responsable !== $eraResponsable) {
-                $area->update(['id_usuario_responsable' => $this->responsable ? $usuario->id_usuario : null]);
-
-                return $this->responsable;
+            if ($registrado && ! $registrado->pivot->por_siepg) {
+                $area->usuarios()->updateExistingPivot($usuario->id_usuario, ['cargo' => $cargo]);
+            } elseif ($cargo !== null) {
+                $area->usuarios()->syncWithoutDetaching([$usuario->id_usuario => ['cargo' => $cargo, 'por_siepg' => true]]);
+            } else {
+                $area->usuarios()->detach($usuario->id_usuario);   // pertenece por SIEPG: sin cargo no hay nada que guardar
             }
 
-            return null;
+            $era = (int) $area->id_usuario_responsable === (int) $usuario->id_usuario;
+
+            if (! $area->puedeTenerResponsable() || $this->responsable === $era) {
+                return null;
+            }
+
+            $area->update(['id_usuario_responsable' => $this->responsable ? $usuario->id_usuario : null]);
+
+            return $this->responsable;
         });
 
-        $nombre = self::nombre($usuario);
-        $this->dispatchBrowserEvent('modal', ['id' => 'modalPersonal', 'accion' => 'cerrar']);
-        $this->dispatchBrowserEvent('toast', [
-            'tipo' => 'success',
-            'mensaje' => match ($ahoraResponsable) {
-                true => "{$nombre} es ahora responsable de {$area->nombre}: firma sus informes.",
-                false => "{$nombre} ya no es responsable de {$area->nombre}. Elige a otra persona para que firme sus informes.",
-                null => "Se guardó el cargo de {$nombre}.",
-            },
-        ]);
-        $this->limpiarFormulario();
+        $this->cerrar();
+        $this->avisar('success', match ($ahoraResponsable) {
+            true => "{$nombre} es ahora responsable de {$area->nombre}: sus informes saldrán a su nombre.",
+            false => "{$nombre} ya no es responsable de {$area->nombre}. Elige a otra persona para que firme sus informes.",
+            null => "Se guardaron los datos de {$nombre}.",
+        });
     }
 
-    public function editarDireccion(): void
-    {
-        $this->resetErrorBag();
-        $this->directorNombre = (string) Ajuste::valor(Ajuste::DIRECTOR_NOMBRE);
-        $this->directorCargo = Ajuste::cargoDelDirector();
-        $this->nombreAnio = (string) Ajuste::nombreDelAnio((int) now()->year);
-    }
-
-    public function guardarDireccion(): void
-    {
-        $this->directorNombre = trim($this->directorNombre);
-        $this->directorCargo = trim($this->directorCargo);
-        // Las comillas las pone el informe
-        $this->nombreAnio = trim(preg_replace('/^[\s"“”«»\']+|[\s"“”«»\']+$/u', '', preg_replace('/\s+/u', ' ', $this->nombreAnio)));
-
-        $this->validate([
-            'directorNombre' => ['nullable', 'string', 'max:150'],
-            'directorCargo' => ['required', 'string', 'max:150'],
-            'nombreAnio' => ['nullable', 'string', 'max:250'],
-        ], [], ['directorNombre' => 'director', 'directorCargo' => 'cargo', 'nombreAnio' => 'nombre del año']);
-
-        $usuario = Auth::guard(AccesoPersonal::GUARD)->user();
-        Ajuste::guardar(Ajuste::DIRECTOR_NOMBRE, $this->directorNombre, $usuario);
-        Ajuste::guardar(Ajuste::DIRECTOR_CARGO, $this->directorCargo === Ajuste::CARGO_DIRECTOR ? '' : $this->directorCargo, $usuario);
-        Ajuste::guardar(Ajuste::claveDelAnio((int) now()->year), $this->nombreAnio, $usuario);
-
-        $this->dispatchBrowserEvent('modal', ['id' => 'modalDireccion', 'accion' => 'cerrar']);
-        $this->dispatchBrowserEvent('toast', ['tipo' => 'success', 'mensaje' => 'Se guardaron los datos de Dirección. Los próximos informes los usarán.']);
-    }
-
-    public function editarNumeracion(int $idArea, Informes $informes): void
-    {
-        $area = $this->areaConNumeracion($idArea);
-        $this->resetErrorBag();
-        $this->idAreaNumeracion = $area->id_tramite_area;
-        $this->siguienteNumero = (string) ($area->codigo === Area::SECRETARIA ? Constancia::siguienteCorrelativo() : $informes->siguienteDelArea($area));
-    }
-
-    public function guardarNumeracion(Informes $informes): void
-    {
-        $area = $this->areaConNumeracion((int) $this->idAreaNumeracion);
-        $constancias = $area->codigo === Area::SECRETARIA;
-        $this->siguienteNumero = trim($this->siguienteNumero);
-        $maximo = $constancias ? Constancia::MAXIMO_NUMERO : Informes::MAXIMO_NUMERO;
-        $this->validate(['siguienteNumero' => ['required', 'integer', 'between:1,'.$maximo]], [], ['siguienteNumero' => 'número']);
-
-        try {
-            $constancias
-                ? Constancia::fijarSiguiente((int) $this->siguienteNumero)
-                : $informes->fijarSiguiente($area, (int) $this->siguienteNumero);
-        } catch (TramiteException $e) {
-            $this->addError('siguienteNumero', $e->getMessage());
-
-            return;
-        }
-
-        $this->dispatchBrowserEvent('modal', ['id' => 'modalNumeracion', 'accion' => 'cerrar']);
-        $this->dispatchBrowserEvent('toast', [
-            'tipo' => 'success',
-            'mensaje' => $constancias
-                ? 'La próxima constancia será la '.self::numeroDeConstancia().', con la sigla de su tipo.'
-                : "El próximo informe de {$area->nombre} será el {$informes->siguienteNumeroDelArea($area->fresh('responsable'))}.",
-        ]);
-    }
-
-    /** Borra la asignación. Si también pertenece por SIEPG, sigue en el área sin cargo. */
+    /** Lo saca del área. Si también pertenece por SIEPG, sigue en ella sin cargo. */
     public function quitar(int $idArea, int $idUsuario): void
     {
         $area = Area::query()->findOrFail($idArea);
         $usuario = Usuario::query()->findOrFail($idUsuario);
-        $porSiepg = Area::areaSiepgDe($usuario) === (int) $area->id_area_administrativo && $area->id_area_administrativo !== null;
+        $porSiepg = $area->id_area_administrativo !== null && Area::areaSiepgDe($usuario) === (int) $area->id_area_administrativo;
 
         if ($area->codigo === Area::ADMINISTRACION && ! $porSiepg && $usuario->is(Auth::guard(AccesoPersonal::GUARD)->user())) {
-            $this->dispatchBrowserEvent('toast', [
-                'tipo' => 'warning',
-                'mensaje' => 'No puedes quitarte de Administración: perderías el acceso a esta pantalla. Pídeselo a otro administrador.',
-            ]);
+            $this->avisar('warning', 'No puedes quitarte tú: perderías el acceso a esta pantalla. Pídeselo a otro administrador.');
 
             return;
         }
@@ -238,135 +164,174 @@ class Areas extends Component
             return false;
         });
 
-        $nombre = self::nombre($usuario);
-        $this->dispatchBrowserEvent('toast', [
-            'tipo' => 'success',
-            'mensaje' => match (true) {
-                $porSiepg => "Se quitó el cargo de {$nombre}. Sigue en {$area->nombre} por su área de SIEPG.",
-                $sinResponsable => "{$nombre} ya no forma parte de {$area->nombre}, que queda sin responsable: elige a otra persona para que firme sus informes.",
-                default => "{$nombre} ya no forma parte de {$area->nombre}.",
-            },
-        ]);
+        $nombre = Equipo::nombre($usuario);
+        $this->limpiar();
+        $this->enfocar("agregar-{$area->id_tramite_area}");
+        $this->avisar('success', match (true) {
+            $porSiepg => "Se borró el cargo de {$nombre}. Sigue en {$area->nombre} por su área de SIEPG.",
+            $sinResponsable => "{$nombre} ya no pertenece a {$area->nombre}, que queda sin responsable: elige a otra persona para que firme sus informes.",
+            default => "{$nombre} ya no pertenece a {$area->nombre}.",
+        });
     }
 
-    public function render()
+    /* ------------------------------------------------------------------ Con qué número sigue */
+
+    public function editarNumeracion(int $idArea, Informes $informes): void
+    {
+        $area = $this->areaQueNumera($idArea);
+        $this->limpiar();
+        $this->editando = 'numero';
+        $this->idArea = $area->id_tramite_area;
+        $this->siguienteNumero = (string) ($area->codigo === Area::SECRETARIA ? Constancia::siguienteCorrelativo() : $informes->siguienteDelArea($area));
+        $this->enfocar("numero-{$area->id_tramite_area}");
+    }
+
+    public function guardarNumeracion(Informes $informes): void
+    {
+        $area = $this->areaQueNumera((int) $this->idArea);
+        $constancias = $area->codigo === Area::SECRETARIA;
+        $maximo = $constancias ? Constancia::MAXIMO_NUMERO : Informes::MAXIMO_NUMERO;
+        $this->siguienteNumero = trim($this->siguienteNumero);
+
+        $this->validate(['siguienteNumero' => ['required', 'integer', "between:1,{$maximo}"]], [
+            'siguienteNumero.required' => 'Escribe con qué número sigue.',
+            'siguienteNumero.integer' => 'Escribe solo el número, sin letras ni signos.',
+            'siguienteNumero.between' => 'Escribe un número entre 1 y '.number_format($maximo, 0, '', '').'.',
+        ]);
+
+        try {
+            $constancias
+                ? Constancia::fijarSiguiente((int) $this->siguienteNumero)
+                : $informes->fijarSiguiente($area, (int) $this->siguienteNumero);
+        } catch (TramiteException $e) {
+            $this->addError('siguienteNumero', $e->getMessage());
+
+            return;
+        }
+
+        ['numero' => $numero, 'resto' => $resto] = $this->numeracion($area, $informes);
+        $this->cerrar();
+        $this->avisar('success', $constancias
+            ? "La próxima constancia será la N° {$numero}, con la sigla de su tipo."
+            : "El próximo informe de {$area->nombre} será el N° {$numero}{$resto}.");
+    }
+
+    /* ------------------------------------------------------------------ Dirección */
+
+    public function editarDireccion(): void
+    {
+        $this->limpiar();
+        $this->editando = 'direccion';
+        $this->directorNombre = (string) Ajuste::valor(Ajuste::DIRECTOR_NOMBRE);
+        $this->directorCargo = Ajuste::cargoDelDirector();
+        $this->nombreAnio = (string) Ajuste::nombreDelAnio((int) now()->year);
+        $this->enfocar('dir-nombre');
+    }
+
+    public function guardarDireccion(): void
+    {
+        $this->directorNombre = trim($this->directorNombre);
+        $this->directorCargo = trim($this->directorCargo);
+        // Las comillas las pone el informe
+        $this->nombreAnio = trim(preg_replace('/^[\s"“”«»\']+|[\s"“”«»\']+$/u', '', preg_replace('/\s+/u', ' ', $this->nombreAnio)));
+
+        $this->validate([
+            'directorNombre' => ['nullable', 'string', 'max:150'],
+            'directorCargo' => ['required', 'string', 'max:150'],
+            'nombreAnio' => ['nullable', 'string', 'max:250'],
+        ], ['directorCargo.required' => 'Escribe el cargo: a él van dirigidos los informes.'],
+            ['directorNombre' => 'director', 'directorCargo' => 'cargo', 'nombreAnio' => 'nombre del año']);
+
+        $usuario = Auth::guard(AccesoPersonal::GUARD)->user();
+        Ajuste::guardar(Ajuste::DIRECTOR_NOMBRE, $this->directorNombre, $usuario);
+        Ajuste::guardar(Ajuste::DIRECTOR_CARGO, $this->directorCargo === Ajuste::CARGO_DIRECTOR ? '' : $this->directorCargo, $usuario);
+        Ajuste::guardar(Ajuste::claveDelAnio((int) now()->year), $this->nombreAnio, $usuario);
+
+        $this->cerrar();
+        $this->avisar('success', 'Los informes nuevos saldrán con estos datos.');
+    }
+
+    /* ------------------------------------------------------------------ La pantalla */
+
+    /** Deja de editar y el foco vuelve al botón con que se abrió. */
+    public function cerrar(): void
+    {
+        $boton = match ($this->editando) {
+            'persona' => "editar-{$this->idArea}-{$this->idUsuario}",
+            'numero' => "cambiar-numero-{$this->idArea}",
+            'direccion' => 'editar-direccion',
+            default => null,
+        };
+        $this->limpiar();
+
+        if ($boton) {
+            $this->enfocar($boton);
+        }
+    }
+
+    public function render(Informes $informes)
     {
         $areas = Area::query()->activas()
             ->with([
                 'usuarios.trabajador_tipo_trabajador.trabajador.administrativo.area_administrativo',
                 'areaAdministrativo',
-                'responsable.trabajador_tipo_trabajador.trabajador',
+                'responsable.trabajador_tipo_trabajador.trabajador.administrativo',
             ])
             ->orderBy('id_tramite_area')
             ->get();
-
-        $miembros = $areas->mapWithKeys(fn (Area $area) => [$area->id_tramite_area => self::miembros($area)]);
-        $areaModal = $areas->firstWhere('id_tramite_area', $this->idArea);
-        $personaModal = $areaModal ? $miembros->get($areaModal->id_tramite_area, collect())->firstWhere('id', $this->idUsuario) : null;
-        $firmantes = $areas->filter(fn (Area $area) => $area->puedeTenerResponsable());
+        $equipos = $areas->mapWithKeys(fn (Area $area) => [$area->id_tramite_area => Equipo::de($area)]);
+        $anio = (int) now()->year;
 
         return view('tramite.livewire.personal.areas', [
             'areas' => $areas,
-            'miembros' => $miembros,
-            // Firmas de los responsables, por id_usuario
-            'firmas' => Firma::query()->whereIn('id_usuario', $firmantes->pluck('id_usuario_responsable')->filter())->get()->keyBy('id_usuario'),
-            'firmantes' => $firmantes,
-            'areaModal' => $areaModal,
-            'personaModal' => $personaModal,
-            // Quien es responsable ahora, si es otra persona: al marcar a la del modal, deja de serlo
-            'otroResponsable' => $areaModal && $areaModal->id_usuario_responsable && (int) $areaModal->id_usuario_responsable !== (int) $this->idUsuario
-                ? $miembros->get($areaModal->id_tramite_area, collect())->firstWhere('id', (int) $areaModal->id_usuario_responsable)['nombre'] ?? null
-                : null,
-            'idSesion' => Auth::guard(AccesoPersonal::GUARD)->id(),
-            // Cómo saldrá la siguiente constancia ("Nº 817", sin la sigla, que es del tipo) o el siguiente informe ("Nº 271/JBDP")
-            'numeracion' => $areas->filter(fn (Area $area) => in_array($area->codigo, self::AREAS_CON_NUMERACION, true))
-                ->mapWithKeys(fn (Area $area) => [$area->id_tramite_area => $area->codigo === Area::SECRETARIA
-                    ? self::numeroDeConstancia()
-                    : 'Nº '.app(Informes::class)->siguienteNumeroDelArea($area)]),
-            'areaNumeracion' => $this->idAreaNumeracion ? $areas->firstWhere('id_tramite_area', $this->idAreaNumeracion) : null,
-            'direccion' => [
-                'nombre' => Ajuste::valor(Ajuste::DIRECTOR_NOMBRE),
-                'cargo' => Ajuste::cargoDelDirector(),
-                'anio' => (int) now()->year,
-                'nombreAnio' => Ajuste::nombreDelAnio((int) now()->year),
-            ],
+            'equipos' => $equipos,
+            // De todos, por id_usuario: al cambiar de responsable, la firma de quien ya la tenía sigue sirviendo
+            'firmas' => Firma::query()->whereIn('id_usuario', $equipos->flatten(1)->pluck('id')->unique())->get()->keyBy('id_usuario'),
+            'numeraciones' => $areas->filter(fn (Area $area) => in_array($area->codigo, self::NUMERAN, true))
+                ->mapWithKeys(fn (Area $area) => [$area->id_tramite_area => $this->numeracion($area, $informes)]),
+            'idSesion' => (int) Auth::guard(AccesoPersonal::GUARD)->id(),
+            'director' => ['nombre' => Ajuste::valor(Ajuste::DIRECTOR_NOMBRE), 'cargo' => Ajuste::cargoDelDirector()],
+            'anio' => $anio,
+            'delAnio' => Ajuste::nombreDelAnio($anio),
         ]);
     }
 
     /* ------------------------------------------------------------------ Apoyo */
 
-    private function areaConNumeracion(int $idArea): Area
+    private function areaQueNumera(int $idArea): Area
     {
-        return Area::query()->whereKey($idArea)->whereIn('codigo', self::AREAS_CON_NUMERACION)->firstOrFail();
-    }
-
-    /** "Nº 817": el número de la siguiente constancia, que lleva antes la sigla de su tipo (CNA817). */
-    private static function numeroDeConstancia(): string
-    {
-        return sprintf('Nº %03d', Constancia::siguienteCorrelativo());
+        return Area::query()->activas()->whereKey($idArea)->whereIn('codigo', self::NUMERAN)->firstOrFail();
     }
 
     /**
-     * Quienes pertenecen al área, por asignación o por SIEPG: primero el responsable, luego por nombre.
+     * Cómo saldrá lo próximo que numere el área: "273" y "/JBDP", "673" y "-2026-CPC" o, la constancia, "818" con la sigla de su tipo.
      *
-     * @return Collection<int, array{id: int, nombre: string, iniciales: string, correo: string, perfil: string, cargo: ?string, asignado: bool, porSiepg: bool, inactivo: bool, responsable: bool}>
+     * @return array{numero: string, resto: string, nota: ?string}
      */
-    public static function miembros(Area $area): Collection
+    private function numeracion(Area $area, Informes $informes): array
     {
-        $asignados = $area->usuarios->keyBy('id_usuario');
-        $porSiepg = $area->usuariosPorAreaSiepg()
-            ->load('trabajador_tipo_trabajador.trabajador.administrativo.area_administrativo')
-            ->keyBy('id_usuario');
+        if ($area->codigo === Area::SECRETARIA) {
+            return ['numero' => sprintf('%03d', Constancia::siguienteCorrelativo()), 'resto' => '', 'nota' => 'con la sigla de su tipo'];
+        }
 
-        return $asignados->union($porSiepg)
-            ->map(fn (Usuario $usuario) => self::persona($usuario) + [
-                'cargo' => $asignados->get($usuario->id_usuario)?->pivot->cargo,
-                'asignado' => $asignados->has($usuario->id_usuario),
-                'porSiepg' => $porSiepg->has($usuario->id_usuario),
-                'inactivo' => (int) $usuario->usuario_estado === 0,
-                'responsable' => (int) $area->id_usuario_responsable === (int) $usuario->id_usuario,
-            ])
-            ->sortBy([['responsable', 'desc'], fn (array $a, array $b) => strnatcasecmp($a['nombre'], $b['nombre'])])
-            ->values();
+        preg_match('/^(\d+)(.*)$/u', $informes->siguienteNumeroDelArea($area), $partes);
+
+        return ['numero' => $partes[1], 'resto' => $partes[2], 'nota' => $area->quienFirma() ? null : 'y las iniciales de quien lo genere'];
     }
 
-    /** @return array{id: int, nombre: string, iniciales: string, correo: string, perfil: string} */
-    public static function persona(Usuario $usuario): array
+    private function limpiar(): void
     {
-        $trabajadorTipo = $usuario->trabajador_tipo_trabajador;
-        $areaSiepg = $trabajadorTipo?->trabajador?->administrativo?->area_administrativo?->area_administrativo;
-        $nombre = self::nombre($usuario);
-
-        return [
-            'id' => (int) $usuario->id_usuario,
-            'nombre' => $nombre,
-            'iniciales' => self::iniciales($nombre),
-            'correo' => (string) $usuario->usuario_correo,
-            'perfil' => match ((int) $trabajadorTipo?->id_tipo_trabajador) {
-                self::TIPO_DOCENTE => 'Docente',
-                self::TIPO_COORDINADOR => 'Coordinador de unidad',
-                self::TIPO_ADMINISTRATIVO => 'Administrativo'.($areaSiepg ? ' · '.Texto::titulo($areaSiepg) : ''),
-                default => 'Sin trabajador asignado',
-            },
-        ];
-    }
-
-    public static function nombre(Usuario $usuario): string
-    {
-        return Texto::titulo(Actor::personal($usuario)->nombre);
-    }
-
-    /** "Carmen Prueba Coordinación" → "CP" */
-    private static function iniciales(string $nombre): string
-    {
-        $palabras = array_values(array_filter(preg_split('/\s+/u', $nombre) ?: [], fn (string $p) => ! str_ends_with($p, '.')));
-
-        return mb_strtoupper(mb_substr($palabras[0] ?? '?', 0, 1).mb_substr($palabras[1] ?? '', 0, 1));
-    }
-
-    private function limpiarFormulario(): void
-    {
-        $this->reset('idArea', 'idUsuario', 'cargo', 'responsable');
+        $this->reset('editando', 'idArea', 'idUsuario', 'cargo', 'responsable', 'siguienteNumero', 'directorNombre', 'directorCargo', 'nombreAnio');
         $this->resetErrorBag();
+    }
+
+    private function enfocar(string $id): void
+    {
+        $this->dispatchBrowserEvent('tramite-enfocar', ['id' => $id]);
+    }
+
+    private function avisar(string $tipo, string $mensaje): void
+    {
+        $this->dispatchBrowserEvent('toast', ['tipo' => $tipo, 'mensaje' => $mensaje]);
     }
 }

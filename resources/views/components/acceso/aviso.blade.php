@@ -1,16 +1,10 @@
-{{-- Por qué no se pudo iniciar sesión (el mensaje que deja el componente en la sesión) --}}
-@props(['mensaje'])
-
-<div class="d-flex align-items-start gap-4 bg-light-danger rounded border-danger border border-dashed p-5 mb-8"
-    role="alert">
-    <svg class="text-danger flex-shrink-0 mt-1" width="22" height="22" viewBox="0 0 24 24" fill="none"
-        stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <circle cx="12" cy="12" r="10" />
-        <path d="M12 8v4" />
-        <path d="M12 16h.01" />
-    </svg>
-    <div>
-        <div class="fs-6 fw-bold text-gray-900">No pudimos iniciar sesión</div>
-        <div class="fs-6 text-gray-800">{{ $mensaje }}</div>
-    </div>
+{{--
+    Lo que hay que saber antes de seguir, con el sello de las alertas del trámite: por qué no pudo ingresar o que ya puede.
+    tono: peligro (entre la contraseña y el botón, donde está mirando) o exito (arriba, si acaba de cambiar su contraseña)
+    aviso: ['titulo' => …, 'texto' => …]
+--}}
+@props(['aviso', 'tono' => 'peligro'])
+<div {{ $attributes->class(['acceso-aviso', 'exito' => $tono === 'exito']) }} role="{{ $tono === 'exito' ? 'status' : 'alert' }}">
+    <span class="acceso-aviso-sello" aria-hidden="true"><x-tramite.signo :tipo="$tono" /></span>
+    <div><b>{{ $aviso['titulo'] }}</b><span>{{ $aviso['texto'] }}</span></div>
 </div>

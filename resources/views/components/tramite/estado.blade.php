@@ -1,8 +1,6 @@
 {{--
-    Badge de un estado del expediente o de una evaluación (EstadoExpediente, EstadoEvaluacion), con su ícono:
-    el color nunca va solo. Uso: <x-tramite.estado :estado="$expediente->estado" />
+    El estado de un expediente o de una revisión (EstadoExpediente, EstadoEvaluacion), con su ícono.
+    Uso: <x-tramite.estado :estado="$expediente->estado" />  ·  texto: otro para el mismo estado (lo que lee el estudiante)
 --}}
-@props(['estado'])
-<span {{ $attributes->merge(['class' => 'badge badge-light-' . $estado->color() . ' fw-bold d-inline-flex align-items-center gap-1 text-nowrap']) }}>
-    <x-tramite.icon :name="$estado->icono()" class="tramite-badge-icono" />{{ $estado->etiqueta() }}
-</span>
+@props(['estado', 'texto' => null])
+<x-tramite.badge :tono="$estado->color()" :icono="$estado->icono()" {{ $attributes }}>{{ $texto ?? $estado->etiqueta() }}</x-tramite.badge>

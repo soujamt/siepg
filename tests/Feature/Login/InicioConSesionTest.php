@@ -77,16 +77,38 @@ class InicioConSesionTest extends TestCase
         $this->assertAuthenticatedAs($usuario, 'usuario');
     }
 
-    public function test_el_login_avisa_si_el_usuario_no_tiene_trabajador(): void
+    public function test_el_estudiante_que_venia_de_un_correo_sigue_a_su_tramite(): void
+    {
+        $usuario = UsuarioEstudiante::query()->where('usuario_estudiante_estado', 1)->firstOrFail();
+        $usuario->forceFill(['usuario_estudiante_password' => Hash::make(self::CLAVE)])->save();
+        $ingresar = fn () => Livewire::test(\App\Http\Livewire\ModuloPlataforma\Auth\Login::class)
+            ->set('usuario', $usuario->usuario_estudiante)
+            ->set('password', self::CLAVE)
+            ->call('ingresar_plataforma');
+
+        $tramite = route('tramite.estudiante.expediente', 1);
+        $this->get($tramite)->assertRedirect(route('plataforma.login'));
+        $ingresar()->assertRedirect($tramite);
+
+        // Solo esa vez: después, el ingreso de siempre
+        auth('plataforma')->logout();
+        $ingresar()->assertRedirect(route('plataforma.inicio'));
+    }
+
+    public function test_el_login_dice_por_que_no_puede_entrar_solo_a_quien_sabe_su_contrasena(): void
     {
         $usuario = $this->usuarioSinTrabajador();
+        $ingresar = fn (string $clave) => Livewire::test(Login::class)
+            ->set('email', $usuario->usuario_correo)
+            ->set('password', $clave)
+            ->call('ingresar');
 
         // Livewire muestra el mensaje en la misma pantalla del login
-        Livewire::test(Login::class)
-            ->set('email', $usuario->usuario_correo)
-            ->set('password', self::CLAVE)
-            ->call('ingresar')
-            ->assertSee('Usuario no asignado');
+        $ingresar(self::CLAVE)->assertSee('Tu usuario no tiene un trabajador asignado');
+
+        $usuario->forceFill(['usuario_estado' => 0])->save();
+        $ingresar(self::CLAVE)->assertSee('Tu usuario está inactivo');
+        $ingresar('otra-cualquiera')->assertSee('El correo o la contraseña no son correctos')->assertDontSee('inactivo');
 
         $this->assertGuest('usuario');
     }

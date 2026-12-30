@@ -25,12 +25,34 @@ class Paginacion extends Component
     ) {
     }
 
-    /** "1 trámite", "3 trámites": el nombre llega en plural. */
-    public function cantidad(): string
+    /**
+     * Los enlaces del pie: anterior, la primera, las vecinas de la actual, la última y siguiente, con puntos donde se saltan.
+     *
+     * @return list<array{0: string|int, 1: ?int, 2: ?string}>  [texto o ícono, página (null: no lleva a ninguna), etiqueta]
+     */
+    public function paginas(): array
     {
-        $total = $this->paginador->total();
+        $actual = $this->paginador->currentPage();
+        $ultima = $this->paginador->lastPage();
+        $visibles = array_filter(array_unique([1, $actual - 1, $actual, $actual + 1, $ultima]), fn (int $n) => $n >= 1 && $n <= $ultima);
+        sort($visibles);
 
-        return $total.' '.($total === 1 ? preg_replace('/s$/u', '', $this->nombre) : $this->nombre);
+        $paginas = [['chevron-left', $actual > 1 ? $actual - 1 : null, 'Anterior']];
+        $anterior = 0;
+
+        foreach ($visibles as $n) {
+            if ($n - $anterior === 2) {
+                $paginas[] = [$n - 1, $n - 1, null];
+            } elseif ($n - $anterior > 2) {
+                $paginas[] = ['…', null, null];
+            }
+            $paginas[] = [$n, $n, null];
+            $anterior = $n;
+        }
+
+        $paginas[] = ['chevron-right', $actual < $ultima ? $actual + 1 : null, 'Siguiente'];
+
+        return $paginas;
     }
 
     /** El selector solo aparece si hay más filas que la opción más chica. */

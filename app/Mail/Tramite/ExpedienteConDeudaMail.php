@@ -2,19 +2,15 @@
 
 namespace App\Mail\Tramite;
 
-use App\Models\Tramite\Expediente;
+use App\Services\Tramite\Contacto;
+use App\Services\Tramite\Saldo;
 
-/** Avisa al estudiante el saldo que encontró Contabilidad y cómo seguir con su trámite. */
-class ExpedienteConDeudaMail extends CorreoTramite
+/** Contabilidad encontró un saldo: de qué ciclos es y cómo sigue su trámite. */
+class ExpedienteConDeudaMail extends CorreoDeExpediente
 {
-    public function __construct(Expediente $expediente, protected float $monto, protected string $detalle)
-    {
-        parent::__construct($expediente);
-    }
-
     protected function asunto(): string
     {
-        return "Tu expediente {$this->expediente->codigo} tiene un saldo pendiente";
+        return "Tu {$this->constancia()} espera un pago pendiente";
     }
 
     protected function vista(): string
@@ -22,11 +18,18 @@ class ExpedienteConDeudaMail extends CorreoTramite
         return 'con-deuda';
     }
 
+    protected function firma(): string
+    {
+        return 'Contabilidad';
+    }
+
+    protected function escribir(): string
+    {
+        return Contacto::CONTABILIDAD;
+    }
+
     protected function datos(): array
     {
-        return [
-            'monto' => 'S/ '.number_format($this->monto, 2),
-            'detalle' => $this->detalle,
-        ];
+        return parent::datos() + ['saldo' => Saldo::de($this->expediente->loadMissing('informes', 'evaluaciones.area'))];
     }
 }

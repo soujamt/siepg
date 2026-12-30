@@ -14,7 +14,7 @@ use Maatwebsite\Excel\Facades\Excel;
  * Indicadores del módulo para Secretaría y Administración (gate tramite.reportes): solicitudes registradas
  * en un periodo y su situación de hoy, por tipo de constancia y por área que evalúa (ReporteTramite), con el
  * gráfico de las constancias emitidas cada mes por tipo. El periodo y el tipo viven en la URL; el Excel lleva el
- * resumen, las tablas y el detalle de los expedientes.
+ * resumen, las tablas y el detalle de los expedientes. Si no hay nada en el periodo, un solo mensaje lo dice.
  */
 class Reportes extends Component
 {
@@ -41,9 +41,6 @@ class Reportes extends Component
     /** id_tramite_tipo, o vacío para todos. */
     public $tipo = '';
 
-    /** Constancias emitidas por mes y por tipo (ReporteTramite::emitidasPorMes); Alpine las recibe con $wire.entangle. */
-    public array $grafico = [];
-
     public function mount(): void
     {
         $this->authorize('tramite.reportes');
@@ -57,6 +54,7 @@ class Reportes extends Component
         }
 
         $this->aplicarPeriodo();
+        $this->updatedTipo();
     }
 
     /** En la URL van el periodo y el tipo; las fechas, solo si el periodo es personalizado. */
@@ -79,6 +77,8 @@ class Reportes extends Component
 
     public function updatedPeriodo(): void
     {
+        $this->resetErrorBag('fechas');
+
         if (! array_key_exists($this->periodo, self::PERIODOS)) {
             $this->periodo = 'anio';
         }
@@ -92,13 +92,22 @@ class Reportes extends Component
         $this->aplicarPeriodo();
     }
 
-    /** Rango elegido en el calendario. Si coincide con un periodo predefinido, se muestra con ese nombre. */
+    /** Un tipo que no existe (llega en la dirección) deja todas las constancias. */
+    public function updatedTipo(): void
+    {
+        $this->tipo = is_scalar($this->tipo) && Tipo::query()->whereKey((int) $this->tipo)->exists() ? (string) (int) $this->tipo : '';
+    }
+
+    /**
+     * Rango elegido en el calendario. Si coincide con un periodo predefinido, se muestra con ese nombre; si no sirve, lo dice
+     * debajo y los números siguen siendo los del periodo de antes.
+     */
     public function elegirRango(string $desde, string $hasta): void
     {
-        $error = $this->rangoValido($desde, $hasta);
+        $this->resetErrorBag('fechas');
 
-        if ($error !== null) {
-            $this->dispatchBrowserEvent('toast', ['tipo' => 'warning', 'mensaje' => $error]);
+        if ($error = $this->rangoValido($desde, $hasta)) {
+            $this->addError('fechas', $error);
 
             return;
         }
@@ -121,24 +130,20 @@ class Reportes extends Component
         );
     }
 
-    /** Filtra por un tipo de constancia, o por todas con null. Un id que no existe deja todas. */
-    public function elegirTipo(?int $idTipo = null): void
-    {
-        $this->tipo = $idTipo && Tipo::query()->whereKey($idTipo)->exists() ? (string) $idTipo : '';
-    }
-
     public function render()
     {
         $reporte = $this->reporte();
-        $this->grafico = $reporte->emitidasPorMes();
+        $grafico = $reporte->emitidasPorMes();
 
         return view('tramite.livewire.personal.reportes', [
             'resumen' => $reporte->resumen(),
+            'grafico' => $grafico,
+            'emitidas' => array_sum($grafico['totales']),
             'porTipo' => $reporte->porTipo(),
             'porArea' => $reporte->porArea(),
+            'enPalabras' => $reporte->enPalabras(),
             'periodos' => self::PERIODOS,
-            'descripcionPeriodo' => $this->descripcionPeriodo(),
-            'tipos' => Tipo::query()->orderBy('orden')->orderBy('nombre')->get(),
+            'tipos' => Tipo::query()->orderBy('orden')->orderBy('nombre')->get()->keyBy('id_tramite_tipo'),
         ]);
     }
 

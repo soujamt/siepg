@@ -6,6 +6,7 @@ use App\Models\Admision;
 use App\Models\Admitido;
 use App\Models\Persona;
 use App\Models\UsuarioEstudiante;
+use App\Services\Tramite\EnLaPlataforma;
 use Illuminate\Support\Facades\Hash;
 use Livewire\Component;
 use Livewire\WithFileUploads;
@@ -15,9 +16,7 @@ class Index extends Component
     use WithFileUploads; // trait para subir archivos
     public $perfil; // variable para el perfil del usuario logueado
     public $password, $confirm_password; // variables para el cambio de contraseña
-    public $nombre;
-    public $apellido_paterno;
-    public $apellido_materno;
+    // El nombre y los apellidos no se editan aqui: salen en las constancias y los corrige la Escuela (Estudiantes, en el modulo administrador)
     public $celular;
     public $correo_electronico;
     public $direccion;
@@ -27,18 +26,12 @@ class Index extends Component
     public function mount()
     {
         $this->usuario = UsuarioEstudiante::find(auth('plataforma')->user()->id_usuario_estudiante);
-        $this->nombre = $this->usuario->persona->nombre;
-        $this->apellido_paterno = $this->usuario->persona->apellido_paterno;
-        $this->apellido_materno = $this->usuario->persona->apellido_materno;
         $this->celular = $this->usuario->persona->celular;
         $this->correo_electronico = $this->usuario->persona->correo;
     }
 
     public function cargar_perfil()
     {
-        $this->nombre = $this->usuario->persona->nombre;
-        $this->apellido_paterno = $this->usuario->persona->apellido_paterno;
-        $this->apellido_materno = $this->usuario->persona->apellido_materno;
         $this->celular = $this->usuario->persona->celular;
         $this->correo_electronico = $this->usuario->persona->correo;
         $this->direccion = $this->usuario->persona->direccion;
@@ -53,9 +46,6 @@ class Index extends Component
     {
         $this->validateOnly($propertyName, [
             'perfil' => 'nullable|image|max:2048', // validacion para la imagen
-            'nombre' => 'required|min:3|max:50', // validacion para el nombre
-            'apellido_paterno' => 'required|min:3|max:50', // validacion para el apellido paterno
-            'apellido_materno' => 'required|min:3|max:50', // validacion para el apellido materno
             'celular' => 'required|numeric|digits:9', // validacion para el celular
             'correo_electronico' => 'required|email|max:100', // validacion para el correo electronico
             'password' => 'nullable|min:8|max:20', // validacion para la contraseña
@@ -68,9 +58,6 @@ class Index extends Component
     {
         $this->reset([
             'perfil',
-            'nombre',
-            'apellido_paterno',
-            'apellido_materno',
             'celular',
             'correo_electronico',
             'password',
@@ -89,9 +76,6 @@ class Index extends Component
         // validamos los campos del formulario
         $this->validate([
             'perfil' => 'nullable|image|max:2048', // validacion para la imagen
-            'nombre' => 'required|min:3|max:50', // validacion para el nombre
-            'apellido_paterno' => 'required|min:3|max:50', // validacion para el apellido paterno
-            'apellido_materno' => 'required|min:3|max:50', // validacion para el apellido materno
             'celular' => 'required|numeric|digits:9', // validacion para el celular
             'correo_electronico' => 'required|email|max:100', // validacion para el correo electronico
             'password' => 'nullable|min:8|max:20', // validacion para la contraseña
@@ -117,7 +101,7 @@ class Index extends Component
                     $admision = $admitido->programa_proceso->admision->admision;
                 }
             } else {
-                $admision = $inscripcion->programa_proceso->admision->admision;
+                $admision = $inscripcion ? $inscripcion->programa_proceso->admision->admision : EnLaPlataforma::CARPETA;
             }
 
             $base_path = 'Posgrado/';
@@ -145,9 +129,6 @@ class Index extends Component
 
         // buscar persona para actualizar el perfil
         $persona = Persona::where('id_persona', auth('plataforma')->user()->id_persona)->first();
-        $persona->nombre = mb_strtoupper($this->nombre, 'UTF-8');
-        $persona->apellido_paterno = mb_strtoupper($this->apellido_paterno, 'UTF-8');
-        $persona->apellido_materno = mb_strtoupper($this->apellido_materno, 'UTF-8');
         $persona->celular = $this->celular;
         $persona->correo = mb_strtolower($this->correo_electronico, 'UTF-8');
         $persona->direccion = mb_strtoupper($this->direccion, 'UTF-8');

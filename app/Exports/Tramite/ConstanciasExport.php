@@ -4,6 +4,7 @@ namespace App\Exports\Tramite;
 
 use App\Models\Tramite\Constancia;
 use App\Services\Tramite\Actor;
+use App\Services\Tramite\Identidad;
 use App\Services\Tramite\Texto;
 use Illuminate\Database\Eloquent\Builder;
 use Maatwebsite\Excel\Concerns\FromQuery;
@@ -56,8 +57,8 @@ class ConstanciasExport implements FromQuery, ShouldAutoSize, WithColumnFormatti
             $expediente->tipo->nombre,
             $expediente->codigo,
             Texto::titulo($expediente->persona->nombre_completo),
-            $expediente->persona->numero_documento,
-            $expediente->admitido?->admitido_codigo,
+            Identidad::numero($expediente->persona),
+            $expediente->estudios()->codigo(),
             $expediente->nombrePrograma(),
             $this->fecha($expediente->emitido_at ?? $constancia->created_at),
             $constancia->emitidoPor ? Actor::personal($constancia->emitidoPor)->nombre : '',

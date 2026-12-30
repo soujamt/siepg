@@ -2,12 +2,12 @@
 
 namespace App\Mail\Tramite;
 
-/** Avisa al estudiante que su constancia está firmada y puede recogerla. */
-class ConstanciaListaMail extends CorreoTramite
+/** Su constancia está firmada: dónde recogerla y qué llevar. */
+class ConstanciaListaMail extends CorreoDeExpediente
 {
     protected function asunto(): string
     {
-        return 'Tu '.mb_strtolower($this->expediente->tipo->nombre).' está lista para recoger';
+        return "Tu {$this->constancia()} está lista para recoger";
     }
 
     protected function vista(): string
@@ -15,10 +15,8 @@ class ConstanciaListaMail extends CorreoTramite
         return 'lista';
     }
 
-    protected function datos(): array
+    protected function firma(): string
     {
-        return [
-            'numero' => $this->expediente->constancia?->numero,
-        ];
+        return 'Secretaría Académica';
     }
 }

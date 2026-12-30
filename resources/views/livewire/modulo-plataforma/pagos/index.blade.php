@@ -13,14 +13,12 @@
                     <li class="breadcrumb-item text-muted">Pagos</li>
                 </ul>
             </div>
-            @if ($admitido)
-                @if ($admitido->admitido_estado == 1)
-                    <div class="d-flex align-items-center gap-2 gap-lg-3">
-                        <a href="#modal_pago_plataforma" wire:click="modo" class="btn fw-bold btn-primary" data-bs-toggle="modal" data-bs-target="#modal_pago_plataforma">
-                            Nuevo Pago
-                        </a>
-                    </div>
-                @endif
+            @if ($registra_pagos)
+                <div class="d-flex align-items-center gap-2 gap-lg-3">
+                    <a href="#modal_pago_plataforma" wire:click="modo" class="btn fw-bold btn-primary" data-bs-toggle="modal" data-bs-target="#modal_pago_plataforma">
+                        Nuevo Pago
+                    </a>
+                </div>
             @endif
         </div>
     </div>
@@ -295,7 +293,7 @@
                             </label>
                             <select class="form-select @error('concepto_pago') is-invalid @enderror" wire:model="concepto_pago" id="concepto_pago" data-control="select2" data-placeholder="Seleccione su concepto de pago" data-allow-clear="true" data-dropdown-parent="#modal_pago_plataforma">
                                 <option></option>
-                                @foreach ($conceptos_pagos as $item)
+                                @foreach ($conceptos_modal as $item)
                                 <option value="{{ $item->id_concepto_pago }}"
                                     @if($item->id_concepto_pago == 1 || $item->id_concepto_pago == 8) disabled @endif
                                     @if($constancia_ingreso && $item->id_concepto_pago == 2) disabled @endif

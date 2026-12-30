@@ -9,31 +9,44 @@ use App\Models\Tramite\Expediente;
 use App\Models\Usuario;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 /**
  * Colas de trabajo del personal: los expedientes que esperan un paso del usuario.
- * Las usan las pestañas de la bandeja, los contadores del menú y el inicio del personal.
+ * Las usan las pestañas de la bandeja, el menú lateral, la campanita y el inicio del personal.
  */
 class Colas
 {
-    /** clave => [texto, ícono, sección de la bandeja donde está su pestaña, tono, qué son] */
+    /** clave => [texto, ícono, sección de la bandeja donde está su pestaña, qué son] */
     public const COLAS = [
-        'recibir' => ['Por recibir', 'inbox', 'recepcion', 'tono-azul', 'Solicitudes nuevas'],
-        'emitir' => ['Por emitir', 'certification', 'recepcion', 'tono-verde', 'Con los dos informes'],
-        'firma' => ['En firma', 'pencil', 'recepcion', 'tono-ambar', 'Llevadas al director'],
-        'entregar' => ['Por entregar', 'package', 'recepcion', 'tono-morado', 'Firmadas, esperan al estudiante'],
-        'revisar' => ['Por revisar', 'file-search', 'evaluacion', 'tono-azul', 'Es tu turno en la ruta'],
-        'informar' => ['Por informar', 'file-detail', 'evaluacion', 'tono-morado', 'Ya pasaron por Contabilidad'],
+        'recibir' => ['Por recibir', 'inbox', 'recepcion', 'Solicitudes nuevas'],
+        'emitir' => ['Por emitir', 'file-certificate', 'recepcion', 'Con los dos informes'],
+        'firma' => ['En firma', 'signature', 'recepcion', 'Llevadas al director'],
+        'entregar' => ['Por entregar', 'package', 'recepcion', 'Firmadas: falta que las recojan'],
+        'revisar' => ['Por revisar', 'clipboard-check', 'evaluacion', 'Es tu turno en la ruta'],
+        'informar' => ['Por informar', 'file-text', 'evaluacion', 'Ya pasaron por Contabilidad'],
     ];
 
     /**
      * Expedientes que el área del usuario devolvió al estudiante y esperan que él actúe: no son trabajo pendiente,
-     * pero el inicio y la bandeja los muestran para seguirlos. clave => [texto, ícono, tono, qué son, área, estado de su revisión]
+     * pero el menú, el inicio y la bandeja los muestran para seguirlos.
+     * clave => [texto, sección de la bandeja, qué son, área, estado de su revisión]
      */
     public const SEGUIMIENTO = [
-        'observados' => ['Esperan corrección', 'edit', 'tono-rojo', 'Observados por ti', Area::COORDINACION, EstadoEvaluacion::Observado],
-        'con_deuda' => ['Con deuda', 'wallet', 'tono-rojo', 'Con saldo pendiente', Area::CONTABILIDAD, EstadoEvaluacion::ConDeuda],
+        'observados' => ['Esperan corrección', 'evaluacion', 'Los observaste tú', Area::COORDINACION, EstadoEvaluacion::Observado],
+        'con_deuda' => ['Con deuda', 'evaluacion', 'Les informaste un saldo', Area::CONTABILIDAD, EstadoEvaluacion::ConDeuda],
+    ];
+
+    /** Lo que dice el botón de sus filas. En firma no se hace nada desde la bandeja: se espera al director. */
+    public const HACER = [
+        'recibir' => 'Revisar',
+        'emitir' => 'Emitir',
+        'firma' => 'Ver',
+        'entregar' => 'Entregar',
+        'revisar' => 'Revisar',
+        'informar' => 'Informar',
     ];
 
     /** Sección de la bandeja => habilidad que da acceso. */
@@ -100,19 +113,62 @@ class Colas
     }
 
     /**
+     * Cada cola y cada seguimiento del usuario: cuántos hay y si alguno ya lleva Espera::ALERTA días hábiles o más.
+     *
+     * @return array<string, array{cantidad: int, tarde: bool}>
+     */
+    public function resumen(Usuario $usuario): array
+    {
+        $resumen = [];
+
+        foreach ([...$this->del($usuario), ...$this->seguimientoDe($usuario)] as $clave) {
+            $filtro = isset(self::COLAS[$clave]) ? $this->filtro($clave, $usuario) : $this->filtroSeguimiento($clave, $usuario);
+            $fila = DB::query()
+                ->fromSub(Expediente::query()->visiblesPara($usuario)->tap($filtro)->conEspera(), 'cola')
+                ->selectRaw('COUNT(*) AS cantidad, MIN(COALESCE(espera_desde, created_at)) AS desde')
+                ->first();
+
+            $resumen[$clave] = [
+                'cantidad' => (int) $fila->cantidad,
+                'tarde' => $fila->desde !== null && Espera::desde(Carbon::parse($fila->desde))->tarde(),
+            ];
+        }
+
+        return $resumen;
+    }
+
+    /**
      * Cuántos expedientes hay en cada cola del usuario.
      *
      * @return array<string, int>
      */
     public function contar(Usuario $usuario): array
     {
-        $cantidades = [];
+        return array_intersect_key(array_map(fn (array $una) => $una['cantidad'], $this->resumen($usuario)), self::COLAS);
+    }
 
-        foreach ($this->del($usuario) as $clave) {
-            $cantidades[$clave] = Expediente::query()->visiblesPara($usuario)->tap($this->filtro($clave, $usuario))->count();
+    /**
+     * Las bandejas del menú lateral con sus colas, en orden. «tuya»: espera un paso del usuario; si no, espera al
+     * estudiante. El reloj (tarde) es solo de las suyas.
+     *
+     * @return array<string, list<array{clave: string, texto: string, cantidad: int, tuya: bool, tarde: bool}>>
+     */
+    public function menu(Usuario $usuario): array
+    {
+        $menu = [];
+
+        foreach ($this->resumen($usuario) as $clave => $una) {
+            $tuya = isset(self::COLAS[$clave]);
+            $menu[$tuya ? self::COLAS[$clave][2] : self::SEGUIMIENTO[$clave][1]][] = [
+                'clave' => $clave,
+                'texto' => $tuya ? self::COLAS[$clave][0] : self::SEGUIMIENTO[$clave][0],
+                'cantidad' => $una['cantidad'],
+                'tuya' => $tuya,
+                'tarde' => $tuya && $una['tarde'],
+            ];
         }
 
-        return $cantidades;
+        return $menu;
     }
 
     /**
@@ -131,6 +187,41 @@ class Colas
         return $pendientes;
     }
 
+    /** La que se abre al entrar a la bandeja: la primera de sus colas en esa sección que tiene algo o, sin trabajo, la primera. */
+    public function alEntrar(Usuario $usuario, string $seccion): ?string
+    {
+        $colas = $this->menu($usuario)[$seccion] ?? [];
+
+        foreach ($colas as $una) {
+            if ($una['tuya'] && $una['cantidad'] > 0) {
+                return $una['clave'];
+            }
+        }
+
+        return $colas[0]['clave'] ?? null;
+    }
+
+    /**
+     * El que sigue después de atender uno: el que más espera en la misma cola o, si ya no queda ninguno, en otra de las suyas de esa
+     * bandeja. En firma no hay nada que hacer hasta que vuelva del director, así que no cuenta.
+     *
+     * @return array{clave: string, cantidad: int, expediente: Expediente}|null
+     */
+    public function siguiente(Usuario $usuario, string $clave): ?array
+    {
+        $deLaBandeja = array_filter($this->del($usuario), fn (string $una) => $una !== 'firma' && self::COLAS[$una][2] === self::COLAS[$clave][2]);
+
+        foreach (array_unique([...array_intersect([$clave], $deLaBandeja), ...$deLaBandeja]) as $una) {
+            $cola = fn () => Expediente::query()->visiblesPara($usuario)->tap($this->filtro($una, $usuario));
+
+            if ($cantidad = $cola()->count()) {
+                return ['clave' => $una, 'cantidad' => $cantidad, 'expediente' => $cola()->conEspera()->with('persona')->orderBy('espera_desde')->orderBy('id_tramite_expediente')->first()];
+            }
+        }
+
+        return null;
+    }
+
     /**
      * Seguimientos del usuario (SEGUIMIENTO), según sus áreas, en orden.
      *
@@ -138,13 +229,18 @@ class Colas
      */
     public function seguimientoDe(Usuario $usuario): array
     {
-        return array_keys(array_filter(self::SEGUIMIENTO, fn (array $s) => $this->areas->perteneceA($usuario, $s[4])));
+        return array_keys(array_filter(self::SEGUIMIENTO, fn (array $s) => $this->areas->perteneceA($usuario, $s[3])));
     }
 
-    /** Filtro de un seguimiento: los expedientes cuya revisión por su área quedó en ese estado. */
+    /**
+     * Filtro de un seguimiento: los expedientes abiertos cuya revisión por su área quedó en ese estado.
+     * Al anular, la revisión conserva su resultado para el historial, pero ya no se espera nada del estudiante.
+     */
     public function filtroSeguimiento(string $clave, Usuario $usuario): Closure
     {
-        return $this->revisadosPorMiArea($usuario, self::SEGUIMIENTO[$clave][5]);
+        $revisados = $this->revisadosPorMiArea($usuario, self::SEGUIMIENTO[$clave][4]);
+
+        return fn (Builder $q) => $q->abiertos()->tap($revisados);
     }
 
     /** Expedientes cuya revisión por alguna de las áreas del usuario está en ese estado. */

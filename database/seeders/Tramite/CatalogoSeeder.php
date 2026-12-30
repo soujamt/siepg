@@ -30,9 +30,10 @@ class CatalogoSeeder extends Seeder
     ];
 
     private const REQUISITOS = [
-        'solicitud' => ['Solicitud simple', 'Dirigida al director y firmada. PDF de hasta 5 MB.'],
-        'record' => ['Récord académico', 'El que genera SIEPG en tu plataforma o el que emite la universidad. PDF de hasta 5 MB.'],
-        'dni' => ['Copia de DNI', 'Ambas caras en un solo PDF de hasta 5 MB.'],
+        // El módulo agrega solo que va en PDF y cuánto puede pesar
+        'solicitud' => ['Solicitud simple', 'Firmada y dirigida al director de la Escuela de Posgrado.'],
+        'record' => ['Récord académico', 'El de SIEPG o el oficial de la universidad. En los dos casos, con firma y sello.'],
+        'dni' => ['Copia de DNI', 'Las dos caras en un solo PDF.'],
     ];
 
     private const TIPOS = [

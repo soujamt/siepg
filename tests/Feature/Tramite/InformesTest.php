@@ -13,6 +13,7 @@ use App\Models\Tramite\Firma;
 use App\Models\Usuario;
 use App\Services\Tramite\AlmacenDocumentos;
 use App\Services\Tramite\CuadroDeuda;
+use App\Services\Tramite\Estudios;
 use App\Services\Tramite\FlujoExpediente;
 use App\Services\Tramite\Informes;
 use App\Services\Tramite\Texto;
@@ -149,6 +150,26 @@ class InformesTest extends TestCase
         $this->assertStringEndsNotWith('/CPC', $firmado->numero, 'Lleva las iniciales del responsable, no las de quien lo genera');
         $html = app(Informes::class)->vista($firmado)->render();
         $this->assertStringContainsString('data:image/png;base64,', $html);
+        $this->assertSame([$firmado->firmante_nombre, 'ÁREA CONTABLE'], app(Informes::class)->alPie($this->contabilidad, $responsable), 'Lo que muestra Administración al cargar la firma');
+    }
+
+    public function test_si_el_responsable_ya_no_puede_firma_quien_lo_genera(): void
+    {
+        $responsable = $this->otroDeContabilidad();
+        $this->contabilidad->update(['id_usuario_responsable' => $responsable->id_usuario]);
+        $this->assertTrue($responsable->is($this->contabilidad->fresh()->quienFirma()));
+
+        // Su usuario quedó inactivo en SIEPG
+        $responsable->update(['usuario_estado' => 0]);
+        $this->assertNull($this->contabilidad->fresh()->quienFirma());
+        $this->assertSame($this->contable->id_usuario, $this->flujo->sinDeuda($this->enPagos(), $this->contable)->informes->sole()->firmado_por);
+
+        // Dejó el área
+        $responsable->update(['usuario_estado' => 2]);
+        $this->assertTrue($responsable->is($this->contabilidad->fresh()->quienFirma()));
+        $this->contabilidad->usuarios()->detach($responsable->id_usuario);
+        $this->assertNull($this->contabilidad->fresh()->quienFirma());
+        $this->assertSame($this->contable->id_usuario, $this->flujo->sinDeuda($this->enPagos(), $this->contable)->informes->sole()->firmado_por);
     }
 
     public function test_el_numero_y_la_fecha_se_pueden_cambiar(): void
@@ -301,10 +322,12 @@ class InformesTest extends TestCase
         return $this->flujo->aprobar($this->flujo->recibir($this->registrar(), $this->secretaria), $this->coordinador);
     }
 
+    /** Otro trabajador en Contabilidad: en SIEPG, su usuario está «asignado» (estado 2). */
     private function otroDeContabilidad(): Usuario
     {
         $otro = Usuario::query()->whereKeyNot([$this->contable->id_usuario, $this->secretaria->id_usuario, $this->coordinador->id_usuario])
-            ->where('usuario_estado', 1)->orderBy('id_usuario')->firstOrFail();
+            ->where('usuario_estado', 2)->whereHas('trabajador_tipo_trabajador.trabajador')
+            ->whereNotIn('id_usuario', $this->contabilidad->usuarios()->select('usuario.id_usuario'))->orderBy('id_usuario')->firstOrFail();
         $this->contabilidad->usuarios()->syncWithoutDetaching([$otro->id_usuario => ['cargo' => 'Jefe de Contabilidad']]);
 
         return $otro;
@@ -332,7 +355,7 @@ class InformesTest extends TestCase
 
     public function test_el_informe_para_direccion_dice_para_que_tramite_la_pidio(): void
     {
-        $expediente = $this->flujo->registrar($this->estudiante, $this->egresado, $this->admitido, $this->pago(), $this->archivos(),
+        $expediente = $this->flujo->registrar($this->estudiante, $this->egresado, Estudios::deAdmitido($this->admitido), $this->pago(), $this->archivos(),
             null, '  para continuar con mi  trámite de reingreso y adecuación al plan 2025. ');
         $this->assertSame('Reingreso y adecuación al plan 2025', $expediente->finalidad, 'Sin lo que sobra al inicio ni el punto');
 

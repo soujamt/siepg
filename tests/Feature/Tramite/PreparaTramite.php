@@ -12,6 +12,7 @@ use App\Models\Usuario;
 use App\Models\UsuarioEstudiante;
 use App\Services\Tramite\AlmacenDocumentos;
 use App\Services\Tramite\CuadroDeuda;
+use App\Services\Tramite\Estudios;
 use App\Services\Tramite\FlujoExpediente;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -95,7 +96,7 @@ trait PreparaTramite
         return $this->flujo->registrar(
             $this->estudiante,
             $this->egresado,
-            $this->admitido,
+            Estudios::deAdmitido($this->admitido),
             $pago ?? $this->pago(),
             $archivos ?? $this->archivos(),
             'Para mi trámite de grado.',

@@ -21,6 +21,7 @@ use App\Models\ProgramaProcesoGrupo;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
+use App\Services\Tramite\EnLaPlataforma;
 
 class Index extends Component
 {
@@ -112,6 +113,7 @@ class Index extends Component
 
     public function cargar_pago(Pago $pago)
     {
+        $pago = $this->pago_propio($pago->id_pago);
         $this->id_pago = $pago->id_pago;
         $this->titulo_modal_pago = 'Editar Pago';
         $this->documento_identidad = $pago->pago_documento;
@@ -174,7 +176,7 @@ class Index extends Component
                 ]);
                 return;
             }
-            if ($this->documento_identidad != $admitido->persona->numero_documento) {
+            if ($this->documento_identidad != auth('plataforma')->user()->persona->numero_documento) {
                 $this->dispatchBrowserEvent('alerta_pago_plataforma', [
                     'title' => '¡Error!',
                     'text' => 'El número de documento ingresado no coincide con el número de documento del postulante admitido.',
@@ -275,6 +277,23 @@ class Index extends Component
                     'confirmButtonText' => 'Aceptar',
                     'color' => 'danger'
                 ]);
+                return;
+            }
+
+            // quien no tiene una matricula que gestionar solo paga sus constancias: lo que sigue es de la matricula y del costo por enseñanza
+            $constancias = $this->conceptos_de_constancias();
+            if ($constancias) {
+                if (!$constancias->contains((int) $this->concepto_pago)) {
+                    $this->dispatchBrowserEvent('alerta_pago_plataforma', [
+                        'title' => '¡Error!',
+                        'text' => 'El concepto de pago seleccionado no corresponde a una constancia, por favor seleccione el concepto de pago correcto.',
+                        'icon' => 'error',
+                        'confirmButtonText' => 'Aceptar',
+                        'color' => 'danger'
+                    ]);
+                    return;
+                }
+                $this->confirmar_registro();
                 return;
             }
 
@@ -532,15 +551,7 @@ class Index extends Component
         }
 
         if ($this->modo == 'create') {
-            $this->dispatchBrowserEvent('alerta_pago_plataforma_2', [
-                'title' => 'Confirmar Registro',
-                'text' => '¿Está seguro de registrar el pago?',
-                'icon' => 'question',
-                'confirmButtonText' => 'Registrar',
-                'cancelButtonText' => 'Cancelar',
-                'confirmButtonColor' => 'primary',
-                'cancelButtonColor' => 'danger'
-            ]);
+            $this->confirmar_registro();
         } else {
             $this->dispatchBrowserEvent('alerta_pago_plataforma_2', [
                 'title' => 'Confirmar Actualización',
@@ -554,8 +565,44 @@ class Index extends Component
         }
     }
 
+    private function confirmar_registro()
+    {
+        $this->dispatchBrowserEvent('alerta_pago_plataforma_2', [
+            'title' => 'Confirmar Registro',
+            'text' => '¿Está seguro de registrar el pago?',
+            'icon' => 'question',
+            'confirmButtonText' => 'Registrar',
+            'cancelButtonText' => 'Cancelar',
+            'confirmButtonColor' => 'primary',
+            'cancelButtonColor' => 'danger'
+        ]);
+    }
+
+    // los conceptos de quien solo paga constancias del tramite documentario (cuenta nueva o con retiro). null si paga como siempre
+    private function conceptos_de_constancias()
+    {
+        return EnLaPlataforma::conceptos(auth('plataforma')->user()->id_persona, $this->admitido);
+    }
+
+    // los pagos de la lista: los que tienen su numero de documento
+    private function pago_propio($id_pago)
+    {
+        return Pago::where('pago_documento', auth('plataforma')->user()->persona->numero_documento)->findOrFail($id_pago);
+    }
+
     public function guardar_pago()
     {
+        // lo llama la alerta de confirmacion desde el navegador: se vuelve a revisar lo que llega
+        $this->validate([
+            'documento_identidad' => 'in:' . auth('plataforma')->user()->persona->numero_documento,
+            'voucher' => ($this->modo == 'create' ? 'required' : 'nullable') . '|image|mimes:jpg,jpeg,png|max:2048',
+        ]);
+        $concepto_actual = $this->modo == 'create' ? null : $this->pago_propio($this->id_pago)->id_concepto_pago;
+        $constancias = $this->conceptos_de_constancias();
+        if ($constancias && $this->concepto_pago != $concepto_actual && !$constancias->contains((int) $this->concepto_pago)) {
+            return;
+        }
+
         // guardar pago
         if ($this->modo == 'create') {
             $pago = new Pago();
@@ -572,7 +619,7 @@ class Index extends Component
                     $admision = $inscripcion->programa_proceso->admision->admision;
                 } else {
                     $admitido = Admitido::where('id_persona', $persona->id_persona)->orderBy('id_admitido', 'desc')->first();
-                    $admision = $admitido->programa_proceso->admision->admision;
+                    $admision = $admitido ? $admitido->programa_proceso->admision->admision : EnLaPlataforma::CARPETA;
                 }
 
                 $base_path = 'Posgrado/';
@@ -627,7 +674,7 @@ class Index extends Component
                     $admision = $inscripcion->programa_proceso->admision->admision;
                 } else {
                     $admitido = Admitido::where('id_persona', $persona->id_persona)->orderBy('id_admitido', 'desc')->first();
-                    $admision = $admitido->programa_proceso->admision->admision;
+                    $admision = $admitido ? $admitido->programa_proceso->admision->admision : EnLaPlataforma::CARPETA;
                 }
 
                 $base_path = 'Posgrado/';
@@ -747,7 +794,7 @@ class Index extends Component
 
         $this->admitido = Admitido::where('id_persona', $persona->id_persona)->orderBy('id_admitido', 'desc')->first(); // obtenemos el admitido de la inscripcion de la persona del usuario autenticado en la plataforma
         $inscripcion_ultima = Inscripcion::where('id_persona', $persona->id_persona)->orderBy('id_inscripcion', 'desc')->first(); // inscripcion del usuario logueado
-        $evaluacion = $this->admitido ? Evaluacion::where('id_evaluacion', $this->admitido->id_evaluacion)->first() : $inscripcion_ultima->evaluacion()->orderBy('id_evaluacion', 'desc')->first(); // evaluacion de la inscripcion del usuario logueado
+        $evaluacion = $this->admitido ? Evaluacion::where('id_evaluacion', $this->admitido->id_evaluacion)->first() : $inscripcion_ultima?->evaluacion()->orderBy('id_evaluacion', 'desc')->first(); // evaluacion de la inscripcion del usuario logueado
         $admision = $this->admitido ? $this->admitido->programa_proceso->admision : null; // admision del admitido del usuario logueado
 
         // verificar si el usuario logueado tiene una matricula activa
@@ -762,6 +809,9 @@ class Index extends Component
         }
         $canales_pagos = CanalPago::where('canal_pago_estado', 1)->get(); // canales de pago
         $conceptos_pagos = ConceptoPago::where('concepto_pago_estado', 1)->get(); // canales de pago
+        // los que puede elegir en el modal; al editar, tambien el que ya tiene el pago
+        $constancias = $this->conceptos_de_constancias();
+        $conceptos_modal = $constancias ? $conceptos_pagos->filter(fn ($item) => $constancias->contains($item->id_concepto_pago) || ($this->modo == 'edit' && $item->id_concepto_pago == $this->concepto_pago)) : $conceptos_pagos;
 
         // obtenemos deuda de ultima matricula
         $monto_total = $this->admitido ? calcularMontoTotalCostoPorEnsenhanzaEstudiante($this->admitido->id_admitido) : 0;
@@ -773,6 +823,8 @@ class Index extends Component
         $verificar_fecha_matricula_ingresantes = $this->admitido ? $this->verificarFechasMatriculaIngresantes($this->admitido->id_programa_proceso) : false;
 
         return view('livewire.modulo-plataforma.pagos.index', [
+            'conceptos_modal' => $conceptos_modal,
+            'registra_pagos' => !$constancias || $constancias->isNotEmpty(),
             'canal_pagos' => $canal_pagos,
             'pagos' => $pagos,
             'canales_pagos' => $canales_pagos,

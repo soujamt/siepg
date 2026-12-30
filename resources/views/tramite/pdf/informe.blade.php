@@ -40,6 +40,19 @@
             box-shadow: 0 2px 12px rgba(0, 0, 0, .12);
         }
 
+        /* En la ventana de la vista previa (tramite-ventana.js), que ya pone el fondo y la sombra */
+        .en-ventana {
+            padding: 0;
+            background: #fff;
+        }
+
+        .en-ventana .hoja {
+            max-width: none;
+            min-height: 27.1cm;
+            padding: 1.1cm 2.3cm 1.5cm;
+            box-shadow: none;
+        }
+
         .marca {
             position: absolute;
             top: 40%;
