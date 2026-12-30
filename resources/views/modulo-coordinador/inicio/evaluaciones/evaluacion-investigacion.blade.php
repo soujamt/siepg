@@ -1,5 +1,5 @@
 @extends('layouts.modulo-coordinador')
-@section('title', 'Evaluacion de Tema de Tesis - Direccitor de Unidad - Escuela de Posgrado')
+@section('title', 'Evaluacion de Tema de Tesis - Director de Unidad - Escuela de Posgrado')
 @section('content')
 @livewire('modulo-coordinador.inicio.evaluaciones.evaluacion-investigacion', ['id_programa' => $id_programa, 'id_admision' => $id_admision, 'id_evaluacion' => $id_evaluacion], key('modulo-coordinador.inicio.evaluacion-investigacion'))
 @endsection

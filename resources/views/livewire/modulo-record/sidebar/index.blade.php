@@ -57,7 +57,7 @@
                         </span>
                     </a>
                 </div>
-                @include('tramite.siepg.enlace-personal')
+                @include('tramite.siepg.enlace-personal', ['tamano' => 'fs-2'])
             </div>
         </div>
     </div>

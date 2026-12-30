@@ -1,5 +1,5 @@
 @extends('layouts.modulo-coordinador')
-@section('title', 'Programas - Direccitor de Unidad - Escuela de Posgrado')
+@section('title', 'Programas - Director de Unidad - Escuela de Posgrado')
 @section('content')
 @livewire('modulo-coordinador.inicio.programas', ['id_modalidad' => $id_modalidad], key('modulo-coordinador.inicio.programas'))
 @endsection

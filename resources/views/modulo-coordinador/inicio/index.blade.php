@@ -1,5 +1,5 @@
 @extends('layouts.modulo-coordinador')
-@section('title', 'Direccitor de Unidad - Escuela de Posgrado')
+@section('title', 'Director de Unidad - Escuela de Posgrado')
 @section('content')
 @livewire('modulo-coordinador.inicio.index')
 @endsection

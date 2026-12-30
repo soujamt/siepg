@@ -1,5 +1,5 @@
 @extends('layouts.modulo-coordinador')
-@section('title', 'Reporte de Pagos - Direccitor de Unidad - Escuela de Posgrado')
+@section('title', 'Reporte de Pagos - Director de Unidad - Escuela de Posgrado')
 @section('content')
 @livewire('modulo-coordinador.reporte-pagos.index')
 @endsection

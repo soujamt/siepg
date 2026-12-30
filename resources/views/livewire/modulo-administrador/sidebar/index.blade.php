@@ -245,7 +245,7 @@
                 </div>
 
                 {{-- Módulo de trámite documentario --}}
-                @include('tramite.siepg.enlace-personal')
+                @include('tramite.siepg.enlace-personal', ['tamano' => 'fs-2'])
 
                 {{-- Gestión de Matriculas --}}
                 <div class="menu-item">
@@ -383,27 +383,6 @@
                         <span class="menu-title fw-semibold fs-4">
                             Gestión de Retiro
                         </span>
-                    </a>
-                </div>
-
-                {{-- Documentación --}}
-                <div class="menu-item">
-                    <a class="menu-link" href="https://preview.keenthemes.com/html/metronic/docs" target="_blank">
-                        <span class="menu-icon">
-                            <i class="ki-outline ki-laravel fs-2"></i>
-                        </span>
-                        <span class="menu-title fs-4">Documentation</span>
-                    </a>
-                </div>
-
-                {{-- Template --}}
-                <div class="menu-item">
-                    <a class="menu-link" href="https://preview.keenthemes.com/metronic8/demo1/index.html"
-                        target="_blank">
-                        <span class="menu-icon">
-                            <i class="ki-outline ki-bootstrap fs-2"></i>
-                        </span>
-                        <span class="menu-title fs-4">Template</span>
                     </a>
                 </div>
 
