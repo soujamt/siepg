@@ -30,6 +30,7 @@ class RegistroTest extends TestCase
 {
     use DatabaseTransactions;
     use PreparaCuentas;
+    use SinNombresRepetidos;
 
     protected function setUp(): void
     {

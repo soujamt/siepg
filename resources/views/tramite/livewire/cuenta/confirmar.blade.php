@@ -25,7 +25,7 @@
             <button type="button" class="btn btn-light btn-lg w-100 fw-semibold mt-3" wire:click="corregir(false)"><x-tramite.icon name="arrow-left" />Volver</button>
         </form>
     @else
-        <form class="form w-100" novalidate autocomplete="off" wire:submit.prevent="confirmar" wire:key="codigo">
+        <form class="form w-100" novalidate autocomplete="off" wire:submit.prevent="confirmar" wire:key="escribe-codigo">
             <span class="registro-sello" aria-hidden="true"><x-tramite.icon :name="$vuelve ? 'mail-exclamation' : 'mail-opened'" /></span>
             <h1 class="registro-titulo" tabindex="-1" data-registro-titulo>{{ $vuelve ? 'Te falta confirmar tu correo' : 'Confirma tu correo' }}</h1>
             <p class="registro-texto">{{ $vuelve ? 'Tu cuenta está casi lista. Escribe el código nuevo que enviamos a' : 'Escribe el código de 6 números que enviamos a' }} <b>{{ $destino }}</b>.</p>

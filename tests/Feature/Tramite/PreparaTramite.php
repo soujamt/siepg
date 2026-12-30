@@ -27,6 +27,8 @@ use Illuminate\Support\Facades\Storage;
  */
 trait PreparaTramite
 {
+    use SinNombresRepetidos;
+
     private FlujoExpediente $flujo;
 
     private Usuario $secretaria;

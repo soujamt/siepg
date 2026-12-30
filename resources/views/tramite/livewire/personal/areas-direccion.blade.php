@@ -1,5 +1,5 @@
 {{-- Dirección, en «Personal por área»: el director no entra al módulo; aquí se escribe a quién van los informes y el nombre del año. --}}
-<section class="card tramite-area" aria-labelledby="area-direccion" wire:key="area-direccion">
+<section class="card tramite-area" aria-labelledby="area-direccion" wire:key="tarjeta-direccion">
     <div class="card-body">
         <div class="de-que">
             <h2 id="area-direccion">Dirección de la Escuela</h2>

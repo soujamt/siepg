@@ -12,7 +12,7 @@
     <ul class="nav nav-line-tabs nav-line-tabs-2x fs-6 fw-semibold flex-nowrap tramite-pestanas" role="tablist" aria-label="{{ $etiqueta }}">
         @foreach ($pestanas as $clave => $una)
             @php($abierta = $clave === $actual)
-            <li class="nav-item" role="presentation" wire:key="pestana-{{ $clave }}">
+            <li class="nav-item" role="presentation" wire:key="pestana-de-{{ $clave }}">
                 <a href="?pestana={{ $clave }}" id="pestana-{{ $clave }}" data-cola="{{ $clave }}" role="tab" aria-controls="tramite-cola"
                     aria-selected="{{ $abierta ? 'true' : 'false' }}" tabindex="{{ $abierta ? 0 : -1 }}"
                     wire:click.prevent="{{ $accion }}('{{ $clave }}')" @class(['nav-link text-active-primary py-5', 'active' => $abierta])>{{ $una['texto'] }}<span

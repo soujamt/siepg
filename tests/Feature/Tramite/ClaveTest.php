@@ -21,6 +21,7 @@ class ClaveTest extends TestCase
 {
     use DatabaseTransactions;
     use PreparaCuentas;
+    use SinNombresRepetidos;
 
     private UsuarioEstudiante $cuenta;
 

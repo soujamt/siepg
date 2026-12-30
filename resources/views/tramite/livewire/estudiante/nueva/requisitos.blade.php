@@ -52,7 +52,7 @@
         </div>
     @endif
     @if ($agrega)
-        <div class="tramite-recuadro suave {{ $programas->isEmpty() ? '' : 'mt-4' }}" data-otro-programa wire:key="otro-programa"><div class="row g-5">
+        <div class="tramite-recuadro suave {{ $programas->isEmpty() ? '' : 'mt-4' }}" data-otro-programa wire:key="cual-otro-programa"><div class="row g-5">
             <div class="col-sm-6">
                 <label class="form-label fs-6 fw-semibold text-gray-900" for="otro-programa">Programa</label>
                 <x-tramite.select id="otro-programa" wire:model="otro.programa" vacio="Elige el tuyo" :class="$repetido ? 'is-invalid' : ''"

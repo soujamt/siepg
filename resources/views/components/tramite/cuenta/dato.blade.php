@@ -16,7 +16,7 @@
     $ayuda ??= $enBlanco ? 'Lo dejó en blanco.' : ($lista ? 'Eligió' : 'Escribió') . ' «' . ($decia ?? $escribio) . '».';
     $propios = ['id' => "dato-{$id}", 'wire:model.defer' => "cuenta.{$id}", 'aria-describedby' => "dato-{$id}-ayuda"] + ($enBlanco ? [] : ['data-escribio' => $escribio]);
 @endphp
-<div class="{{ $attributes->get('class') }}" wire:key="dato-{{ $id }}">
+<div class="{{ $attributes->get('class') }}" wire:key="corrige-{{ $id }}">
     <label class="form-label fs-6 fw-semibold text-gray-900" for="dato-{{ $id }}">{{ $etiqueta }}</label>
     @if ($lista)
         <x-tramite.select :attributes="$attributes->except('class')->merge($propios)">{{ $slot }}</x-tramite.select>
