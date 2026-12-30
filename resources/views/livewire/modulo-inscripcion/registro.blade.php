@@ -100,25 +100,12 @@
                             <label for="documento_identidad" class="required form-label">
                                 Documento de Identidad
                             </label>
-                            {{-- <span class="ms-1" data-bs-toggle="tooltip"
-                                aria-label="Si ya postuló en inscripciones anteriores, ingrese su DNI y presione el botón Buscar."
-                                data-bs-original-title="Si ya postuló en inscripciones anteriores, ingrese su DNI y presione el botón Buscar.">
-                                <i class="ki-outline ki-information-5 text-gray-600 fs-4"></i>
-                            </span> --}}
-                            {{-- <div class="d-flex">
-                                <div class="flex-grow-1 me-3"> --}}
-                                    <input type="number" wire:model="documento_identidad"
-                                        class="form-control @error('documento_identidad') is-invalid @enderror"
-                                        placeholder="12345678" id="documento_identidad" />
-                                    @error('documento_identidad')
-                                        <span class="text-danger">{{ $message }}</span>
-                                    @enderror
-                                {{-- </div>
-                                <button type="button" wire:click="buscar_persona"
-                                    class="btn btn-secondary fw-bold flex-shrink-0">
-                                    Buscar
-                                </button>
-                            </div> --}}
+                            <input type="number" wire:model="documento_identidad"
+                                class="form-control @error('documento_identidad') is-invalid @enderror"
+                                placeholder="12345678" id="documento_identidad" />
+                            @error('documento_identidad')
+                                <span class="text-danger">{{ $message }}</span>
+                            @enderror
                         </div>
                         <div class="col-md-6">
                             <label for="numero_operacion" class="required form-label">
@@ -312,8 +299,61 @@
                 </button>
             </div>
         @endif
+        {{-- formulario paso 3: quien ya esta registrado. Este formulario no pide contraseña, asi que no muestra sus datos --}}
+        @if ($paso === 3 && $ya_registrado)
+            <div class="card shadow-sm mt-5">
+                <div class="card-header">
+                    <h3 class="card-title fw-bold fs-2">
+                        Información Personal
+                    </h3>
+                </div>
+                <div class="card-body">
+                    <div class="alert bg-light-primary border border-3 border-primary d-flex align-items-center gap-2 p-5 mb-8">
+                        <i class="ki-duotone ki-information-5 fs-2qx me-4 text-primary">
+                            <i class="path1"></i>
+                            <i class="path2"></i>
+                            <i class="path3"></i>
+                        </i>
+                        <div class="d-flex flex-column">
+                            <h4 class="mb-1 text-dark fs-4">
+                                El documento {{ $documento_identidad }} ya está registrado en la Escuela
+                            </h4>
+                            <span class="fw-medium fs-5">
+                                No hace falta que vuelva a escribir sus datos: usaremos los que ya tenemos. Por
+                                seguridad, aquí no se muestran ni se cambian.
+                            </span>
+                        </div>
+                    </div>
+                    <ul class="fs-5 mb-0">
+                        <li class="mb-3">
+                            Si este no es su documento, regrese al Paso 1 y corríjalo.
+                        </li>
+                        <li class="mb-3">
+                            Si cambió su celular, su correo o su dirección, actualícelos en
+                            <a href="{{ route('plataforma.perfil') }}" target="_blank" class="fw-bold">Mi Perfil</a>,
+                            en la Plataforma del Estudiante.
+                        </li>
+                        <li>
+                            Si otro dato tiene un error, o no puede ingresar a la plataforma, escriba a
+                            <a href="mailto:admision_posgrado@unu.edu.pe" class="fw-bold">admision_posgrado@unu.edu.pe</a>.
+                        </li>
+                    </ul>
+                </div>
+            </div>
+            {{-- botones --}}
+            <div class="d-flex justify-content-between mt-8">
+                <button type="button" class="btn btn-secondary hover-elevate-down" style="width: 150px"
+                    wire:click.prevent="paso_2()">
+                    Regresar
+                </button>
+                <button type="button" class="btn btn-primary hover-elevate-down" style="width: 150px"
+                    wire:click.prevent="paso_4()">
+                    Siguiente
+                </button>
+            </div>
+        @endif
         {{-- formulario paso 3 --}}
-        @if ($paso === 3)
+        @if ($paso === 3 && !$ya_registrado)
             <div class="card shadow-sm mt-5">
                 <div class="card-header">
                     <h3 class="card-title fw-bold fs-2">
@@ -848,8 +888,12 @@
                                                     :
                                                 </td>
                                                 <td class="col-md-9">
-                                                    {{ $paterno }} {{ $materno }},
-                                                    {{ $nombres }}
+                                                    @if ($ya_registrado)
+                                                        Ya registrado en la Escuela
+                                                    @else
+                                                        {{ $paterno }} {{ $materno }},
+                                                        {{ $nombres }}
+                                                    @endif
                                                 </td>
                                             </tr>
                                             <tr>
@@ -871,7 +915,7 @@
                                                     :
                                                 </td>
                                                 <td class="col-md-9">
-                                                    {{ $email }}
+                                                    {{ $ya_registrado ? 'El que tiene registrado en la Escuela' : $email }}
                                                 </td>
                                             </tr>
                                             <tr>

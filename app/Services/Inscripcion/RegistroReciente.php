@@ -3,11 +3,12 @@
 namespace App\Services\Inscripcion;
 
 /**
- * Registro recién hecho en este navegador, en /posgrado/registro (alumnos) o /posgrado/registro-docente.
+ * Registro recién hecho en este navegador, en /posgrado/registro (alumnos), /posgrado/registro-docente o
+ * /inscripcion/registro (admisión).
  *
- * La página final muestra el usuario y la contraseña inicial, y la ruta previa envía esas credenciales
- * por correo. Por eso solo las usa el navegador que acaba de registrarse, durante unos minutos, y el
- * correo sale una sola vez.
+ * La página final muestra el usuario y la contraseña inicial (en la admisión, dentro de la ficha), y la
+ * ruta previa los envía por correo. Por eso solo las usa el navegador que acaba de registrarse, durante
+ * unos minutos, y el correo sale una sola vez.
  */
 final class RegistroReciente
 {
@@ -15,12 +16,15 @@ final class RegistroReciente
 
     public const DOCENTE = 'posgrado.registro_docente';
 
+    public const INSCRIPCION = 'inscripcion.registro';
+
     public const MINUTOS = 30;
 
     /**
      * Lo llama el componente de registro al guardar.
      *
-     * @param  array<string, int>  $ids  id_persona (alumno), o id_trabajador e id_docente (docente)
+     * @param  array<string, int|bool>  $ids  id_persona (alumno), id_trabajador e id_docente (docente), o
+     *                                        id_inscripcion y ver_ficha (admisión)
      */
     public static function recordar(string $registro, array $ids): void
     {

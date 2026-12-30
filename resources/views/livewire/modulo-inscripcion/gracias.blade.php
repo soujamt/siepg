@@ -17,7 +17,11 @@
         </i>
         <div class="d-flex flex-column">
             <h4 class="mb-0 fs-3">
-                Su ficha de inscripción ha sido enviado a su correo electrónico y se encuentra disponible para descargarlo a continuación.
+                @if ($ver_ficha)
+                    Su ficha de inscripción ha sido enviado a su correo electrónico y se encuentra disponible para descargarlo a continuación.
+                @else
+                    Su ficha de inscripción ha sido enviada al correo que tiene registrado en la Escuela. Por seguridad no se muestra aquí, pero también puede descargarla en la Plataforma del Estudiante, en «Admisión».
+                @endif
             </h4>
         </div>
     </div>
@@ -35,18 +39,26 @@
         </div>
     </div>
     {{-- boton --}}
-    <div class="d-flex justify-content-between">
+    <div class="d-flex justify-content-between gap-3">
         <a href="{{ route('inscripcion.auth') }}" class="btn btn-secondary">
             <i class="fa-sharp fa-solid fa-arrow-left"></i>
             Volver al inicio
         </a>
-        <button wire:click="descargar_pdf({{ $id_inscripcion }})" class="btn btn-primary hover-scale">
-            <i class="fa-sharp fa-solid fa-download"></i>
-            Descargar ficha de inscripción
-        </button>
+        @if ($ver_ficha)
+            <button wire:click="descargar_pdf" class="btn btn-primary hover-scale">
+                <i class="fa-sharp fa-solid fa-download"></i>
+                Descargar ficha de inscripción
+            </button>
+        @else
+            <a href="{{ route('plataforma.admision') }}" class="btn btn-primary hover-scale">
+                Ir a la Plataforma del Estudiante
+            </a>
+        @endif
     </div>
     {{-- pdf --}}
-    <div class="my-5">
-        <embed src="{{ asset($inscripcion->inscripcion_ficha_url) }}" class="rounded" type="application/pdf" width="100%" height="700px" />
-    </div>
+    @if ($ver_ficha)
+        <div class="my-5">
+            <embed src="{{ asset($inscripcion->inscripcion_ficha_url) }}" class="rounded" type="application/pdf" width="100%" height="700px" />
+        </div>
+    @endif
 </div>

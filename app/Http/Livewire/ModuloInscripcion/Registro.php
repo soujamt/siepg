@@ -23,6 +23,7 @@ use App\Models\TipoSeguimiento;
 use App\Models\Ubigeo;
 use App\Models\Universidad;
 use App\Models\UsuarioEstudiante;
+use App\Services\Inscripcion\RegistroReciente;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Illuminate\Support\Facades\File;
@@ -31,6 +32,9 @@ use Illuminate\Support\Facades\Hash;
 class Registro extends Component
 {
     use WithFileUploads; // sirve para subir archivos
+
+    private const YA_INSCRITO = 'Este documento ya tiene una inscripción en este proceso de admisión. Si necesita corregir algo o cambiar de programa, escriba a admision_posgrado@unu.edu.pe';
+    private const CORREO_CON_CUENTA = 'Este correo ya tiene una cuenta en la Escuela. Escriba otro correo o, si es el suyo, revise el documento de identidad que ingresó en el paso 1';
 
     public $paso = 0; // variable para el paso de la vista
     public $total_pasos = 3; // variable para el total de pasos de la vista
@@ -48,7 +52,6 @@ class Registro extends Component
     public $expediente, $expediente_array, $expedientes_count, $expedientes = []; // variable para el formulario de registro de expediente
     public $mostrar_tipo_expediente; // sirve para mostrar los expedientes segun el programa que elija el usuario
     public $iteration; // sirve para actualizar el componente de expediente
-    public $modo = 'create'; // sirve para cargar informacion del registro en los formularios
     public $modo_expediente = 'create'; // sirve para cargar informacion del registro en los formularios
     public $check_expediente = false;   // sirve para hacer el seguimiento de los expedientes de grado academico
     // true = acepta la declaracion jurada, false = no acepta la declaracion jurada
@@ -89,62 +92,37 @@ class Registro extends Component
         $this->ubigeo_nacimiento_array = Ubigeo::all();
     }
 
-    public function buscar_persona()
+    // La persona que ya tiene este documento. El formulario no pide contraseña, asi que de ella no se
+    // muestra, no se pide y no se cambia ningun dato: se usan los que tiene la Escuela.
+    private function persona_registrada()
     {
-        if ($this->documento_identidad == null) {
-            // mostramos alerta de persona no encontrada
-            $this->dispatchBrowserEvent('registro_inscripcion', [
-                'title' => '',
-                'text' => 'Debe ingresar un número de documento',
-                'icon' => 'error',
-                'confirmButtonText' => 'Aceptar',
-                'color' => 'danger'
-            ]);
-            return;
-        }
-        $persona = Persona::where('numero_documento', $this->documento_identidad)->first();
-        if ($persona) { // si existe la persona
-            $this->id_persona = $persona->id_persona;
-            $this->paterno = $persona->apellido_paterno;
-            $this->materno = $persona->apellido_materno;
-            $this->nombres = $persona->nombre;
-            $this->fecha_nacimiento = $persona->fecha_nacimiento;
-            $this->genero = $persona->id_genero;
-            $this->estado_civil = $persona->id_estado_civil;
-            $this->grado_academico = $persona->id_grado_academico;
-            $this->especialidad_carrera = $persona->especialidad_carrera;
-            $this->discapacidad = $persona->id_discapacidad;
-            $this->direccion = $persona->direccion;
-            $this->celular = $persona->celular;
-            $this->celular_opcional = $persona->celular_opcional;
-            $this->año_egreso = $persona->año_egreso;
-            $this->email = $persona->correo;
-            $this->email_opcional = $persona->correo_opcional;
-            $this->universidad = $persona->id_universidad;
-            $this->centro_trabajo = $persona->centro_trabajo;
-            $this->pais_direccion = $persona->pais_direccion;
-            $this->pais_nacimiento = $persona->pais_nacimiento;
-            $this->ubigeo_direccion = $persona->ubigeo_direccion;
-            $this->ubigeo_nacimiento = $persona->ubigeo_nacimiento;
-            $this->modo = 'update';
-            // mostramos alerta de persona no encontrada
-            $this->dispatchBrowserEvent('registro_inscripcion', [
-                'title' => '',
-                'text' => 'Se encontró a la persona con el número de documento ' . $this->documento_identidad . ', continue con el registro de inscripción',
-                'icon' => 'success',
-                'confirmButtonText' => 'Aceptar',
-                'color' => 'success'
-            ]);
-        } else {
-            // mostramos alerta de persona no encontrada
-            $this->dispatchBrowserEvent('registro_inscripcion', [
-                'title' => '',
-                'text' => 'No se encontró a la persona con el número de documento ingresado para rellenar los campos del formulario, continue con el registro de inscripción',
-                'icon' => 'error',
-                'confirmButtonText' => 'Aceptar',
-                'color' => 'danger'
-            ]);
-        }
+        return Persona::where('numero_documento', $this->documento_identidad)->first();
+    }
+
+    // Una persona tiene una sola inscripcion por proceso, como en el traslado de inscripciones: los
+    // archivos de la segunda reemplazarian a los de la primera
+    private function ya_inscrito_en_el_proceso()
+    {
+        return Inscripcion::whereHas('persona', fn ($query) => $query->where('numero_documento', $this->documento_identidad))
+            ->whereHas('programa_proceso', fn ($query) => $query->where('id_admision', $this->admision->id_admision))
+            ->exists();
+    }
+
+    // El correo es el usuario con el que se ingresa a la plataforma
+    private function correo_con_cuenta($correo)
+    {
+        return UsuarioEstudiante::where('usuario_estudiante', $correo)->exists();
+    }
+
+    private function alerta_error($text)
+    {
+        $this->dispatchBrowserEvent('registro_inscripcion', [
+            'title' => '',
+            'text' => $text,
+            'icon' => 'error',
+            'confirmButtonText' => 'Aceptar',
+            'color' => 'danger'
+        ]);
     }
 
     public function updated($propertyName)
@@ -199,6 +177,11 @@ class Registro extends Component
     public function paso_2()
     {
         $this->validacion();
+
+        if ($this->ya_inscrito_en_el_proceso()) {
+            $this->alerta_error(self::YA_INSCRITO);
+            return;
+        }
 
         $admision = Admision::where('admision_estado', 1)->first();
 
@@ -283,6 +266,11 @@ class Registro extends Component
     public function paso_4()
     {
         $this->validacion();
+        if ($this->paso === 3 && !$this->persona_registrada() && $this->correo_con_cuenta($this->email)) {
+            $this->addError('email', self::CORREO_CON_CUENTA);
+            $this->alerta_error(self::CORREO_CON_CUENTA);
+            return;
+        }
         $this->paso = 4;
     }
 
@@ -328,6 +316,9 @@ class Registro extends Component
         } elseif ($this->paso === 3) {
             $this->resetErrorBag();
             $this->resetValidation();
+            if ($this->persona_registrada()) {
+                return; // no se le piden datos
+            }
             if ($this->ubigeo_direccion == 1893) {
                 $this->validate([
                     'paterno' => 'required|max:50',
@@ -485,29 +476,8 @@ class Registro extends Component
         ]);
     }
 
-    public function registrar_inscripcion()
+    private function registrar_persona()
     {
-        // dd($this->all());
-        // validar declaracion jurada
-        if ($this->declaracion_jurada == false) {
-            // emitir evento para mostrar mensaje de alerta de declaracion jurada
-            $this->dispatchBrowserEvent('registro_inscripcion', [
-                'title' => '',
-                'text' => 'Debe aceptar la declaración jurada para continuar con el proceso de inscripción',
-                'icon' => 'error',
-                'confirmButtonText' => 'Aceptar',
-                'color' => 'danger'
-            ]);
-
-            // validar el campo de declaracion jurada para que no se envie el formulario
-            $this->validate([
-                'declaracion_jurada' => 'accepted',
-            ]);
-
-            // redireccionar a la misma pagina
-            return redirect()->back();
-        }
-
         // verificamos el pais de procedencia de la direccion
         if ($this->ubigeo_direccion == 1893) {
             // Remove the unnecessary assignment to the same variable
@@ -532,103 +502,87 @@ class Registro extends Component
         $this->direccion = str_replace(["á", "é", "í", "ó", "ú", "Á", "É", "Í", "Ó", "Ú"], ["a", "e", "i", "o", "u", "A", "E", "I", "O", "U"], $this->direccion);
         $this->centro_trabajo = str_replace(["á", "é", "í", "ó", "ú", "Á", "É", "Í", "Ó", "Ú"], ["a", "e", "i", "o", "u", "A", "E", "I", "O", "U"], $this->centro_trabajo);
 
-        // registro de formulario de inscripcion
-        $persona = Persona::where('numero_documento', $this->documento_identidad)->first();
-        if ($persona) {
-            // actualizar datos de persona
-            $persona->apellido_paterno = mb_strtoupper($this->paterno, 'UTF-8');
-            $persona->apellido_materno = mb_strtoupper($this->materno, 'UTF-8');
-            $persona->nombre = mb_strtoupper($this->nombres, 'UTF-8');
-            $persona->nombre_completo = mb_strtoupper($this->paterno . ' ' . $this->materno . ' ' . $this->nombres, 'UTF-8');
-            $persona->id_genero = $this->genero;
-            $persona->fecha_nacimiento = $this->fecha_nacimiento;
-            $persona->direccion = mb_strtoupper($this->direccion, 'UTF-8');
-            $persona->celular = $this->celular;
-            if ($this->celular_opcional != null) {
-                $persona->celular_opcional = $this->celular_opcional;
-            } else {
-                $persona->celular_opcional = null;
-            }
-            $persona->correo = mb_strtolower($this->email, 'UTF-8');
-            if ($this->email_opcional != null) {
-                $persona->correo_opcional = mb_strtolower($this->email_opcional, 'UTF-8');
-            } else {
-                $persona->correo_opcional = null;
-            }
-            $persona->año_egreso = $this->año_egreso;
-            $persona->especialidad_carrera = mb_strtoupper($this->especialidad_carrera, 'UTF-8');
-            $persona->centro_trabajo = mb_strtoupper($this->centro_trabajo, 'UTF-8');
-            if (strlen($this->documento) == 8) {
-                $persona->id_tipo_documento = 1;
-            } else if (strlen($this->documento) == 9) {
-                $persona->id_tipo_documento = 2;
-            }
-            $persona->id_discapacidad = $this->discapacidad;
-            $persona->id_estado_civil = $this->estado_civil;
-            $persona->id_grado_academico = $this->grado_academico;
-            $persona->id_universidad = $this->universidad;
-            $persona->ubigeo_direccion = $this->ubigeo_direccion;
-            $persona->pais_direccion = $this->pais_direccion;
-            $persona->ubigeo_nacimiento = $this->ubigeo_nacimiento;
-            $persona->pais_nacimiento = $this->pais_nacimiento;
-            $persona->save();
-
-            // asignar id de persona
-            $this->id_persona = $persona->id_persona;
+        // registrar datos de persona
+        $persona = new Persona();
+        $persona->numero_documento = $this->documento_identidad;
+        $persona->apellido_paterno = mb_strtoupper($this->paterno, 'UTF-8');
+        $persona->apellido_materno = mb_strtoupper($this->materno, 'UTF-8');
+        $persona->nombre = mb_strtoupper($this->nombres, 'UTF-8');
+        $persona->nombre_completo = mb_strtoupper($this->paterno . ' ' . $this->materno . ' ' . $this->nombres, 'UTF-8');
+        $persona->id_genero = $this->genero;
+        $persona->fecha_nacimiento = $this->fecha_nacimiento;
+        $persona->direccion = mb_strtoupper($this->direccion, 'UTF-8');
+        $persona->celular = $this->celular;
+        if ($this->celular_opcional != null) {
+            $persona->celular_opcional = $this->celular_opcional;
         } else {
-            // registrar datos de persona
-            $persona = new Persona();
-            $persona->numero_documento = $this->documento_identidad;
-            $persona->apellido_paterno = mb_strtoupper($this->paterno, 'UTF-8');
-            $persona->apellido_materno = mb_strtoupper($this->materno, 'UTF-8');
-            $persona->nombre = mb_strtoupper($this->nombres, 'UTF-8');
-            $persona->nombre_completo = mb_strtoupper($this->paterno . ' ' . $this->materno . ' ' . $this->nombres, 'UTF-8');
-            $persona->id_genero = $this->genero;
-            $persona->fecha_nacimiento = $this->fecha_nacimiento;
-            $persona->direccion = mb_strtoupper($this->direccion, 'UTF-8');
-            $persona->celular = $this->celular;
-            if ($this->celular_opcional != null) {
-                $persona->celular_opcional = $this->celular_opcional;
-            } else {
-                $persona->celular_opcional = null;
-            }
-            $persona->correo = mb_strtolower($this->email, 'UTF-8');
-            if ($this->email_opcional != null) {
-                $persona->correo_opcional = mb_strtolower($this->email_opcional, 'UTF-8');
-            } else {
-                $persona->correo_opcional = null;
-            }
-            $persona->año_egreso = $this->año_egreso;
-            $persona->especialidad_carrera = mb_strtoupper($this->especialidad_carrera, 'UTF-8');
-            $persona->centro_trabajo = mb_strtoupper($this->centro_trabajo, 'UTF-8');
-            $persona->id_tipo_documento = $this->tipo_documento;
-            $persona->id_discapacidad = $this->discapacidad;
-            $persona->id_estado_civil = $this->estado_civil;
-            $persona->id_grado_academico = $this->grado_academico;
-            $persona->id_universidad = $this->universidad;
-            $persona->ubigeo_direccion = $this->ubigeo_direccion;
-            $persona->pais_direccion = $this->pais_direccion;
-            $persona->ubigeo_nacimiento = $this->ubigeo_nacimiento;
-            $persona->pais_nacimiento = $this->pais_nacimiento;
-            $persona->save();
-
-            // asignar id de persona
-            $this->id_persona = $persona->id_persona;
+            $persona->celular_opcional = null;
         }
+        $persona->correo = mb_strtolower($this->email, 'UTF-8');
+        if ($this->email_opcional != null) {
+            $persona->correo_opcional = mb_strtolower($this->email_opcional, 'UTF-8');
+        } else {
+            $persona->correo_opcional = null;
+        }
+        $persona->año_egreso = $this->año_egreso;
+        $persona->especialidad_carrera = mb_strtoupper($this->especialidad_carrera, 'UTF-8');
+        $persona->centro_trabajo = mb_strtoupper($this->centro_trabajo, 'UTF-8');
+        $persona->id_tipo_documento = $this->tipo_documento;
+        $persona->id_discapacidad = $this->discapacidad;
+        $persona->id_estado_civil = $this->estado_civil;
+        $persona->id_grado_academico = $this->grado_academico;
+        $persona->id_universidad = $this->universidad;
+        $persona->ubigeo_direccion = $this->ubigeo_direccion;
+        $persona->pais_direccion = $this->pais_direccion;
+        $persona->ubigeo_nacimiento = $this->ubigeo_nacimiento;
+        $persona->pais_nacimiento = $this->pais_nacimiento;
+        $persona->save();
 
-        // verificar si la persona ya se encuentra inscrita y evitar inscripciones duplicadas o multiples
-        $inscripcion = Inscripcion::where('id_persona', $this->id_persona)
-            ->where('id_programa_proceso', $this->programa)
-            ->first();
-        if ($inscripcion) {
-            // emitir evento para mostrar mensaje de alerta de inscripcion duplicada
+        return $persona;
+    }
+
+    public function registrar_inscripcion()
+    {
+        // dd($this->all());
+        // validar declaracion jurada
+        if ($this->declaracion_jurada == false) {
+            // emitir evento para mostrar mensaje de alerta de declaracion jurada
             $this->dispatchBrowserEvent('registro_inscripcion', [
                 'title' => '',
-                'text' => 'La persona ya se encuentra inscrita en el programa seleccionado',
+                'text' => 'Debe aceptar la declaración jurada para continuar con el proceso de inscripción',
                 'icon' => 'error',
                 'confirmButtonText' => 'Aceptar',
                 'color' => 'danger'
             ]);
+
+            // validar el campo de declaracion jurada para que no se envie el formulario
+            $this->validate([
+                'declaracion_jurada' => 'accepted',
+            ]);
+
+            // redireccionar a la misma pagina
+            return redirect()->back();
+        }
+
+        // el paso 1 se revisa otra vez al enviar: el documento decide de quien es la inscripcion y el voucher se
+        // guarda en una carpeta publica
+        $this->validate([
+            'documento_identidad' => 'required|digits_between:8,9',
+            'voucher' => 'required|image|mimes:jpg,jpeg,png|max:4096',
+        ]);
+
+        $persona = $this->persona_registrada();
+        $ya_registrado = $persona !== null;
+
+        // verificar si la persona ya se encuentra inscrita y evitar inscripciones duplicadas o multiples
+        if ($this->ya_inscrito_en_el_proceso()) {
+            $this->alerta_error(self::YA_INSCRITO);
+            return;
+        }
+
+        // verificar que el correo no sea el de la cuenta de otra persona
+        if (!$ya_registrado && $this->correo_con_cuenta($this->email)) {
+            $this->alerta_error(self::CORREO_CON_CUENTA);
             return;
         }
 
@@ -649,6 +603,14 @@ class Registro extends Component
             ]);
             return;
         }
+
+        // registro de formulario de inscripcion: a quien ya esta registrado no se le cambia ningun dato
+        if (!$ya_registrado) {
+            $persona = $this->registrar_persona();
+        }
+
+        // asignar id de persona
+        $this->id_persona = $persona->id_persona;
 
         // registrar datos deL pago
         $pago = new Pago();
@@ -671,8 +633,8 @@ class Registro extends Component
             // Asegurar que se creen los directorios con los permisos correctos
             $path = asignarPermisoFolders($base_path, $folders);
 
-            // Nombre del archivo
-            $filename = 'voucher-pago.' . $this->voucher->getClientOriginalExtension();
+            // Nombre del archivo, con la extension que corresponde a su contenido y no la que manda el navegador
+            $filename = 'voucher-pago.' . $this->voucher->extension();
             $nombre_db = $path . $filename;
 
             // Guardar el archivo
@@ -769,21 +731,24 @@ class Registro extends Component
             }
         }
 
-        // Registrar datos de usuario del estudiante
-        $usuario_estudiante = UsuarioEstudiante::where('usuario_estudiante', $this->email)->first();
-        if ($usuario_estudiante === null) {
+        // Registrar datos de usuario del estudiante. Una cuenta que ya existe no se toca: ni su usuario ni su contraseña
+        $tiene_cuenta = UsuarioEstudiante::where('id_persona', $this->id_persona)->exists();
+        if (!$tiene_cuenta && !$this->correo_con_cuenta($persona->correo)) {
             $usuario_estudiante = new UsuarioEstudiante();
-            $usuario_estudiante->usuario_estudiante = $this->email;
+            $usuario_estudiante->usuario_estudiante = $persona->correo;
             $usuario_estudiante->usuario_estudiante_password = Hash::make($persona->numero_documento);
             $usuario_estudiante->usuario_estudiante_creacion = now();
             $usuario_estudiante->usuario_estudiante_estado = 1;
             $usuario_estudiante->id_persona = $this->id_persona;
             $usuario_estudiante->save();
-        } else {
-            // falta mostrar mensaje de que el usuario ya existe y de que se le actualizo la contraseña
-            $usuario_estudiante->usuario_estudiante_password = Hash::make($persona->numero_documento);
-            $usuario_estudiante->save();
         }
+
+        // La pagina final y el correo con la ficha son solo para este navegador. Quien ya estaba registrado no
+        // ve su ficha alli, porque trae sus datos y aqui no se sabe si es esa persona: le llega a su correo
+        RegistroReciente::recordar(RegistroReciente::INSCRIPCION, [
+            'id_inscripcion' => $this->id_inscripcion,
+            'ver_ficha' => !$ya_registrado,
+        ]);
 
         // alerta de cuenta regresiva
         $this->dispatchBrowserEvent('alerta_final_registro');
@@ -814,6 +779,7 @@ class Registro extends Component
         $tipo_seguimiento_constancia_sunedu = TipoSeguimiento::where('id_tipo_seguimiento', 1)
             ->first();
         return view('livewire.modulo-inscripcion.registro', [
+            'ya_registrado' => $this->paso >= 3 && $this->persona_registrada() !== null,
             'tipo_documentos' => $tipo_documentos,
             'canales_pagos' => $canales_pagos,
             'conceptos_pagos' => $conceptos_pagos,

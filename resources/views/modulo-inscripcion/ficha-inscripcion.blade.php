@@ -794,15 +794,20 @@
             </thead>
         </table>
         <div style="margin-top: 0.5rem"></div>
+        @php
+            // Quien ya tenia cuenta la conserva: su documento solo es la contraseña mientras no la haya cambiado
+            $cuenta = App\Models\UsuarioEstudiante::where('id_persona', $persona->id_persona)->first();
+            $contrasena_inicial = !$cuenta || Illuminate\Support\Facades\Hash::check($persona->numero_documento, $cuenta->usuario_estudiante_password);
+        @endphp
         <table class="tablita">
             <thead>
                 <tr>
                     <th class="tabla4" style="background-color: rgb(200, 229, 255)"><div class="titulo3" style="font-size: small;">Usuario</div></th>
-                    <th class="tabla4" style="text-align: initial; font-size: small;">{{ $persona->correo }}</th>
+                    <th class="tabla4" style="text-align: initial; font-size: small;">{{ $cuenta ? mb_strtolower($cuenta->usuario_estudiante) : $persona->correo }}</th>
                 </tr>
                 <tr>
                     <th class="tabla4" style="background-color: rgb(200, 229, 255)"><div class="titulo3" style="font-size: small;">Contraseña</div></th>
-                    <th class="tabla4" style="text-align: initial; font-size: small;">{{ $persona->numero_documento }}</th>
+                    <th class="tabla4" style="text-align: initial; font-size: small;">{{ $contrasena_inicial ? $persona->numero_documento : 'La que usted creó' }}</th>
                 </tr>
                 <tr>
                     <th class="tabla4" style="background-color: rgb(200, 229, 255)"><div class="titulo3" style="font-size: small;">Link</div></th>

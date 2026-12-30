@@ -51,12 +51,19 @@ class InscripcionController extends Controller
 
     public function gracias($id_inscripcion)
     {
+        // Solo el navegador que acaba de inscribirse: la ficha trae sus datos, su usuario y su contraseña inicial
+        $registro = RegistroReciente::de(RegistroReciente::INSCRIPCION, 'id_inscripcion', $id_inscripcion);
+        if (!$registro) {
+            return redirect()->route('plataforma.login');
+        }
+
         $inscripcion = Inscripcion::find($id_inscripcion);
         if (!$inscripcion) {
             abort(404);
         }
         return view('modulo-inscripcion.gracias', [
-            'id_inscripcion' => $id_inscripcion
+            'id_inscripcion' => $id_inscripcion,
+            'ver_ficha' => $registro['ver_ficha']
         ]);
     }
 
@@ -82,6 +89,10 @@ class InscripcionController extends Controller
 
     public function ficha_inscripcion_email($id)
     {
+        if (!RegistroReciente::de(RegistroReciente::INSCRIPCION, 'id_inscripcion', $id)) {
+            return redirect()->route('plataforma.login');
+        }
+
         $inscripcion = Inscripcion::where('id_inscripcion', $id)->first(); // Datos de la inscripcion
 
         $pago = Pago::where('id_pago', $inscripcion->id_pago)->first();
@@ -159,8 +170,10 @@ class InscripcionController extends Controller
 
         // Proceso para generar el pdf de inscripcion y enviarlo al correo
         $inscripcion = Inscripcion::find($id); // Datos de la inscripcion
-        // Proceso para generar el pdf de inscripcion y enviarlo al correo
-        ProcessRegistroFichaInscripcion2::dispatch($inscripcion, 'create'); // Proceso para generar el pdf de inscripcion y enviarlo al correo
+        // El correo con la ficha se envia una sola vez, aunque recargue o vuelva atras
+        if (RegistroReciente::tomarCorreo(RegistroReciente::INSCRIPCION)) {
+            ProcessRegistroFichaInscripcion2::dispatch($inscripcion, 'create'); // Proceso para generar el pdf de inscripcion y enviarlo al correo
+        }
 
         // redireccionar a la pagina final
         return redirect()->route('inscripcion.gracias', ['id' => $id]);
