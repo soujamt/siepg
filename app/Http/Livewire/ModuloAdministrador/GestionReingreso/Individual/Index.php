@@ -13,6 +13,8 @@ use App\Models\ProgramaProcesoGrupo;
 use App\Models\Reingreso;
 use App\Services\Matricula\CuposDeGrupo;
 use App\Services\Reingreso\AvanceCiclos;
+use App\Services\Reingreso\AvisoReingreso;
+use App\Services\Reingreso\DeudaAnterior;
 use App\Services\Reingreso\MatriculaReingreso;
 use App\Services\Reingreso\RegistroReingreso;
 use DomainException;
@@ -220,7 +222,7 @@ class Index extends Component
             ->only($this->cursos()->pluck('id_curso_programa_plan'))
             ->filter(fn ($item) => $this->tieneNota($item))
             ->map(fn ($item) => [
-                'nota' => (float) ($item['nota'] ?? 0),
+                'nota' => (int) round((float) ($item['nota'] ?? 0)), // sin decimales, como las del docente: 13.5 ya es 14
                 'nsp' => !empty($item['nsp']),
                 'periodo' => $item['periodo'] ?? null,
                 'fecha' => $item['fecha_nota'] ?? null,
@@ -371,10 +373,23 @@ class Index extends Component
             : 'Se matricula cuando abras el ciclo ' . convertirNumeroARomano($ciclo) . ', como siempre.';
     }
 
+    // lo que dejo sin pagar antes de retirarse. Avisa pero no bloquea: la constancia de no adeudo la da Posgrado
+    private function avisoDeuda(): ?array
+    {
+        $deuda = $this->detalle_estudiante ? DeudaAnterior::de($this->detalle_estudiante) : null;
+
+        return $deuda ? [
+            'color' => 'warning',
+            'titulo' => 'Debe ' . AvisoReingreso::soles($deuda->monto()) . ' de enseñanza del ' . $deuda->ciclos() . '.',
+            'texto' => 'Para reingresar no debe tener pagos pendientes: pídele que lo pague antes de registrar su reingreso.'
+                . ($deuda->enRevision ? ' Ya registró ' . AvisoReingreso::soles($deuda->enRevision) . ', que Contabilidad todavía no valida.' : ''),
+        ] : null;
+    }
+
     // lo que pagara el alumno: su matricula y la enseñanza de los cursos que le faltan
     private function costos(ProgramaProceso $proceso, AvanceCiclos $avance): array
     {
-        $soles = fn ($monto) => 'S/. ' . number_format($monto, 2, ',', '.');
+        $soles = AvisoReingreso::soles(...);
         $monto = fn ($concepto) => $soles(ConceptoPago::find($concepto)->concepto_pago_monto);
         $extemporanea = $monto(MatriculaReingreso::CONCEPTO_EXTEMPORANEA);
         $fin = date('d/m/Y', strtotime($proceso->admision->admision_fecha_fin_matricula));
@@ -465,6 +480,7 @@ class Index extends Component
             'reingreso_fecha' => Reingreso::find($this->id_reingreso),
             'estados_matricula' => $reingresos->mapWithKeys(fn ($reingreso) => [$reingreso->id_reingreso => $this->estadoMatricula($reingreso)]),
             'estudiantes' => $estudiantes,
+            'aviso_deuda' => $this->paso == 1 ? $this->avisoDeuda() : null,
             'planes' => $planes,
             'procesos' => $procesos,
             'proceso_elegido' => $proceso_elegido,

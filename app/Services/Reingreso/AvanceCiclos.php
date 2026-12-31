@@ -21,7 +21,7 @@ class AvanceCiclos
     private Collection $llevando; // id_curso_programa_plan
 
     /**
-     * @param array<int, array{nota: float, nsp: bool}> $notas por id_curso_programa_plan
+     * @param array<int, array{nota: int, nsp: bool}> $notas por id_curso_programa_plan
      */
     public function __construct(int $idAdmitido, ProgramaProceso $proceso, array $notas = [])
     {

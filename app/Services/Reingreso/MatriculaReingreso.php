@@ -127,6 +127,12 @@ class MatriculaReingreso
         return $this->matriculas()->last();
     }
 
+    /** Lo que dejó sin pagar en los procesos de antes de reingresar, o null si no debe nada. */
+    public function deudaAnterior(): ?DeudaAnterior
+    {
+        return DeudaAnterior::de($this->admitido, $this->matriculas()->pluck('id_matricula')->all());
+    }
+
     /** Ciclo en el que le toca matricularse: el primero que no tiene completo, después del último que llevó en este proceso. */
     public function siguienteCiclo(): int
     {

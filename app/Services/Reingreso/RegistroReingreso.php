@@ -40,7 +40,7 @@ class RegistroReingreso
     }
 
     /**
-     * @param array<int, array{nota: float, nsp: bool, periodo: ?string, fecha: ?string}> $notas por id_curso_programa_plan
+     * @param array<int, array{nota: int, nsp: bool, periodo: ?string, fecha: ?string}> $notas por id_curso_programa_plan
      */
     public static function guardar(Admitido $admitido, ProgramaProceso $proceso, int $idGrupo, array $notas, string $resolucion, ?string $urlResolucion, ?string $fechaLimite): Reingreso
     {

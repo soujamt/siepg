@@ -50,14 +50,26 @@ class AvisoReingreso
         };
     }
 
+    /**
+     * Debajo de los montos del Estado de Cuenta: lo que debe de antes.
+     *
+     * @return array{color: string, titulo: string, texto: string}|null
+     */
+    public static function deudaAnterior(?DeudaAnterior $deuda): ?array
+    {
+        return $deuda
+            ? self::aviso('warning', 'Debes ' . self::soles($deuda->monto()) . ' de antes de tu reingreso.', 'Es de la enseñanza del ' . $deuda->ciclos() . '. Comunícate con la Escuela de Posgrado para pagarlo.')
+            : null;
+    }
+
     /** Debajo de los montos del Estado de Cuenta: de qué es lo que paga, o por qué no debe nada. */
-    public static function enEstadoDeCuenta(MatriculaReingreso $reingreso): ?string
+    public static function enEstadoDeCuenta(MatriculaReingreso $reingreso, ?DeudaAnterior $deuda): ?string
     {
         $matricula = $reingreso->matriculaVigente();
 
         return match (true) {
-            $matricula?->ciclo == 1 => 'Es la enseñanza de los ' . $matricula->cursos->sum('cursoProgramaPlan.curso.curso_credito') . ' créditos que llevas en el ciclo I.',
-            $matricula !== null => null,
+            $matricula?->ciclo == 1 => ($deuda ? 'Lo demás es' : 'Es') . ' la enseñanza de los ' . $matricula->cursos->sum('cursoProgramaPlan.curso.curso_credito') . ' créditos que llevas en el ciclo I.',
+            $matricula !== null || $deuda !== null => null,
             $reingreso->aprobados()->isNotEmpty() => 'No debes nada: los cursos que ya aprobaste no se cobran de nuevo.',
             default => 'Todavía no debes nada.',
         };
@@ -100,7 +112,7 @@ class AvisoReingreso
         return ($cursos->count() == 1 ? 'Te falta 1 curso: ' : 'Te faltan ' . $cursos->count() . ' cursos: ') . $cursos->join(', ', ' y ') . '.';
     }
 
-    private static function soles(float $monto): string
+    public static function soles(float $monto): string
     {
         return 'S/. ' . number_format($monto, 2, ',', '.');
     }

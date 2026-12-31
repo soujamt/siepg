@@ -89,6 +89,7 @@
                             </div>
                         </div>
                     </div>
+                    @include('modulo-plataforma.reingreso.aviso', ['aviso' => $aviso_deuda])
                     @if ($nota_reingreso)
                         <div class="alert bg-light-primary border border-3 border-primary d-flex align-items-center p-5 mb-5">
                             <i class="ki-outline ki-information-5 fs-2qx me-4 text-primary"></i>

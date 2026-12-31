@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Reingreso;
 
+use App\Http\Livewire\ModuloAdministrador\GestionReingreso\Individual\Index as Reingresos;
 use App\Http\Livewire\ModuloPlataforma\EstadoCuenta\Index as EstadoCuenta;
 use App\Http\Livewire\ModuloPlataforma\Matriculas\Index as Matriculas;
 use App\Http\Livewire\ModuloPlataforma\Pagos\Index as Pagos;
@@ -49,6 +50,7 @@ class MatriculaReingresoTest extends TestCase
     public function test_paga_y_se_matricula_solo_en_lo_que_le_falta(): void
     {
         $alumno = $this->alumno($this->anterior, $this->grupoAnterior);
+        $this->pagarEnsenanza($alumno);
         $this->reingresar($alumno, $this->actual, $this->grupoB, [15, 16, 14]);
         $hasta = now()->addDays(10)->format('d/m/Y');
         $this->assertDeuda(0, 0, $alumno);
@@ -182,6 +184,7 @@ class MatriculaReingresoTest extends TestCase
     public function test_puede_llevar_menos_cursos_pero_no_ninguno(): void
     {
         $alumno = $this->alumno($this->anterior, $this->grupoAnterior);
+        $this->pagarEnsenanza($alumno);
         $this->reingresar($alumno, $this->actual, $this->grupoA, [15, 16]);
         [, , $tres, $cuatro] = $this->cursos($this->actual);
         $this->pago($alumno, 5, 200, 2);
@@ -219,9 +222,62 @@ class MatriculaReingresoTest extends TestCase
         $this->assertSame(2, Matricula::where('id_admitido', $alumno->id_admitido)->whereNotNull('id_pago')->count(), 'La del proceso anterior y la nueva.');
     }
 
+    public function test_lo_que_debia_de_antes_sigue_en_su_estado_de_cuenta(): void
+    {
+        $alumno = $this->alumno($this->anterior, $this->grupoAnterior);
+        $this->pagarEnsenanza($alumno, 450);
+        $this->reingresar($alumno, $this->actual, $this->grupoB, [15, 16, 14]);
+
+        // aunque le reconozcan cursos, lo que no pagó lo sigue debiendo
+        $this->entrar($alumno, EstadoCuenta::class)
+            ->assertViewHas('monto_total', 1800)->assertViewHas('monto_pagado', 450)->assertViewHas('deuda', 1350)
+            ->assertSee('Debes S/. 1.350,00 de antes de tu reingreso.')
+            ->assertSee('Es de la enseñanza del ciclo I. Comunícate con la Escuela de Posgrado para pagarlo.')
+            ->assertSee('Pago por enseñanza 001')
+            ->assertDontSee('debes nada');
+
+        // no le impide matricularse, y se suma a lo que lleva ahora
+        $this->pago($alumno, 5, 200, 2);
+        $pantalla = $this->entrar($alumno, Matriculas::class)->call('abrir_modal')->call('generar_matricula');
+        $this->assertAlerta($pantalla, 'alerta_generar_matricula', 'Se ha generado su matrícula correctamente');
+        $this->entrar($alumno, EstadoCuenta::class)
+            ->assertViewHas('monto_total', 2250)->assertViewHas('monto_pagado', 450)->assertViewHas('deuda', 1800)
+            ->assertSee('Debes S/. 1.350,00 de antes de tu reingreso.')
+            ->assertSee('Lo demás es la enseñanza de los 4 créditos que llevas en el ciclo I.');
+
+        // al pagar lo de ahora le queda solo lo de antes
+        $this->pagarEnsenanza($alumno);
+        $this->entrar($alumno, EstadoCuenta::class)->assertViewHas('deuda', 1350)->assertSee('Debes S/. 1.350,00 de antes de tu reingreso.');
+    }
+
+    public function test_un_retirado_puede_pagar_lo_que_debe_antes_de_reingresar(): void
+    {
+        $alumno = $this->alumno($this->anterior, $this->grupoAnterior);
+        $this->pagarEnsenanza($alumno);
+        $cicloDos = $this->matricular($alumno, $this->grupoAnterior, 2);
+        $alumno = $this->retirar($alumno);
+
+        // al elegirlo, Posgrado ve lo que debe
+        $formulario = Livewire::actingAs($this->posgrado, 'usuario')->test(Reingresos::class)->call('modo')->set('estudiante', $alumno->id_admitido)
+            ->assertSee('Debe S/. 900,00 de enseñanza del ciclo II.')->assertDontSee('Ya registró');
+
+        // el alumno lo paga en la plataforma, aunque esté retirado
+        $pagos = $this->entrar($alumno, Pagos::class);
+        $this->registrarPago($pagos, 7, 900);
+        $pago = Pago::where('pago_documento', $alumno->persona->numero_documento)->orderBy('id_pago', 'desc')->first();
+        $this->assertEquals($cicloDos->id_matricula, Mensualidad::where('id_pago', $pago->id_pago)->sole()->id_matricula);
+        Livewire::actingAs($this->posgrado, 'usuario');
+        $formulario->call('$refresh')->assertSee('Debe S/. 900,00 de enseñanza del ciclo II.')->assertSee('Ya registró S/. 900,00, que Contabilidad todavía no valida.');
+
+        // cuando Contabilidad lo valida, ya no debe nada
+        $pago->update(['pago_verificacion' => 2]);
+        $formulario->call('$refresh')->assertViewHas('aviso_deuda', fn ($aviso) => $aviso === null)->assertDontSee('de enseñanza del ciclo');
+    }
+
     public function test_si_ya_aprobo_todo_espera_el_ciclo_dos_sin_deuda(): void
     {
         $alumno = $this->alumno($this->anterior, $this->grupoAnterior);
+        $this->pagarEnsenanza($alumno);
         $this->reingresar($alumno, $this->actual, $this->grupoB, [15, 16, 14, 17]);
 
         $this->assertDeuda(0, 0, $alumno);
@@ -258,6 +314,7 @@ class MatriculaReingresoTest extends TestCase
 
         // si ya aprobó el seminario no se le vuelve a ofrecer, ni aunque lo tuviera en su lista de antes
         $alumno = $this->alumno($this->anterior, $this->grupoAnterior);
+        $this->pagarEnsenanza($alumno);
         $this->reingresar($alumno, $this->actual, $this->grupoB, [15, 16, 14, 17, null, 15]);
         $this->assertOfrecidos([$curso], $alumno);
         $this->ofrecerAntes($alumno, $seminario);
@@ -274,7 +331,9 @@ class MatriculaReingresoTest extends TestCase
     {
         // se retiró a mitad del ciclo II y vuelve a otro proceso del mismo plan
         $alumno = $this->alumno($this->anterior, $this->grupoAnterior);
+        $this->pagarEnsenanza($alumno);
         $this->matricular($alumno, $this->grupoAnterior, 2);
+        $this->pagarEnsenanza($alumno);
         foreach ($this->cursos($this->anterior, 2) as $curso) {
             $this->ofrecerAntes($alumno, $curso, 0);
         }
@@ -349,9 +408,10 @@ class MatriculaReingresoTest extends TestCase
         $alumno = $this->alumno($this->actual, $this->grupoA);
 
         $this->assertNull(MatriculaReingreso::de($alumno->fresh()));
-        $this->entrar($alumno, Pagos::class)->assertViewHas('aviso_reingreso', null)->assertViewHas('conceptos_reingreso', null)->assertViewHas('nota_concepto', null);
-        $this->entrar($alumno, Matriculas::class)->assertViewHas('aviso_reingreso', null)->assertViewHas('solo_lo_que_falta', false);
-        $this->entrar($alumno, EstadoCuenta::class)->assertViewHas('nota_reingreso', null);
+        $nada = fn ($dato) => $dato === null;
+        $this->entrar($alumno, Pagos::class)->assertViewHas('aviso_reingreso', $nada)->assertViewHas('conceptos_reingreso', $nada)->assertViewHas('nota_concepto', $nada);
+        $this->entrar($alumno, Matriculas::class)->assertViewHas('aviso_reingreso', $nada)->assertViewHas('solo_lo_que_falta', false);
+        $this->entrar($alumno, EstadoCuenta::class)->assertViewHas('nota_reingreso', $nada)->assertViewHas('aviso_deuda', $nada);
         $this->assertDeuda(1800, 0, $alumno);
     }
 
@@ -398,10 +458,10 @@ class MatriculaReingresoTest extends TestCase
             ->call('alerta_generar_matricula')->assertHasNoErrors()->call('generar_matricula');
     }
 
-    /** Paga toda la enseñanza que debe. */
-    private function pagarEnsenanza(Admitido $alumno): void
+    /** Paga la enseñanza de su última matrícula: toda la que debe, o ese monto. */
+    private function pagarEnsenanza(Admitido $alumno, ?float $monto = null): void
     {
-        $debe = calcularMontoTotalCostoPorEnsenhanzaEstudiante($alumno->id_admitido) - calcularMontoPagadoCostoPorEnsenhanzaEstudiante($alumno->id_admitido);
+        $debe = $monto ?? calcularMontoTotalCostoPorEnsenhanzaEstudiante($alumno->id_admitido) - calcularMontoPagadoCostoPorEnsenhanzaEstudiante($alumno->id_admitido);
         $this->crear(Mensualidad::class, [
             'id_matricula' => Matricula::where('id_admitido', $alumno->id_admitido)->max('id_matricula'), 'id_admitido' => $alumno->id_admitido,
             'id_pago' => $this->pago($alumno, 7, $debe, 2, 2)->id_pago, 'mensualidad_fecha_creacion' => now(), 'mensualidad_estado' => 1,

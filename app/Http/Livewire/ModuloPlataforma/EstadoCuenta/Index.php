@@ -109,22 +109,29 @@ class Index extends Component
     {
         $id_matricula = $this->data_matricula;
 
+        // lo que el reingresante dejo sin pagar antes tambien es parte de lo que debe
+        $reingreso = MatriculaReingreso::de($this->admitido);
+        $deuda_anterior = $reingreso?->deudaAnterior();
+
         $mensualidades = Mensualidad::query()
             ->with([
                 'matricula',
                 'pago'
             ])
             ->where('id_admitido', $this->admitido->id_admitido)
-            ->where('id_matricula', $id_matricula)
+            ->whereIn('id_matricula', [$id_matricula, ...($deuda_anterior?->matriculas->pluck('id_matricula') ?? [])])
             ->orderBy('id_mensualidad', 'desc')
             ->paginate(10);
 
         $monto_total = calcularMontoTotalCostoPorEnsenhanzaEstudiante($this->admitido->id_admitido);
         $monto_pagado = calcularMontoPagadoCostoPorEnsenhanzaEstudiante($this->admitido->id_admitido);
 
-        $deuda = $monto_total - $monto_pagado;
+        if ($deuda_anterior) {
+            $monto_total += $deuda_anterior->total;
+            $monto_pagado += $deuda_anterior->pagado;
+        }
 
-        $reingreso = MatriculaReingreso::de($this->admitido);
+        $deuda = $monto_total - $monto_pagado;
 
         // buscar matriculas del admitido
         $matriculas = Matricula::where('id_admitido', $this->admitido->id_admitido)->orderBy('id_matricula', 'asc')->get();
@@ -135,7 +142,8 @@ class Index extends Component
             'monto_pagado' => $monto_pagado,
             'deuda' => $deuda,
             'matriculas' => $matriculas,
-            'nota_reingreso' => $reingreso ? AvisoReingreso::enEstadoDeCuenta($reingreso) : null,
+            'aviso_deuda' => AvisoReingreso::deudaAnterior($deuda_anterior),
+            'nota_reingreso' => $reingreso ? AvisoReingreso::enEstadoDeCuenta($reingreso, $deuda_anterior) : null,
         ]);
     }
 }

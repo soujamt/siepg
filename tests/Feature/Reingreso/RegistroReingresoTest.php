@@ -83,6 +83,36 @@ class RegistroReingresoTest extends TestCase
         $this->assertEquals([$cuatro], $reingreso->faltantes()->pluck('id_curso_programa_plan')->all());
     }
 
+    public function test_las_notas_se_guardan_sin_decimales(): void
+    {
+        $alumno = $this->retirar($this->alumno($this->anterior, $this->grupoAnterior));
+        [$uno, $dos] = $this->cursos($this->actual);
+
+        $this->pantalla($alumno, $this->actual, $this->grupoB)->call('siguiente_paso')
+            ->set("selects.$uno", ['nota' => '13.5'])->set("selects.$dos", ['nota' => '13.4'])
+            ->assertSee('Aprobó 1 de 4 cursos del ciclo I.')
+            ->call('siguiente_paso')->set('resolucion', 'RESOLUCION N° 006')->call('guardar_reingreso');
+
+        $notas = Matricula::where('id_admitido', $alumno->id_admitido)->whereNull('id_pago')->sole()->cursos->keyBy('id_curso_programa_plan');
+        $this->assertEquals([14, 2], [$notas[$uno]->nota_promedio_final, $notas[$uno]->estado]);
+        $this->assertEquals([13, 0], [$notas[$dos]->nota_promedio_final, $notas[$dos]->estado]);
+    }
+
+    public function test_avisa_lo_que_debe_de_antes_y_no_impide_el_reingreso(): void
+    {
+        $alumno = $this->retirar($this->alumno($this->anterior, $this->grupoAnterior));
+
+        $this->pantalla($alumno, $this->actual, $this->grupoB)
+            ->assertSee('Debe S/. 1.800,00 de enseñanza del ciclo I.')
+            ->assertSee('Para reingresar no debe tener pagos pendientes: pídele que lo pague antes de registrar su reingreso.')
+            ->call('siguiente_paso')->call('siguiente_paso')->set('resolucion', 'RESOLUCION N° 007')->call('guardar_reingreso');
+        $this->assertEquals([1, $this->actual->id_programa_proceso], [$alumno->fresh()->admitido_estado, $alumno->fresh()->id_programa_proceso]);
+
+        // el que nunca se matriculó no debe enseñanza
+        $this->pantalla($this->retirar($this->alumno($this->actual)), $this->actual, $this->grupoA)
+            ->assertViewHas('aviso_deuda', fn ($aviso) => $aviso === null);
+    }
+
     public function test_si_no_le_falta_nada_no_pide_fecha(): void
     {
         $alumno = $this->retirar($this->alumno($this->anterior, $this->grupoAnterior));

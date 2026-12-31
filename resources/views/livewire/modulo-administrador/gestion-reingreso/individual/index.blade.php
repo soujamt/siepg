@@ -394,6 +394,11 @@
                                     </tr>
                                 </tbody>
                             </table>
+                            @if ($aviso_deuda)
+                            <div class="mt-7">
+                                @include('modulo-administrador.gestion-reingreso.individual.resumen', ['resumen' => $aviso_deuda])
+                            </div>
+                            @endif
                         </div>
                         <div class="col-md-12">
                             <label for="plan" class="required form-label">
@@ -472,6 +477,9 @@
                                 <div class="d-flex flex-column gap-2">
                                     <span class="fw-bold fs-5">
                                         A continuación podrá ingresar las notas de los cursos equivalente del estudiante.
+                                    </span>
+                                    <span class="fs-6 text-gray-800">
+                                        Se guardan sin decimales: 13,5 pasa a 14 y 13,4 queda en 13.
                                     </span>
                                 </div>
                             </div>
